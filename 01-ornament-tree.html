@@ -39,15 +39,24 @@
     display:flex;align-items:flex-start;justify-content:space-between;
     gap:10px;padding:12px 14px;pointer-events:none;z-index:5;
   }
+  /* 返回总览：平时只是角落里一个几乎看不见的小箭头，悬停才展开成胶囊 */
   .back{
     pointer-events:auto;
-    display:inline-flex;align-items:center;gap:6px;
-    padding:7px 12px;border-radius:999px;
-    background:var(--panel);border:1px solid var(--panel-line);
-    color:var(--gold);text-decoration:none;font-size:13px;letter-spacing:.5px;
+    display:inline-flex;align-items:center;
+    width:26px;height:26px;overflow:hidden;white-space:nowrap;
+    border-radius:999px;border:1px solid transparent;background:transparent;
+    color:#fff;text-decoration:none;font-size:12px;letter-spacing:.3px;
+    opacity:.16;
+    transition:opacity .25s ease,width .25s ease,background .25s ease,border-color .25s ease;
+  }
+  .back .bk-a{flex:0 0 26px;text-align:center;line-height:26px;font-size:14px;}
+  .back .bk-t{opacity:0;line-height:26px;padding-right:11px;transition:opacity .18s ease;}
+  .back:hover,.back:focus-visible{
+    width:86px;opacity:.92;outline:none;
+    background:rgba(12,20,36,.66);border-color:rgba(255,255,255,.22);
     backdrop-filter:blur(6px);
   }
-  .back:hover{background:rgba(255,215,106,.16);}
+  .back:hover .bk-t,.back:focus-visible .bk-t{opacity:1;}
   .title-wrap{
     position:absolute;left:50%;top:12px;transform:translateX(-50%);
     text-align:center;pointer-events:none;
@@ -178,7 +187,7 @@
   </div>
 
   <div class="topbar">
-    <a class="back" href="index.html">← 返回入口</a>
+    <a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
     <div class="title-wrap">
       <h1>装饰圣诞树</h1>
       <p>点树挂饰品 · 按住拖出灯带 · 空格摇一摇</p>
@@ -190,7 +199,7 @@
       <div class="keys">
         <kbd>1</kbd>–<kbd>6</kbd> 选饰品 &nbsp;<kbd>空格</kbd> 摇树<br>
         <kbd>D</kbd> 帮我装饰 &nbsp;<kbd>C</kbd> 清空 &nbsp;<kbd>U</kbd> 撤销<br>
-        <kbd>S</kbd> 飘雪 &nbsp;<kbd>M</kbd> 音效 &nbsp;右键/长按 拆除
+        <kbd>S</kbd> 飘雪 &nbsp;<kbd>M</kbd> 音效 &nbsp;<kbd>Esc</kbd> 回总览 &nbsp;右键/长按 拆除
       </div>
     </div>
   </div>
@@ -1664,6 +1673,21 @@ function boot(){
 
 boot();
 
+})();
+</script>
+
+<script>
+/* Esc = 回到四棵树总览。在输入框里打字时不抢按键。 */
+(function () {
+  'use strict';
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target || {};
+    var tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
+    e.preventDefault();
+    window.location.href = 'index.html';
+  });
 })();
 </script>
 </body>

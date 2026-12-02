@@ -36,15 +36,24 @@
   #stage.dragging{cursor:grabbing;}
   #stage:focus-visible{box-shadow:inset 0 0 0 2px rgba(191,230,255,.35);}
 
-  /* 返回入口链接 */
+  /* 返回总览：平时只是角落里一个几乎看不见的小箭头，悬停才展开成胶囊 */
   .back{
-    position:fixed; left:14px; top:12px; z-index:10;
-    color:var(--ice); text-decoration:none; font-size:14px;
-    padding:6px 12px; border:1px solid var(--line); border-radius:999px;
-    background:var(--panel); backdrop-filter:blur(4px);
-    transition:transform .18s ease, border-color .18s ease, color .18s ease;
+    position:fixed; left:10px; top:10px; z-index:10;
+    display:inline-flex; align-items:center;
+    width:26px; height:26px; overflow:hidden; white-space:nowrap;
+    border-radius:999px; border:1px solid transparent; background:transparent;
+    color:#fff; text-decoration:none; font-size:12px; letter-spacing:.3px;
+    opacity:.16;
+    transition:opacity .25s ease, width .25s ease, background .25s ease, border-color .25s ease;
   }
-  .back:hover,.back:focus-visible{transform:translateY(-1px); border-color:var(--gold); color:var(--gold);}
+  .back .bk-a{flex:0 0 26px; text-align:center; line-height:26px; font-size:14px;}
+  .back .bk-t{opacity:0; line-height:26px; padding-right:11px; transition:opacity .18s ease;}
+  .back:hover,.back:focus-visible{
+    width:86px; opacity:.92; outline:none;
+    background:rgba(12,20,36,.66); border-color:var(--line);
+    backdrop-filter:blur(4px);
+  }
+  .back:hover .bk-t,.back:focus-visible .bk-t{opacity:1;}
 
   /* 标题 */
   header{
@@ -108,7 +117,7 @@
 </head>
 <body>
 
-<a class="back" href="index.html">← 返回入口</a>
+<a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
 
 <header>
   <h1>❄ 雪花玻璃球里的圣诞树</h1>
@@ -133,7 +142,7 @@
     <button type="button" id="shakeBtn">🫨 摇一摇</button>
   </div>
   <div class="hint">
-    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · 点一点球里的小树、雪人、小屋，它们会回应你
+    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>Esc</kbd> 回总览 · 点一点球里的小树、雪人、小屋，它们会回应你
   </div>
 </div>
 
@@ -1461,6 +1470,21 @@ document.addEventListener('visibilitychange', function(){
   }catch(e){ /* 忽略 */ }
 });
 
+})();
+</script>
+
+<script>
+/* Esc = 回到四棵树总览。在许愿框里打字时不抢按键。 */
+(function () {
+  'use strict';
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target || {};
+    var tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
+    e.preventDefault();
+    window.location.href = 'index.html';
+  });
 })();
 </script>
 </body>

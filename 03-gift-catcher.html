@@ -31,12 +31,29 @@
     transition: background 0.2s, transform 0.15s;
   }
   .corner:hover { background: rgba(30, 44, 88, 0.9); transform: translateY(-1px); }
-  #back { left: 14px; }
+  /* 返回总览：平时只是左上角一个几乎看不见的小箭头，悬停才展开成胶囊 */
+  #back {
+    left: 10px; top: 10px;
+    display: inline-flex; align-items: center;
+    width: 26px; height: 26px; padding: 0; overflow: hidden; white-space: nowrap;
+    font-size: 12px; font-weight: 400; border-radius: 999px;
+    background: transparent; border: 1px solid transparent; color: #fff;
+    opacity: .16;
+    transition: opacity .25s ease, width .25s ease, background .25s ease, border-color .25s ease;
+  }
+  #back .bk-a { flex: 0 0 26px; text-align: center; line-height: 26px; font-size: 14px; }
+  #back .bk-t { opacity: 0; line-height: 26px; padding-right: 11px; transition: opacity .18s ease; }
+  #back:hover, #back:focus-visible {
+    width: 86px; opacity: .92; outline: none; transform: none;
+    background: rgba(10, 16, 38, .66);
+    border: 1px solid rgba(255, 215, 106, .45); color: #ffd76a;
+  }
+  #back:hover .bk-t, #back:focus-visible .bk-t { opacity: 1; }
   #sndBtn { right: 14px; font-family: inherit; }
 </style>
 </head>
 <body>
-<a class="corner" id="back" href="index.html">← 返回入口</a>
+<a class="corner" id="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
 
@@ -1385,7 +1402,7 @@ function drawMenu() {
     '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹（3 条命，小心！）',
     '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数',
     '连击 20 触发「圣诞极速模式」，驯鹿彩蛋 +300',
-    '空格 暂停 / 继续，回车 开始'
+    '空格 暂停 / 继续，回车 开始，Esc 回四棵树总览'
   ];
   ctx.font = '15px "PingFang SC", sans-serif';
   lines.forEach((s, i) => {
@@ -1537,6 +1554,21 @@ function render(now) {
 }
 
 requestAnimationFrame(render);
+</script>
+
+<script>
+/* Esc = 回到四棵树总览。在输入框里打字时不抢按键。 */
+(function () {
+  'use strict';
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target || {};
+    var tag = (t.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
+    e.preventDefault();
+    window.location.href = 'index.html';
+  });
+})();
 </script>
 </body>
 </html>
