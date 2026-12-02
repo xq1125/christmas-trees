@@ -1,0 +1,82 @@
+# 🎄 四棵圣诞树 · Four Interactive Christmas Trees
+
+四棵性格完全不同的可交互圣诞树，全部是**单文件、零依赖**的纯前端页面。
+点开就能玩，关掉网络也能玩。
+
+> **在线体验：** https://xq1125.github.io/christmas-trees/
+
+---
+
+## 这四棵树分别是什么
+
+| # | 页面 | 一句话 | 怎么玩 |
+|---|------|--------|--------|
+| 01 | [装饰圣诞树](01-ornament-tree.html) | 这棵树由你亲手打扮 | 点树身挂彩球 · 拖拽绕出灯带 · 空格摇树 · 右键摘掉饰品 · 一键「帮我装饰」 |
+| 02 | [雪花玻璃球](02-snow-globe.html) | 抱在怀里摇的那种 | 甩动鼠标/手指摇球 · 雪花会沉降堆成积雪 · 写下愿望让它飘进球里 · 切换夜色与极光 |
+| 03 | [接礼物大作战](03-gift-catcher.html) | 真的能上头的小游戏 | ← → 或拖动控制雪橇 · 接礼物躲煤炭 · 攒连击提倍率 · 磁铁/护盾/双倍分道具 · 空格暂停 |
+| 04 | [3D 灯光树](04-aurora-3d-tree.html) | 几千个光点手写的三维树 | 拖拽 360° 旋转 · 滚轮缩放 · 点一下炸开再重组 · 五种灯光秀 · 换配色主题 |
+
+每一棵都带**合成音效**（Web Audio 现场生成，不加载任何音频文件），并且可以在页面里一键静音。
+
+## 本地打开
+
+不用装任何东西，也不用起服务器：
+
+```bash
+git clone https://github.com/xq1125/christmas-trees.git
+cd christmas-trees
+# 直接双击 index.html，或者：
+open index.html        # macOS
+start index.html       # Windows
+xdg-open index.html    # Linux
+```
+
+想用一个本地静态服务器也可以：
+
+```bash
+npx serve .
+```
+
+## 技术说明
+
+- **零依赖**：没有 CDN、没有 npm 包、没有图片、没有网络字体。所有画面都是 Canvas 2D 或 CSS 画出来的。
+- **04 的三维是自己手写的**：旋转矩阵 + 透视除法 + 画家算法排序，没有用 Three.js。粒子位置/速度存在 `Float32Array` 里，光点用离屏 canvas 预渲染成 sprite 再 `drawImage`，配合 `globalCompositeOperation = 'lighter'` 做叠加发光，4000 粒子也能流畅跑。
+- **音效是合成的**：铃铛、音乐盒、琶音全部由振荡器 + 增益包络实时生成。`AudioContext` 只在第一次用户手势时创建，不会有自动播放被拦截的报错。
+- **移动端可用**：统一用 Pointer Events，触摸和鼠标一套代码；支持双指缩放、长按删除；`viewport` 已适配。
+- **高清屏**：canvas 按 `devicePixelRatio` 缩放，resize 时重建。
+- **会记住你的成果**：装饰树的饰品、玻璃球里的愿望、游戏的最高分都存在 `localStorage`，全部包了 `try/catch`，隐私模式下也不会崩。
+- **无障碍**：尊重 `prefers-reduced-motion`，首页在减少动效时只画静态雪。
+
+## 目录结构
+
+```
+christmas-trees/
+├── index.html              # 入口首页（飘雪背景 + 四张卡片）
+├── 01-ornament-tree.html   # 装饰圣诞树
+├── 02-snow-globe.html      # 雪花玻璃球
+├── 03-gift-catcher.html    # 接礼物小游戏
+├── 04-aurora-3d-tree.html  # 3D 灯光树
+├── tools/
+│   ├── check.js            # 静态校验：JS 语法 / 外部资源 / 必备标签
+│   └── smoke.js            # 运行时冒烟：DOM+Canvas+WebAudio 桩执行每页脚本
+└── README.md
+```
+
+## 自测
+
+仓库自带两个零依赖的校验脚本（需要本机有 Node）：
+
+```bash
+node tools/check.js      # 五个页面全部 OK = 语法通过、无任何外部资源引用
+node tools/smoke.js 04-aurora-3d-tree.html   # 用 DOM/Canvas/WebAudio 桩跑 45 类事件 + 拉遍所有滑杆
+```
+
+`smoke.js` 会解析 HTML 建出真实元素树，执行内联脚本、跑上百帧动画、派发鼠标/触摸/键盘/滚轮事件、把每个滑杆拉到最小和最大，任何未捕获异常都会被列出来。四个页面当前全部通过。
+
+## 许可
+
+MIT — 随便用，拿去改来给你的朋友也挺好的。
+
+---
+
+Merry Christmas 🎅

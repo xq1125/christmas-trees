@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>圣诞接礼物 · 四棵圣诞树 · 第 3 棵</title>
+<style>
+  /* ===== 页面基础：深色夜空底色，画布铺满全屏 ===== */
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    overflow: hidden;
+    background: #0a1026;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  #game {
+    display: block;
+    width: 100vw; height: 100vh;
+    touch-action: none;          /* 阻止触摸滚动，保证拖拽控制手感 */
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* ===== 角落链接与按钮 ===== */
+  .corner {
+    position: fixed; top: 12px; z-index: 10;
+    font-size: 14px; font-weight: 600;
+    padding: 8px 14px; border-radius: 22px;
+    background: rgba(10, 16, 38, 0.72);
+    border: 1px solid rgba(255, 215, 106, 0.45);
+    color: #ffd76a; text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.15s;
+  }
+  .corner:hover { background: rgba(30, 44, 88, 0.9); transform: translateY(-1px); }
+  #back { left: 14px; }
+  #sndBtn { right: 14px; font-family: inherit; }
+</style>
+</head>
+<body>
+<a class="corner" id="back" href="index.html">← 返回入口</a>
+<button class="corner" id="sndBtn" type="button">🔊 音效开</button>
+<canvas id="game"></canvas>
+
+<script>
+'use strict';
+/* ============================================================
+ * 圣诞接礼物 —— 单文件 Canvas 小游戏
+ * 玩法：控制雪橇在圣诞树下接住天上掉下来的礼物，
+ *       躲开煤炭 / 坏雪球 / 冰锥 / 炸弹，攒连击冲高分。
+ * ============================================================ */
+
+/* ---------------- 基础工具 ---------------- */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;          // 逻辑宽高（CSS 像素）与设备像素比
+let groundY = 0;                     // 雪橇所在的“地面”基线
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const randInt = (a, b) => Math.floor(rand(a, b + 1));
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// 十六进制颜色明暗调整（用于礼物高光/阴影）
+function shade(hex, amt) {
+  let n = parseInt(hex.slice(1), 16);
+  let r = clamp((n >> 16) + amt, 0, 255);
+  let g = clamp(((n >> 8) & 255) + amt, 0, 255);
+  let b = clamp((n & 255) + amt, 0, 255);
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+
+// 圆角矩形路径（不依赖 roundRect，兼容性更好）
+function rr(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// 星形路径
+function starPath(cx, cy, R, r, rot) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = (i % 2 === 0) ? R : r;
+    const a = rot + i * Math.PI / 5;
+    const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+// 心形路径（生命显示用）
+function heartPath(cx, cy, s) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, 0.38);
+  ctx.bezierCurveTo(0.45, 0.05, 0.42, -0.38, 0, -0.16);
+  ctx.bezierCurveTo(-0.42, -0.38, -0.45, 0.05, 0, 0.38);
+  ctx.closePath();
+  ctx.restore();
+}
+
+/* ---------------- localStorage 持久化（健壮封装） ---------------- */
+const Store = {
+  get(key, def) {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? def : v;
+    } catch (e) { return def; }   // 隐私模式 / 禁用存储时不崩溃
+  },
+  set(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch (e) { /* 忽略 */ }
+  }
+};
+let bestScore = parseInt(Store.get('xmas_gift_best', '0'), 10) || 0;
+let totalPlays = parseInt(Store.get('xmas_gift_plays', '0'), 10) || 0;
+
+/* ---------------- Web Audio 音效系统（现场合成，无外部资源） ---------------- */
+const Snd = {
+  ctx: null, master: null, musicGain: null,
+  enabled: true, noiseBuf: null,
+  music: { nextTime: 0, step: 0 },
+
+  // 首次用户手势时创建 / 恢复 AudioContext
+  init() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.9;
+        this.master.connect(this.ctx.destination);
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = 0.5;
+        this.musicGain.connect(this.master);
+        // 预生成 1 秒白噪声，供“噗 / 爆炸”复用
+        const len = this.ctx.sampleRate;
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const d = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (e) { this.ctx = null; }   // 音频不可用时静默降级
+  },
+
+  // 单音：给定频率 / 时长 / 波形 / 音量，可选起始偏移
+  tone(freq, dur, type, gain, delay, dest) {
+    if (!this.ctx || !this.enabled) return;
+    try {
+      const t0 = this.ctx.currentTime + (delay || 0);
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain || 0.2, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(dest || this.master);
+      o.start(t0); o.stop(t0 + dur + 0.05);
+    } catch (e) { /* 忽略 */ }
+  },
+
+  // 噪声爆：低通滤波扫频，做出“噗 / 轰”的质感
+  noise(dur, gain, f0, f1, delay) {
+    if (!this.ctx || !this.enabled || !this.noiseBuf) return;
+    try {
+      const t0 = this.ctx.currentTime + (delay || 0);
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(f0, t0);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, f1), t0 + dur);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gain, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      src.start(t0); src.stop(t0 + dur + 0.05);
+    } catch (e) { /* 忽略 */ }
+  },
+
+  // 接住礼物：上行“叮”，音高随连击阶梯上升（五声音阶）
+  ding(combo) {
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    const semi = scale[Math.min(combo, scale.length - 1)];
+    this.tone(660 * Math.pow(2, semi / 12), 0.16, 'triangle', 0.22);
+    this.tone(1320 * Math.pow(2, semi / 12), 0.09, 'sine', 0.08, 0.01);
+  },
+  // 吃到坏东西：低沉的“噗”
+  poof() { this.noise(0.28, 0.4, 900, 90); this.tone(120, 0.2, 'sine', 0.25); },
+  // 炸弹：轰鸣 + 下坠低音 + 短噪声
+  boom() {
+    this.noise(0.5, 0.7, 2200, 60);
+    this.tone(150, 0.5, 'sawtooth', 0.3);
+    if (this.ctx) {
+      try {
+        const t0 = this.ctx.currentTime;
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(110, t0);
+        o.frequency.exponentialRampToValueAtTime(28, t0 + 0.55);
+        g.gain.setValueAtTime(0.5, t0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+        o.connect(g); g.connect(this.master);
+        o.start(t0); o.stop(t0 + 0.65);
+      } catch (e) { /* 忽略 */ }
+    }
+  },
+  // 连击里程碑：快速上行琶音
+  comboUp() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.12, 'triangle', 0.16, i * 0.06)); },
+  // 道具拾取：闪亮四连音
+  power() { [700, 880, 1100, 1400].forEach((f, i) => this.tone(f, 0.14, 'sine', 0.18, i * 0.05)); },
+  // 过关号角
+  levelUp() {
+    [523, 523, 523, 698].forEach((f, i) => this.tone(f, 0.16, 'square', 0.1, i * 0.1));
+    this.tone(784, 0.4, 'triangle', 0.16, 0.42);
+  },
+  // 驯鹿彩蛋：华丽滑音
+  reindeer() {
+    if (!this.ctx || !this.enabled) return;
+    try {
+      const t0 = this.ctx.currentTime;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(400, t0);
+      o.frequency.exponentialRampToValueAtTime(1600, t0 + 0.5);
+      g.gain.setValueAtTime(0.22, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+      o.connect(g); g.connect(this.master);
+      o.start(t0); o.stop(t0 + 0.65);
+      [1200, 1500, 1800].forEach((f, i) => this.tone(f, 0.12, 'sine', 0.1, 0.5 + i * 0.07));
+    } catch (e) { /* 忽略 */ }
+  },
+  // 游戏结束：短旋律（下行，带一点遗憾但温暖）
+  gameOver() {
+    const notes = [784, 659, 587, 523, 392];
+    notes.forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.2, i * 0.22));
+    this.tone(262, 0.9, 'sine', 0.18, 1.1);
+  },
+
+  // 背景音乐：《铃儿响叮当》主旋律循环，极速模式时节奏加快
+  // 旋律以八分音符为步长，0 表示休止，数值为 MIDI 音高
+  melody: [
+    64, 64, 64, 0, 64, 64, 64, 0, 64, 67, 60, 62, 64, 0, 0, 0,
+    65, 65, 65, 65, 65, 64, 64, 64, 64, 62, 62, 64, 62, 0, 67, 0
+  ],
+  bass: [48, 55, 48, 55, 48, 55, 48, 55, 49, 55, 49, 55, 48, 55, 43, 55],
+  tickMusic(playing) {
+    if (!this.ctx || !this.enabled || !playing) return;
+    try {
+      const stepDur = game.turboT > 0 ? 0.115 : 0.15;   // 极速模式节奏加快
+      if (this.music.nextTime < this.ctx.currentTime) {
+        this.music.nextTime = this.ctx.currentTime + 0.05;
+      }
+      while (this.music.nextTime < this.ctx.currentTime + 0.3) {
+        const s = this.music.step;
+        const mNote = this.melody[s % this.melody.length];
+        const bNote = this.bass[s % this.bass.length];
+        const t = this.music.nextTime;
+        if (mNote > 0) this.scheduleNote(mNote, stepDur * 0.92, 'triangle', 0.055, t);
+        if (s % 2 === 0 && bNote > 0) this.scheduleNote(bNote, stepDur * 1.6, 'sine', 0.06, t);
+        this.music.step = (s + 1) % this.melody.length;
+        this.music.nextTime += stepDur;
+      }
+    } catch (e) { /* 忽略 */ }
+  },
+  scheduleNote(midi, dur, type, gain, when) {
+    try {
+      const f = 440 * Math.pow(2, (midi - 69) / 12);
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.exponentialRampToValueAtTime(gain, when + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      o.connect(g); g.connect(this.musicGain);
+      o.start(when); o.stop(when + dur + 0.05);
+    } catch (e) { /* 忽略 */ }
+  }
+};
+
+// 音效开关按钮
+const sndBtn = document.getElementById('sndBtn');
+function refreshSndBtn() {
+  sndBtn.textContent = Snd.enabled ? '🔊 音效开' : '🔇 音效关';
+}
+sndBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  Snd.enabled = !Snd.enabled;
+  refreshSndBtn();
+  if (Snd.enabled) { Snd.init(); Snd.tone(880, 0.12, 'triangle', 0.15); }
+});
+
+/* ---------------- 游戏状态 ---------------- */
+const game = {
+  state: 'menu',            // menu | playing | paused | gameover
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  lives: 3,
+  level: 1,
+  time: 0,                  // 本局进行时间（秒）
+  spawnTimer: 0,
+  turboT: 0,                // 极速模式剩余秒数
+  turboArmed: false,        // 本轮连击是否已触发过极速
+  newRecord: false,
+  shakeT: 0, shakeMag: 0,   // 屏幕震动
+  flashA: 0,                // 闪白透明度
+  banner: null,             // { text, t, dur }
+  items: [],                // 掉落物
+  particles: [],            // 粒子
+  pops: [],                 // 跳字
+  streaks: [],              // 极速模式流光
+  clock: 0,                 // 全局时钟（菜单 / 暂停时也在走，用于氛围动画）
+  comboPop: 0,              // combo 倍率数字跳动动画（1 → 0 衰减）
+  snow: [],                 // 雪花
+  snowBack: [],             // 远景雪
+  speedMul: 1,              // 当前实际下落速度倍率（向目标平滑过渡，制造“加速感”）
+  speedTarget: 1
+};
+
+// 道具剩余时间（秒）；shield 为“持有”标记 + 过期时间
+const powers = { magnet: 0, speed: 0, shield: 0, dbl: 0 };
+const POWER_DUR = { magnet: 7, speed: 8, shield: 15, dbl: 8 };
+
+// 玩家雪橇
+const player = {
+  x: 0, vx: 0, w: 96, h: 46, dir: 1, bob: 0
+};
+
+/* ---------------- 掉落物定义 ---------------- */
+const GIFT_COLORS = [
+  ['#c0392b', '#f5c542'], ['#2e7d54', '#ffd76a'], ['#8e44ad', '#ff8fa3'],
+  ['#2471a3', '#f8f9fa'], ['#d35400', '#ffe08a'], ['#16a085', '#ffcf5c']
+];
+
+// 生成一个掉落物；bad 类型会避开玩家正上方，保证可反应
+function spawnItem() {
+  const lv = game.level;
+  const badChance = Math.min(0.36, 0.10 + lv * 0.022);
+  const roll = Math.random();
+  let it;
+
+  const baseX = () => rand(34, W - 34);
+  // 公平性：坏东西不落在玩家附近；若随机到了，就换到远端
+  const fairX = () => {
+    let x = baseX();
+    if (Math.abs(x - player.x) < 110) {
+      x = player.x < W / 2 ? rand(W * 0.62, W - 34) : rand(34, W * 0.38);
+    }
+    return x;
+  };
+
+  if (roll < badChance) {
+    // ---- 坏东西 ----
+    const x = fairX();
+    const r = Math.random();
+    if (r < 0.12 && lv >= 2) {
+      it = { kind: 'bomb', type: 'bomb', x, y: -30, r: 16, vy: 0, rot: 0, vrot: rand(-2, 2) };
+    } else if (r < 0.42) {
+      it = { kind: 'bad', type: 'coal', x, y: -26, r: 15, vy: 0, rot: rand(0, 6), vrot: rand(-1.5, 1.5), pts: -20 };
+    } else if (r < 0.72) {
+      it = { kind: 'bad', type: 'snowball', x, y: -22, r: 14, vy: 0, rot: 0, vrot: rand(-1, 1), pts: -15 };
+    } else {
+      it = { kind: 'bad', type: 'icicle', x, y: -30, r: 15, vy: 0, rot: 0, vrot: rand(-0.8, 0.8), pts: -25 };
+    }
+  } else if (roll < badChance + 0.06) {
+    // ---- 道具 ----
+    const keys = ['magnet', 'speed', 'shield', 'dbl'];
+    const k = keys[randInt(0, keys.length - 1)];
+    it = { kind: 'power', type: k, x: baseX(), y: -26, r: 17, vy: 0, rot: 0, vrot: 0 };
+  } else if (lv >= 2 && Math.random() < 0.012) {
+    // ---- 极低概率：会飞的驯鹿彩蛋（贴着可接住的高度横穿屏幕） ----
+    const fromLeft = Math.random() < 0.5;
+    it = {
+      kind: 'deer', type: 'deer',
+      x: fromLeft ? -60 : W + 60,
+      y: rand(groundY - 95, groundY - 45),
+      r: 26, vy: 0,
+      vx: (fromLeft ? 1 : -1) * rand(150, 210),
+      rot: 0, vrot: 0, dir: fromLeft ? 1 : -1, flap: 0
+    };
+  } else {
+    // ---- 好东西 ----
+    const x = baseX();
+    const g = Math.random();
+    if (g < 0.30) {
+      it = { kind: 'good', type: 'gift', size: 20, pts: 10, x, y: -20, r: 15, vy: 0, rot: rand(-0.3, 0.3), vrot: rand(-1, 1) };
+    } else if (g < 0.55) {
+      it = { kind: 'good', type: 'gift', size: 28, pts: 25, x, y: -26, r: 20, vy: 0, rot: rand(-0.3, 0.3), vrot: rand(-0.8, 0.8) };
+    } else if (g < 0.68) {
+      it = { kind: 'good', type: 'gift', size: 38, pts: 40, x, y: -32, r: 26, vy: 0, rot: rand(-0.25, 0.25), vrot: rand(-0.5, 0.5) };
+    } else if (g < 0.82) {
+      it = { kind: 'good', type: 'star', pts: 30, x, y: -20, r: 15, vy: 0, rot: rand(0, 6), vrot: rand(-2, 2) };
+    } else if (g < 0.92) {
+      it = { kind: 'good', type: 'candy', pts: 15, x, y: -22, r: 15, vy: 0, rot: rand(-0.4, 0.4), vrot: rand(-1.2, 1.2) };
+    } else {
+      it = { kind: 'good', type: 'cocoa', pts: 20, x, y: -24, r: 16, vy: 0, rot: rand(-0.15, 0.15), vrot: rand(-0.4, 0.4) };
+    }
+    const pal = GIFT_COLORS[randInt(0, GIFT_COLORS.length - 1)];
+    it.color = pal[0]; it.ribbon = pal[1];
+  }
+  it.vy = (140 + lv * 24) * rand(0.85, 1.15);
+  game.items.push(it);
+}
+
+/* ---------------- 粒子 / 跳字 ---------------- */
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = rand(0, Math.PI * 2), s = rand(speed * 0.3, speed);
+    game.particles.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40,
+      life: rand(0.4, 0.9), t: 0, size: rand(2, 5), color
+    });
+  }
+}
+function popText(x, y, text, color, big) {
+  game.pops.push({ x, y, text, color, t: 0, life: big ? 1.1 : 0.8, big: !!big });
+}
+
+/* ---------------- 连击倍率 ---------------- */
+function comboMul() {
+  if (game.turboT > 0 || game.combo >= 20) return 5;
+  if (game.combo >= 12) return 3;
+  if (game.combo >= 5) return 2;
+  return 1;
+}
+// 当前连击在本档内的进度（0~1），用于侧边 combo 条
+function comboProgress() {
+  const c = game.combo;
+  if (c < 5) return c / 5;
+  if (c < 12) return (c - 5) / 7;
+  if (c < 20) return (c - 12) / 8;
+  return 1;
+}
+
+/* ---------------- 背景：村庄剪影 + 大树（离屏预渲染） ---------------- */
+let villageCv = null, treeOrnaments = [];
+function mulberry(seed) {  // 小型确定性随机，保证每次重绘剪影一致
+  return function () {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function buildVillage() {
+  villageCv = document.createElement('canvas');
+  villageCv.width = Math.max(1, Math.floor(W * DPR));
+  villageCv.height = Math.max(1, Math.floor(H * DPR));
+  const vc = villageCv.getContext('2d');
+  vc.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const rnd = mulberry(20241225);
+  const baseY = groundY + 26;
+  // 远山
+  vc.fillStyle = '#101a38';
+  vc.beginPath();
+  vc.moveTo(0, baseY);
+  for (let x = 0; x <= W; x += 40) {
+    vc.lineTo(x, baseY - 40 - Math.sin(x * 0.008 + 1.5) * 26 - rnd() * 10);
+  }
+  vc.lineTo(W, baseY); vc.closePath(); vc.fill();
+  // 房屋剪影
+  let x = -20;
+  while (x < W + 20) {
+    const bw = 34 + rnd() * 46, bh = 30 + rnd() * 42;
+    const by = baseY - bh;
+    vc.fillStyle = '#0c142c';
+    vc.fillRect(x, by, bw, bh);
+    // 屋顶
+    vc.beginPath();
+    vc.moveTo(x - 5, by);
+    vc.lineTo(x + bw / 2, by - 16 - rnd() * 10);
+    vc.lineTo(x + bw + 5, by);
+    vc.closePath(); vc.fill();
+    // 暖黄窗户（部分点亮）
+    vc.fillStyle = rnd() < 0.6 ? 'rgba(255,200,90,0.85)' : 'rgba(255,200,90,0.15)';
+    const wn = rnd() < 0.5 ? 2 : 1;
+    for (let i = 0; i < wn; i++) {
+      vc.fillRect(x + 8 + i * (bw - 22), by + 10, 9, 11);
+    }
+    // 烟囱 + 烟
+    if (rnd() < 0.5) {
+      vc.fillStyle = '#0c142c';
+      vc.fillRect(x + bw * 0.68, by - 22, 8, 18);
+    }
+    x += bw + 14 + rnd() * 40;
+  }
+  // 远处小松树
+  for (let i = 0; i < 14; i++) {
+    const tx = rnd() * W, th = 22 + rnd() * 26;
+    vc.fillStyle = '#0e1a30';
+    vc.beginPath();
+    vc.moveTo(tx, baseY);
+    vc.lineTo(tx + th * 0.35, baseY - th);
+    vc.lineTo(tx + th * 0.7, baseY);
+    vc.closePath(); vc.fill();
+  }
+  // 底部雪线
+  vc.fillStyle = '#e8f1ff';
+  vc.beginPath();
+  vc.moveTo(0, baseY + 6);
+  for (let sx = 0; sx <= W; sx += 60) {
+    vc.quadraticCurveTo(sx + 30, baseY - 4, sx + 60, baseY + 6);
+  }
+  vc.lineTo(W, H); vc.lineTo(0, H); vc.closePath(); vc.fill();
+}
+// 大圣诞树挂饰位置（确定性）
+function buildTreeDeco() {
+  const rnd = mulberry(31415);
+  treeOrnaments = [];
+  for (let i = 0; i < 26; i++) {
+    treeOrnaments.push({
+      fx: rnd() * 2 - 1,          // -1~1 横向系数
+      fy: rnd(),                  // 0~1 纵向
+      c: ['#ff5b5b', '#ffd76a', '#7ee0c0', '#9ecbff', '#ff9ecb'][randInt(0, 4)],
+      ph: rnd() * 6.28
+    });
+  }
+}
+
+/* ---------------- 尺寸与初始化 ---------------- */
+function resize() {
+  DPR = Math.min(3, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.floor(W * DPR);
+  canvas.height = Math.floor(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  groundY = H - 74;
+  player.x = clamp(player.x || W / 2, 50, W - 50);
+  buildVillage();
+  buildTreeDeco();
+  initSnow();
+}
+function initSnow() {
+  game.snow = [];
+  game.snowBack = [];
+  const n = Math.floor(W * H / 14000);
+  for (let i = 0; i < n; i++) {
+    game.snow.push({ x: rand(0, W), y: rand(0, H), r: rand(1.2, 3.2), sp: rand(26, 70), dr: rand(0.5, 1.6), ph: rand(0, 6.28) });
+  }
+  for (let i = 0; i < Math.floor(n * 0.5); i++) {
+    game.snowBack.push({ x: rand(0, W), y: rand(0, H), r: rand(0.8, 1.6), sp: rand(12, 30), dr: rand(0.3, 1), ph: rand(0, 6.28) });
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------- 输入：键盘 / 鼠标 / 触摸 ---------------- */
+const keys = { left: false, right: false };
+const pointer = { active: false, x: 0 };
+
+window.addEventListener('keydown', (e) => {
+  Snd.init();   // 任何按键都算首次手势
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') { keys.left = true; pointer.active = false; e.preventDefault(); }
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') { keys.right = true; pointer.active = false; e.preventDefault(); }
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (game.state === 'playing') game.state = 'paused';
+    else if (game.state === 'paused') game.state = 'playing';
+  }
+  if (e.code === 'Enter') {
+    e.preventDefault();
+    if (game.state === 'menu' || game.state === 'gameover') startGame();
+  }
+  if (e.code === 'KeyM') {
+    Snd.enabled = !Snd.enabled; refreshSndBtn();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+});
+
+function pointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return e.clientX - rect.left;
+}
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' || pointer.active) {
+    pointer.x = pointerPos(e);
+    if (e.pointerType === 'mouse') pointer.active = true;
+  }
+});
+canvas.addEventListener('pointerdown', (e) => {
+  Snd.init();   // 首次点击：创建 / 恢复 AudioContext
+  canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+  pointer.active = true;
+  pointer.x = pointerPos(e);
+  if (game.state === 'menu' || game.state === 'gameover') {
+    const b = buttonRect();
+    const rect = canvas.getBoundingClientRect();
+    const py = e.clientY - rect.top;
+    if (pointer.x >= b.x && pointer.x <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+      startGame();
+    }
+  }
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'mouse') pointer.active = false;   // 触摸抬起后停在原地
+});
+canvas.addEventListener('pointercancel', () => { pointer.active = false; });
+
+// 页面切走时自动暂停，避免“回来发现死了”
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'playing') game.state = 'paused';
+});
+
+/* ---------------- 流程控制 ---------------- */
+function startGame() {
+  game.state = 'playing';
+  game.score = 0; game.combo = 0; game.maxCombo = 0;
+  game.lives = 3; game.level = 1; game.time = 0;
+  game.spawnTimer = 0.6; game.turboT = 0; game.turboArmed = false;
+  game.newRecord = false; game.shakeT = 0; game.flashA = 0;
+  game.items.length = 0; game.particles.length = 0; game.pops.length = 0;
+  game.banner = { text: '第 1 关！', t: 0, dur: 1.6 };
+  game.speedMul = 1; game.speedTarget = 1;
+  powers.magnet = 0; powers.speed = 0; powers.shield = 0; powers.dbl = 0;
+  player.x = W / 2; player.vx = 0;
+  Snd.music.nextTime = 0; Snd.music.step = 0;
+  totalPlays += 1;
+  Store.set('xmas_gift_plays', totalPlays);
+}
+
+function endGame() {
+  game.state = 'gameover';
+  if (game.score > bestScore) {
+    bestScore = game.score;
+    game.newRecord = true;
+    Store.set('xmas_gift_best', bestScore);
+  }
+  Snd.gameOver();
+}
+
+/* ---------------- 更新逻辑 ---------------- */
+function update(dt) {
+  game.clock += dt;
+  // 雪花永远在飘（菜单 / 暂停时也飘，保持氛围）
+  const wind = game.turboT > 0 ? 130 : 0;
+  for (const f of game.snow) {
+    f.y += f.sp * dt * (game.turboT > 0 ? 2.2 : 1);
+    f.x += Math.sin(f.ph + game.clock * f.dr) * 12 * dt + wind * dt;
+    if (f.y > H + 4) { f.y = -4; f.x = rand(0, W); }
+    if (f.x > W + 4) f.x = -4;
+  }
+  for (const f of game.snowBack) {
+    f.y += f.sp * dt;
+    f.x += Math.sin(f.ph + game.clock * f.dr) * 8 * dt;
+    if (f.y > H + 4) { f.y = -4; f.x = rand(0, W); }
+  }
+
+  if (game.state !== 'playing') return;
+  game.time += dt;
+
+  // ---- 关卡推进（按分数）----
+  const newLv = Math.min(12, 1 + Math.floor(game.score / 400));
+  if (newLv > game.level) {
+    game.level = newLv;
+    game.banner = { text: '第 ' + newLv + ' 关！', t: 0, dur: 1.6 };
+    game.speedTarget = 1;   // 目标速度在下面按关卡重算，这里先做短暂“顿挫”
+    game.speedMul = Math.min(game.speedMul + 0.35, 1 + (newLv - 1) * 0.16 + 0.35); // 瞬间推一把，制造加速感
+    Snd.levelUp();
+  }
+  game.speedTarget = 1 + (game.level - 1) * 0.16;
+  game.speedMul = lerp(game.speedMul, game.speedTarget, Math.min(1, dt * 2));
+
+  // ---- 计时器 ----
+  if (game.turboT > 0) {
+    game.turboT -= dt;
+    if (game.turboT <= 0) { game.turboT = 0; popText(player.x, groundY - 120, '极速结束', '#9ecbff'); }
+  }
+  for (const k of ['magnet', 'speed', 'shield', 'dbl']) {
+    if (powers[k] > 0) powers[k] = Math.max(0, powers[k] - dt);
+  }
+  if (game.shakeT > 0) game.shakeT -= dt;
+  if (game.flashA > 0) game.flashA = Math.max(0, game.flashA - dt * 2.2);
+  if (game.banner) {
+    game.banner.t += dt;
+    if (game.banner.t > game.banner.dur) game.banner = null;
+  }
+
+  // ---- 玩家物理：加速度 + 阻尼，非瞬移 ----
+  const maxSp = 520 * (powers.speed > 0 ? 1.55 : 1) * (game.turboT > 0 ? 1.12 : 1);
+  const accel = 2600 * (powers.speed > 0 ? 1.5 : 1);
+  let ax = 0;
+  if (keys.left || keys.right) {
+    ax = (keys.right ? accel : 0) - (keys.left ? accel : 0);
+  } else if (pointer.active) {
+    // 指针跟随：朝目标点产生加速度，接近时自然减速
+    const dx = pointer.x - player.x;
+    ax = clamp(dx * 26, -accel, accel);
+  }
+  player.vx += ax * dt;
+  if (ax === 0) player.vx -= player.vx * Math.min(1, 7 * dt);   // 阻尼
+  player.vx = clamp(player.vx, -maxSp, maxSp);
+  player.x += player.vx * dt;
+  if (player.x < 46) { player.x = 46; player.vx = 0; }
+  if (player.x > W - 46) { player.x = W - 46; player.vx = 0; }
+  if (Math.abs(player.vx) > 30) player.dir = player.vx > 0 ? 1 : -1;
+  player.bob += dt * 6;
+
+  // ---- 生成掉落物 ----
+  game.spawnTimer -= dt;
+  const interval = Math.max(0.30, 0.95 - game.level * 0.052);
+  if (game.spawnTimer <= 0 && game.items.length < 46) {
+    spawnItem();
+    game.spawnTimer = interval * rand(0.75, 1.25);
+  }
+
+  // ---- 掉落物更新 + 碰撞 ----
+  const catchL = player.x - player.w / 2, catchR = player.x + player.w / 2;
+  const catchT = groundY - 34, catchB = groundY + 12;
+  for (let i = game.items.length - 1; i >= 0; i--) {
+    const it = game.items[i];
+    it.rot += it.vrot * dt;
+
+    if (it.kind === 'deer') {
+      // 驯鹿横穿，带上下浮动
+      it.x += it.vx * dt;
+      it.y += Math.sin(game.time * 3 + it.flap) * 26 * dt;
+      it.flap += dt * 8;
+      if (Math.random() < 0.3) {
+        game.particles.push({ x: it.x - it.dir * 20, y: it.y + rand(-6, 6), vx: -it.dir * 30, vy: rand(-10, 10), life: 0.5, t: 0, size: rand(1.5, 3), color: '#ffd76a' });
+      }
+      if (it.x < -80 || it.x > W + 80) { game.items.splice(i, 1); continue; }
+    } else {
+      // 磁铁：好东西被吸向玩家
+      if (powers.magnet > 0 && (it.kind === 'good' || it.kind === 'power')) {
+        const dx = player.x - it.x, dy = (groundY - 10) - it.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 200) {
+          it.x += (dx / d) * 260 * dt;
+          it.vy = Math.max(it.vy, (dy / d) * 260);
+        }
+      }
+      it.y += it.vy * game.speedMul * dt;
+      if (it.y > H + 40) {
+        // 好东西落地错过 → 连击清零（坏东西躲开是应该的，不清零）
+        if (it.kind === 'good' && game.combo > 0) {
+          game.combo = 0; game.turboArmed = false;
+          popText(it.x, groundY - 60, '接空了！', '#9ecbff');
+        }
+        game.items.splice(i, 1);
+        continue;
+      }
+    }
+
+    // 圆 vs 矩形（AABB 最近点法）碰撞判定
+    const nx = clamp(it.x, catchL, catchR);
+    const ny = clamp(it.y, catchT, catchB);
+    const hit = (it.x - nx) * (it.x - nx) + (it.y - ny) * (it.y - ny) <= it.r * it.r;
+    if (!hit) continue;
+
+    game.items.splice(i, 1);
+    handleCatch(it);
+  }
+
+  // ---- 粒子 / 跳字 ----
+  for (let i = game.particles.length - 1; i >= 0; i--) {
+    const p = game.particles[i];
+    p.t += dt;
+    if (p.t > p.life) { game.particles.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 260 * dt;
+  }
+  for (let i = game.pops.length - 1; i >= 0; i--) {
+    const p = game.pops[i];
+    p.t += dt;
+    if (p.t > p.life) game.pops.splice(i, 1);
+  }
+
+  // ---- 背景音乐调度 ----
+  Snd.tickMusic(true);
+}
+
+// 接住东西的结算
+function handleCatch(it) {
+  if (it.kind === 'good') {
+    game.combo += 1;
+    game.maxCombo = Math.max(game.maxCombo, game.combo);
+    const mul = comboMul() * (powers.dbl > 0 ? 2 : 1) * (game.turboT > 0 ? 2 : 1);
+    const gain = Math.round(it.pts * mul);
+    game.score += gain;
+    Snd.ding(game.combo);
+    popText(it.x, it.y - 10, '+' + gain, '#ffd76a');
+    burst(it.x, it.y, it.color || '#ffd76a', 8, 140);
+    // 连击里程碑跳字
+    if (game.combo === 5 || game.combo === 12) {
+      popText(player.x, groundY - 110, 'COMBO x' + comboMul() + '!', '#ff8fa3', true);
+      Snd.comboUp();
+      game.comboPop = 1;   // 触发倍率数字跳动
+    }
+    // 彩蛋：连击 20 → 圣诞极速模式
+    if (game.combo >= 20 && !game.turboArmed) {
+      game.turboArmed = true;
+      game.turboT = 8;
+      game.comboPop = 1;
+      game.banner = { text: '🎅 圣诞极速模式！', t: 0, dur: 1.8 };
+      Snd.comboUp();
+      for (let s = 0; s < 14; s++) {
+        game.streaks.push({ x: rand(0, W), y: rand(0, H), len: rand(60, 160), sp: rand(500, 900), hue: randInt(0, 2) });
+      }
+    }
+  } else if (it.kind === 'deer') {
+    game.score += 300;
+    game.combo += 5;
+    game.maxCombo = Math.max(game.maxCombo, game.combo);
+    popText(player.x, groundY - 130, '🦌 驯鹿驾到 +300！', '#ffd76a', true);
+    burst(it.x, it.y, '#ffd76a', 26, 220);
+    Snd.reindeer();
+  } else if (it.kind === 'power') {
+    powers[it.type] = POWER_DUR[it.type];
+    const names = { magnet: '磁铁', speed: '雪橇加速', shield: '护盾', dbl: '双倍分数' };
+    popText(player.x, groundY - 110, names[it.type] + ' 到手！', '#7ee0c0', true);
+    burst(it.x, it.y, '#7ee0c0', 14, 180);
+    Snd.power();
+  } else if (it.kind === 'bad') {
+    if (powers.shield > 0) {
+      powers.shield = 0;
+      popText(player.x, groundY - 110, '护盾抵消！', '#9ecbff', true);
+      burst(it.x, it.y, '#9ecbff', 12, 160);
+      Snd.power();
+    } else {
+      game.lives -= 1;
+      game.score = Math.max(0, game.score + it.pts);
+      game.combo = 0; game.turboArmed = false; game.turboT = 0;
+      popText(it.x, it.y - 10, it.pts + ' 好疼！', '#ff6b6b', true);
+      burst(it.x, it.y, '#8a8f9c', 10, 130);
+      Snd.poof();
+      game.shakeT = 0.18; game.shakeMag = 5;
+      if (game.lives <= 0) endGame();
+    }
+  } else if (it.kind === 'bomb') {
+    if (powers.shield > 0) {
+      powers.shield = 0;
+      popText(player.x, groundY - 110, '护盾挡下炸弹！', '#9ecbff', true);
+      Snd.power();
+    } else {
+      game.lives -= 1;
+      game.combo = 0; game.turboArmed = false; game.turboT = 0;
+      game.shakeT = 0.45; game.shakeMag = 14;
+      game.flashA = 0.85;
+      popText(it.x, it.y - 10, '💥 炸啦！', '#ff6b6b', true);
+      burst(it.x, it.y, '#ff9a3c', 24, 260);
+      Snd.boom();
+      if (game.lives <= 0) endGame();
+    }
+  }
+}
+
+/* ---------------- 绘制 ---------------- */
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  if (game.turboT > 0) {
+    g.addColorStop(0, '#1a1040');
+    g.addColorStop(0.6, '#241a55');
+    g.addColorStop(1, '#123a30');
+  } else {
+    g.addColorStop(0, '#070c1e');
+    g.addColorStop(0.55, '#0d1633');
+    g.addColorStop(1, '#14264a');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // 月亮
+  ctx.save();
+  ctx.globalAlpha = 0.9;
+  const mx = W * 0.82, my = H * 0.14;
+  const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 60);
+  mg.addColorStop(0, 'rgba(255,244,200,0.9)');
+  mg.addColorStop(0.35, 'rgba(255,244,200,0.25)');
+  mg.addColorStop(1, 'rgba(255,244,200,0)');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(mx, my, 60, 0, 7); ctx.fill();
+  ctx.fillStyle = '#f7ecc8';
+  ctx.beginPath(); ctx.arc(mx, my, 22, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(210,195,150,0.5)';
+  ctx.beginPath(); ctx.arc(mx - 6, my - 4, 4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx + 7, my + 6, 3, 0, 7); ctx.fill();
+  ctx.restore();
+  // 固定星星（用坐标哈希，闪烁）
+  ctx.fillStyle = '#cfe0ff';
+  for (let i = 0; i < 40; i++) {
+    const sx = ((i * 733 + 137) % 997) / 997 * W;
+    const sy = ((i * 379 + 53) % 991) / 991 * H * 0.5;
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(game.clock * (0.6 + (i % 5) * 0.2) + i));
+    ctx.globalAlpha = tw * 0.8;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBigTree() {
+  // 画面底部中央的大圣诞树（背景装饰，半透明避免干扰视线）
+  const cx = W / 2, base = groundY + 30;
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  // 树干
+  ctx.fillStyle = '#5a3a22';
+  ctx.fillRect(cx - 12, base - 30, 24, 34);
+  // 三层塔
+  const layers = [
+    { w: 190, h: 120, y: base - 30 },
+    { w: 150, h: 105, y: base - 120 },
+    { w: 110, h: 95, y: base - 200 }
+  ];
+  for (const L of layers) {
+    ctx.fillStyle = '#14532d';
+    ctx.beginPath();
+    ctx.moveTo(cx - L.w / 2, L.y);
+    ctx.quadraticCurveTo(cx, L.y - L.h * 0.35, cx, L.y - L.h);
+    ctx.quadraticCurveTo(cx, L.y - L.h * 0.35, cx + L.w / 2, L.y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.moveTo(cx - L.w / 2, L.y);
+    ctx.quadraticCurveTo(cx, L.y - L.h * 0.35, cx, L.y - L.h);
+    ctx.lineTo(cx, L.y);
+    ctx.closePath(); ctx.fill();
+  }
+  // 挂饰（闪烁）
+  for (const o of treeOrnaments) {
+    const ly = base - 30 - o.fy * 265;
+    const halfW = lerp(95, 12, o.fy);
+    const ox = cx + o.fx * halfW * 0.8;
+    const tw = 0.5 + 0.5 * Math.sin(game.clock * 2 + o.ph);
+    ctx.globalAlpha = 0.35 + tw * 0.4;
+    ctx.fillStyle = o.c;
+    ctx.beginPath(); ctx.arc(ox, ly, 4, 0, 7); ctx.fill();
+  }
+  // 树顶星
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = '#ffd76a';
+  starPath(cx, base - 300, 16, 7, -Math.PI / 2 + game.time * 0.4);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSnow(list, alpha) {
+  ctx.fillStyle = 'rgba(255,255,255,' + alpha + ')';
+  for (const f of list) {
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, f.r, 0, 7);
+    ctx.fill();
+  }
+}
+
+function drawStreaks(dt) {
+  // 极速模式流光
+  const cols = ['rgba(255,215,106,0.5)', 'rgba(255,120,140,0.5)', 'rgba(126,224,192,0.5)'];
+  for (let i = game.streaks.length - 1; i >= 0; i--) {
+    const s = game.streaks[i];
+    s.y += s.sp * dt; s.x -= s.sp * 0.35 * dt;
+    if (s.y > H + 100 || s.x < -200) {
+      if (game.turboT > 0) { s.x = rand(0, W + 200); s.y = -rand(0, 120); }
+      else { game.streaks.splice(i, 1); continue; }
+    }
+    const g = ctx.createLinearGradient(s.x, s.y, s.x + s.len * 0.5, s.y - s.len);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(1, cols[s.hue]);
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x + s.len * 0.5, s.y - s.len);
+    ctx.stroke();
+  }
+}
+
+/* --- 各类掉落物的绘制 --- */
+function drawItem(it) {
+  ctx.save();
+  ctx.translate(it.x, it.y);
+  if (it.kind !== 'deer') ctx.rotate(it.rot);
+
+  if (it.kind === 'good' && it.type === 'gift') {
+    const s = it.size;
+    ctx.fillStyle = it.color;
+    rr(-s / 2, -s / 2, s, s, 3); ctx.fill();
+    ctx.fillStyle = shade(it.color, -30);
+    rr(-s / 2, s * 0.1, s, s * 0.4, 2); ctx.fill();          // 底部阴影
+    ctx.fillStyle = shade(it.color, 25);
+    rr(-s / 2 - 2, -s / 2 - 5, s + 4, 9, 2); ctx.fill();     // 盒盖
+    ctx.fillStyle = it.ribbon;
+    ctx.fillRect(-s * 0.09, -s / 2, s * 0.18, s);             // 竖带
+    // 蝴蝶结：两个环 + 结
+    ctx.beginPath();
+    ctx.ellipse(-s * 0.17, -s / 2 - 8, s * 0.15, s * 0.09, -0.6, 0, 7);
+    ctx.ellipse(s * 0.17, -s / 2 - 8, s * 0.15, s * 0.09, 0.6, 0, 7);
+    ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -s / 2 - 7, s * 0.07, 0, 7); ctx.fill();
+  } else if (it.kind === 'good' && it.type === 'star') {
+    ctx.shadowColor = '#ffd76a'; ctx.shadowBlur = 14;
+    ctx.fillStyle = '#ffd76a';
+    starPath(0, 0, it.r, it.r * 0.45, -Math.PI / 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    starPath(0, 0, it.r * 0.5, it.r * 0.22, -Math.PI / 2);
+    ctx.fill();
+  } else if (it.kind === 'good' && it.type === 'candy') {
+    const s = it.size || 26;
+    ctx.lineWidth = s * 0.3; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.55);
+    ctx.lineTo(0, -s * 0.15);
+    ctx.arc(s * 0.24, -s * 0.15, s * 0.24, Math.PI, 0, false);
+    ctx.stroke();
+    ctx.strokeStyle = '#e74c3c';
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.55);
+    ctx.lineTo(0, -s * 0.15);
+    ctx.arc(s * 0.24, -s * 0.15, s * 0.24, Math.PI, 0, false);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (it.kind === 'good' && it.type === 'cocoa') {
+    const s = 26;
+    // 杯身
+    ctx.fillStyle = '#c0392b';
+    rr(-s * 0.45, -s * 0.35, s * 0.9, s * 0.85, 4); ctx.fill();
+    ctx.fillStyle = '#f8f9fa';
+    ctx.fillRect(-s * 0.45, s * 0.02, s * 0.9, s * 0.14);
+    // 把手
+    ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(s * 0.52, s * 0.05, s * 0.2, -1.2, 1.2); ctx.stroke();
+    // 热可可液面 + 棉花糖
+    ctx.fillStyle = '#6b3f23';
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.32, s * 0.4, s * 0.1, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff5e6';
+    ctx.beginPath(); ctx.arc(-s * 0.12, -s * 0.34, 3, 0, 7); ctx.arc(s * 0.1, -s * 0.3, 2.5, 0, 7); ctx.fill();
+    // 热气
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;
+    const wob = Math.sin(game.time * 4) * 2;
+    ctx.beginPath();
+    ctx.moveTo(-4, -s * 0.5);
+    ctx.quadraticCurveTo(-4 + wob, -s * 0.7, -4, -s * 0.9);
+    ctx.moveTo(5, -s * 0.5);
+    ctx.quadraticCurveTo(5 - wob, -s * 0.72, 5, -s * 0.92);
+    ctx.stroke();
+  } else if (it.kind === 'bad' && it.type === 'coal') {
+    ctx.fillStyle = '#2f3542';
+    ctx.beginPath();
+    ctx.moveTo(-14, 2); ctx.lineTo(-9, -11); ctx.lineTo(2, -14);
+    ctx.lineTo(13, -6); ctx.lineTo(14, 6); ctx.lineTo(4, 13); ctx.lineTo(-8, 12);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#57606f';
+    ctx.beginPath();
+    ctx.moveTo(-6, -6); ctx.lineTo(1, -10); ctx.lineTo(6, -3); ctx.lineTo(0, 1);
+    ctx.closePath(); ctx.fill();
+    // 沮丧小脸
+    ctx.strokeStyle = '#aab2bd'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(-4, 4, 2, 0.2, Math.PI - 0.2, true); ctx.stroke();
+    ctx.fillStyle = '#aab2bd';
+    ctx.fillRect(-6, -1, 2, 2); ctx.fillRect(2, -1, 2, 2);
+  } else if (it.kind === 'bad' && it.type === 'snowball') {
+    ctx.fillStyle = '#cfd8e3';
+    ctx.beginPath(); ctx.arc(0, 0, it.r, 0, 7); ctx.fill();
+    ctx.fillStyle = '#aab6c8';
+    ctx.beginPath(); ctx.arc(it.r * 0.3, it.r * 0.35, it.r * 0.5, 0, 7); ctx.fill();
+    // 裂纹
+    ctx.strokeStyle = '#7f8c9b'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-6, -8); ctx.lineTo(-1, -3); ctx.lineTo(-5, 2); ctx.lineTo(0, 7);
+    ctx.stroke();
+    // 生气眉眼
+    ctx.strokeStyle = '#4a5568'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-7, -5); ctx.lineTo(-2, -2); ctx.moveTo(7, -5); ctx.lineTo(2, -2); ctx.stroke();
+    ctx.fillStyle = '#4a5568';
+    ctx.beginPath(); ctx.arc(-4, 1, 1.6, 0, 7); ctx.arc(4, 1, 1.6, 0, 7); ctx.fill();
+  } else if (it.kind === 'bad' && it.type === 'icicle') {
+    const g = ctx.createLinearGradient(0, -16, 0, 16);
+    g.addColorStop(0, '#dff3ff'); g.addColorStop(1, '#5dade2');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-8, -14); ctx.lineTo(8, -14); ctx.lineTo(2, 16); ctx.lineTo(-3, 16);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-3, -11); ctx.lineTo(-1, 8); ctx.stroke();
+  } else if (it.kind === 'bomb') {
+    ctx.fillStyle = '#1b1e27';
+    ctx.beginPath(); ctx.arc(0, 2, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath(); ctx.arc(-5, -3, 4, 0, 7); ctx.fill();
+    // 引信 + 火花
+    ctx.strokeStyle = '#8a7a5a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(4, -11); ctx.quadraticCurveTo(10, -20, 16, -18); ctx.stroke();
+    const fl = 0.6 + 0.4 * Math.sin(game.time * 20);
+    ctx.fillStyle = 'rgba(255,160,60,' + fl + ')';
+    ctx.beginPath(); ctx.arc(17, -18, 4 * fl, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,240,150,' + fl + ')';
+    ctx.beginPath(); ctx.arc(17, -18, 2, 0, 7); ctx.fill();
+  } else if (it.kind === 'power') {
+    // 道具统一有发光光环，明显区别于普通掉落物
+    const pulse = 0.7 + 0.3 * Math.sin(game.time * 5);
+    ctx.shadowColor = '#7ee0c0'; ctx.shadowBlur = 16 * pulse;
+    ctx.fillStyle = '#0f3d33';
+    ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#7ee0c0'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (it.type === 'magnet') {
+      ctx.strokeStyle = '#ff5b5b'; ctx.lineWidth = 5; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.arc(0, 1, 7, Math.PI, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-7, 1); ctx.lineTo(-7, 7); ctx.moveTo(7, 1); ctx.lineTo(7, 7); ctx.stroke();
+      ctx.strokeStyle = '#f8f9fa'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(-7, 7); ctx.lineTo(-7, 10); ctx.moveTo(7, 7); ctx.lineTo(7, 10); ctx.stroke();
+    } else if (it.type === 'speed') {
+      ctx.fillStyle = '#ffd76a';
+      ctx.beginPath();
+      ctx.moveTo(2, -11); ctx.lineTo(-7, 2); ctx.lineTo(-1, 2); ctx.lineTo(-3, 11);
+      ctx.lineTo(7, -3); ctx.lineTo(1, -3);
+      ctx.closePath(); ctx.fill();
+    } else if (it.type === 'shield') {
+      ctx.fillStyle = '#9ecbff';
+      ctx.beginPath();
+      ctx.moveTo(0, -11); ctx.lineTo(9, -7); ctx.lineTo(9, 2);
+      ctx.quadraticCurveTo(9, 9, 0, 12);
+      ctx.quadraticCurveTo(-9, 9, -9, 2); ctx.lineTo(-9, -7);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#0f3d33';
+      starPath(0, 0, 5, 2.2, -Math.PI / 2); ctx.fill();
+    } else if (it.type === 'dbl') {
+      ctx.fillStyle = '#ffd76a';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('×2', 0, 1);
+    }
+  }
+  ctx.restore();
+
+  // 驯鹿单独绘制（不旋转，带方向）
+  if (it.kind === 'deer') {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    ctx.scale(it.dir, 1);
+    ctx.shadowColor = '#ffd76a'; ctx.shadowBlur = 18;
+    ctx.strokeStyle = '#e8b64c'; ctx.lineWidth = 3;
+    ctx.fillStyle = '#a06a3a';
+    // 身体
+    ctx.beginPath(); ctx.ellipse(0, 0, 24, 12, -0.1, 0, 7); ctx.fill(); ctx.stroke();
+    // 头
+    ctx.beginPath(); ctx.ellipse(22, -12, 9, 7, 0.4, 0, 7); ctx.fill(); ctx.stroke();
+    // 鹿角
+    ctx.beginPath();
+    ctx.moveTo(22, -18); ctx.lineTo(18, -30); ctx.moveTo(18, -26); ctx.lineTo(13, -30);
+    ctx.moveTo(25, -19); ctx.lineTo(28, -31); ctx.moveTo(27, -27); ctx.lineTo(33, -30);
+    ctx.stroke();
+    // 腿（奔跑姿态，随 flap 摆动）
+    const lg = Math.sin(it.flap) * 6;
+    ctx.beginPath();
+    ctx.moveTo(-12, 10); ctx.lineTo(-18 + lg, 22);
+    ctx.moveTo(-4, 11); ctx.lineTo(-8 - lg, 23);
+    ctx.moveTo(8, 11); ctx.lineTo(12 + lg, 23);
+    ctx.moveTo(15, 9); ctx.lineTo(20 - lg, 21);
+    ctx.stroke();
+    // 红鼻子
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ff5b5b';
+    ctx.beginPath(); ctx.arc(30, -12, 3, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawPlayer() {
+  const tilt = clamp(player.vx / 1400, -0.14, 0.14);
+  const bobY = Math.sin(player.bob) * 2;
+  ctx.save();
+  ctx.translate(player.x, groundY + bobY);
+  ctx.rotate(tilt);
+  ctx.scale(player.dir, 1);
+
+  // 护盾光环
+  if (powers.shield > 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(game.time * 6);
+    ctx.strokeStyle = 'rgba(158,203,255,' + (0.5 + pulse * 0.4) + ')';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, -14, 58 + pulse * 4, 0, 7); ctx.stroke();
+  }
+
+  // 雪橇底板（金色滑轨）
+  ctx.strokeStyle = '#f5c542'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-46, 10);
+  ctx.lineTo(38, 10);
+  ctx.quadraticCurveTo(52, 10, 50, -2);
+  ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-40, 10); ctx.lineTo(-40, 2); ctx.moveTo(30, 10); ctx.lineTo(30, 2); ctx.stroke();
+
+  // 雪橇车身
+  const bg = ctx.createLinearGradient(0, -20, 0, 8);
+  bg.addColorStop(0, '#e05545'); bg.addColorStop(1, '#a02c22');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.moveTo(-44, -14);
+  ctx.quadraticCurveTo(-48, 4, -30, 6);
+  ctx.lineTo(30, 6);
+  ctx.quadraticCurveTo(46, 4, 44, -16);
+  ctx.quadraticCurveTo(30, -8, 0, -8);
+  ctx.quadraticCurveTo(-26, -8, -44, -14);
+  ctx.closePath(); ctx.fill();
+  // 金色饰边
+  ctx.strokeStyle = '#f5c542'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-42, -6); ctx.quadraticCurveTo(0, 0, 42, -8); ctx.stroke();
+
+  // 礼物袋（车后）
+  ctx.fillStyle = '#7a4a2b';
+  ctx.beginPath(); ctx.ellipse(-30, -22, 14, 16, 0.2, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#5a3520'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-36, -34); ctx.quadraticCurveTo(-30, -30, -24, -34); ctx.stroke();
+
+  // 圣诞老人
+  // 身体
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath(); ctx.ellipse(4, -26, 13, 15, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1b1e27';
+  ctx.fillRect(-9, -20, 26, 5);
+  ctx.fillStyle = '#f5c542';
+  ctx.fillRect(2, -21, 6, 7);
+  // 头
+  ctx.fillStyle = '#ffd9b3';
+  ctx.beginPath(); ctx.arc(6, -46, 10, 0, 7); ctx.fill();
+  // 白胡子
+  ctx.fillStyle = '#f8f9fa';
+  ctx.beginPath(); ctx.arc(7, -40, 8, 0, Math.PI); ctx.fill();
+  ctx.beginPath(); ctx.arc(12, -44, 4, 0, 7); ctx.fill();
+  // 帽子
+  ctx.fillStyle = '#e74c3c';
+  ctx.beginPath();
+  ctx.moveTo(-4, -50); ctx.quadraticCurveTo(6, -62, 18, -54);
+  ctx.quadraticCurveTo(12, -48, -4, -50);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f8f9fa';
+  ctx.fillRect(-6, -52, 12, 5);
+  ctx.beginPath(); ctx.arc(19, -54, 4, 0, 7); ctx.fill();
+  // 手臂挥动
+  ctx.strokeStyle = '#c0392b'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  const arm = Math.sin(game.time * 8) * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(12, -30);
+  ctx.lineTo(24, -34 + Math.sin(arm) * 8);
+  ctx.stroke();
+  // 手套
+  ctx.fillStyle = '#f8f9fa';
+  ctx.beginPath(); ctx.arc(25, -34 + Math.sin(arm) * 8, 4, 0, 7); ctx.fill();
+
+  ctx.restore();
+
+  // 加速尾迹
+  if (powers.speed > 0 && Math.abs(player.vx) > 120) {
+    ctx.fillStyle = 'rgba(255,215,106,0.35)';
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.arc(player.x - player.dir * i * 18, groundY - 4, 6 - i, 0, 7);
+      ctx.fill();
+    }
+  }
+}
+
+function drawHUD() {
+  // ---- 分数 ----
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 30px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText(String(game.score), 18, 44);
+  ctx.fillStyle = 'rgba(207,224,255,0.75)';
+  ctx.font = '13px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('最高 ' + bestScore + ' · 第 ' + game.level + ' 关', 18, 80);
+
+  // ---- 生命（红心）----
+  for (let i = 0; i < 3; i++) {
+    const hx = W - 34 - i * 30, hy = 66;
+    heartPath(hx, hy, 22);
+    if (i < game.lives) {
+      ctx.fillStyle = '#ff5b6e'; ctx.fill();
+      ctx.strokeStyle = '#ffb3bd'; ctx.lineWidth = 1.5; ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+
+  // ---- 右侧 combo 条 ----
+  const barX = W - 26, barH = Math.min(240, H * 0.4), barY = H * 0.3;
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  rr(barX - 7, barY, 14, barH, 7); ctx.fill();
+  const prog = comboProgress();
+  const mul = comboMul();
+  const mulCol = mul >= 5 ? '#ff5b6e' : mul >= 3 ? '#ff9a3c' : mul >= 2 ? '#ffd76a' : '#7ee0c0';
+  if (prog > 0) {
+    ctx.fillStyle = mulCol;
+    rr(barX - 7, barY + barH * (1 - prog), 14, barH * prog, 7); ctx.fill();
+  }
+  // 倍率数字（触发瞬间放大后回落的跳动特效）
+  const jump = game.comboPop;   // 1 → 0 衰减
+  ctx.save();
+  ctx.translate(barX, barY - 26);
+  const sc = 1 + jump * 0.5;
+  ctx.scale(sc, sc);
+  ctx.fillStyle = mulCol;
+  ctx.font = 'bold 20px "PingFang SC", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('x' + mul, 0, 0);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(207,224,255,0.7)';
+  ctx.font = '11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(game.combo + ' 连', barX, barY + barH + 14);
+
+  // ---- 道具剩余时间条（左下）----
+  const icons = [
+    { k: 'magnet', label: '磁铁', c: '#ff5b5b' },
+    { k: 'speed', label: '加速', c: '#ffd76a' },
+    { k: 'shield', label: '护盾', c: '#9ecbff' },
+    { k: 'dbl', label: '双倍', c: '#ff9a3c' }
+  ];
+  let py = H - 26;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = '12px "PingFang SC", sans-serif';
+  for (const ic of icons) {
+    if (powers[ic.k] <= 0) continue;
+    const frac = powers[ic.k] / POWER_DUR[ic.k];
+    ctx.fillStyle = ic.c;
+    ctx.fillText(ic.label, 18, py);
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    rr(56, py - 4, 90, 8, 4); ctx.fill();
+    ctx.fillStyle = ic.c;
+    rr(56, py - 4, Math.max(6, 90 * frac), 8, 4); ctx.fill();
+    py -= 22;
+  }
+
+  // ---- 极速模式提示 ----
+  if (game.turboT > 0) {
+    ctx.fillStyle = 'rgba(255,215,106,0.9)';
+    ctx.font = 'bold 15px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🎅 极速模式 ' + game.turboT.toFixed(1) + 's · 得分翻倍！', W / 2, 46);
+  }
+}
+
+function buttonRect() {
+  const bw = 210, bh = 56;
+  return { x: W / 2 - bw / 2, y: H / 2 + (game.state === 'menu' ? 96 : 110), w: bw, h: bh };
+}
+function drawButton(label) {
+  const b = buttonRect();
+  const pulse = 0.85 + 0.15 * Math.sin(game.clock * 4);
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,215,106,0.6)'; ctx.shadowBlur = 18 * pulse;
+  const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+  g.addColorStop(0, '#e05545'); g.addColorStop(1, '#a02c22');
+  ctx.fillStyle = g;
+  rr(b.x, b.y, b.w, b.h, 28); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#f5c542'; ctx.lineWidth = 2;
+  rr(b.x, b.y, b.w, b.h, 28); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+  ctx.restore();
+}
+
+function drawMenu() {
+  ctx.fillStyle = 'rgba(7,12,30,0.55)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 46px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('🎄 圣诞接礼物 🎁', W / 2, H * 0.24);
+  ctx.fillStyle = 'rgba(207,224,255,0.65)';
+  ctx.font = '15px "PingFang SC", sans-serif';
+  ctx.fillText('四棵圣诞树 · 第 3 棵 · 雪橇越跑越快，礼物越掉越多', W / 2, H * 0.24 + 40);
+
+  const lines = [
+    '← → / A D 或 移动鼠标、按住拖动 控制雪橇',
+    '接住 礼物盒 · 星星 · 糖果 · 热可可 得分，连击倍率最高 x5',
+    '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹（3 条命，小心！）',
+    '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数',
+    '连击 20 触发「圣诞极速模式」，驯鹿彩蛋 +300',
+    '空格 暂停 / 继续，回车 开始'
+  ];
+  ctx.font = '15px "PingFang SC", sans-serif';
+  lines.forEach((s, i) => {
+    ctx.fillStyle = i % 2 ? 'rgba(248,249,250,0.85)' : 'rgba(207,224,255,0.85)';
+    ctx.fillText(s, W / 2, H * 0.42 + i * 26);
+  });
+
+  drawButton('开始游戏');
+  ctx.fillStyle = 'rgba(255,215,106,0.8)';
+  ctx.font = '14px "PingFang SC", sans-serif';
+  ctx.fillText('历史最高 ' + bestScore + ' 分 · 已玩 ' + totalPlays + ' 局', W / 2, buttonRect().y + 90);
+}
+
+function drawGameOver() {
+  ctx.fillStyle = 'rgba(7,12,30,0.66)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ff8fa3';
+  ctx.font = 'bold 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('游戏结束', W / 2, H * 0.26);
+
+  if (game.newRecord) {
+    const tw = 0.6 + 0.4 * Math.sin(game.clock * 6);
+    ctx.fillStyle = 'rgba(255,215,106,' + tw + ')';
+    ctx.font = 'bold 26px "PingFang SC", sans-serif';
+    ctx.fillText('🏆 新纪录！', W / 2, H * 0.26 + 46);
+  }
+
+  ctx.font = '18px "PingFang SC", sans-serif';
+  ctx.fillStyle = '#f8f9fa';
+  ctx.fillText('本局得分：' + game.score, W / 2, H * 0.44);
+  ctx.fillText('最高连击：' + game.maxCombo + ' 连', W / 2, H * 0.44 + 32);
+  ctx.fillStyle = 'rgba(207,224,255,0.8)';
+  ctx.fillText('历史最高：' + bestScore + ' · 总游玩局数：' + totalPlays, W / 2, H * 0.44 + 64);
+
+  drawButton('再来一局');
+  ctx.fillStyle = 'rgba(207,224,255,0.6)';
+  ctx.font = '14px "PingFang SC", sans-serif';
+  ctx.fillText('按回车或点击按钮再来一局', W / 2, buttonRect().y + 90);
+}
+
+function drawPaused() {
+  ctx.fillStyle = 'rgba(4,8,20,0.62)';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 40px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('已暂停', W / 2, H / 2 - 16);
+  ctx.fillStyle = 'rgba(207,224,255,0.8)';
+  ctx.font = '16px "PingFang SC", sans-serif';
+  ctx.fillText('按空格继续', W / 2, H / 2 + 26);
+}
+
+function drawBanner() {
+  if (!game.banner) return;
+  const b = game.banner;
+  const k = b.t / b.dur;
+  const a = k < 0.15 ? k / 0.15 : (k > 0.75 ? (1 - k) / 0.25 : 1);
+  const sc = 1 + (1 - Math.min(1, k * 4)) * 0.6;
+  ctx.save();
+  ctx.globalAlpha = clamp(a, 0, 1);
+  ctx.translate(W / 2, H * 0.32);
+  ctx.scale(sc, sc);
+  ctx.fillStyle = '#ffd76a';
+  ctx.shadowColor = 'rgba(255,120,60,0.8)'; ctx.shadowBlur = 22;
+  ctx.font = 'bold 44px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(b.text, 0, 0);
+  ctx.restore();
+}
+
+function drawPops() {
+  for (const p of game.pops) {
+    const k = p.t / p.life;
+    ctx.save();
+    ctx.globalAlpha = 1 - k;
+    ctx.translate(p.x, p.y - k * 46);
+    const sc = p.big ? (1 + (1 - Math.min(1, k * 5)) * 0.5) : 1;
+    ctx.scale(sc, sc);
+    ctx.fillStyle = p.color;
+    ctx.font = 'bold ' + (p.big ? 24 : 17) + 'px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 3;
+    ctx.strokeText(p.text, 0, 0);
+    ctx.fillText(p.text, 0, 0);
+    ctx.restore();
+  }
+}
+
+function drawParticles() {
+  for (const p of game.particles) {
+    const k = p.t / p.life;
+    ctx.globalAlpha = 1 - k;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * (1 - k * 0.5), 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ---------------- 主渲染 ---------------- */
+let lastTime = performance.now();
+function render(now) {
+  const dt = Math.min(0.033, (now - lastTime) / 1000);
+  lastTime = now;
+
+  update(dt);
+  if (game.comboPop > 0) game.comboPop = Math.max(0, game.comboPop - dt * 3);
+
+  // 屏幕震动
+  ctx.save();
+  if (game.shakeT > 0) {
+    const m = game.shakeMag * (game.shakeT / 0.45);
+    ctx.translate(rand(-m, m), rand(-m, m));
+  }
+
+  drawSky();
+  if (villageCv) ctx.drawImage(villageCv, 0, 0, W, H);
+  drawBigTree();
+  drawSnow(game.snowBack, 0.35);
+
+  if (game.turboT > 0) drawStreaks(dt);
+
+  if (game.state === 'playing' || game.state === 'paused' || game.state === 'gameover') {
+    for (const it of game.items) drawItem(it);
+    drawPlayer();
+    drawParticles();
+    drawPops();
+  }
+  drawSnow(game.snow, 0.8);
+
+  if (game.state === 'playing' || game.state === 'paused') drawHUD();
+  drawBanner();
+
+  ctx.restore();   // 震动结束，闪白与界面层不抖
+
+  // 闪白
+  if (game.flashA > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,' + game.flashA + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  if (game.state === 'menu') drawMenu();
+  else if (game.state === 'paused') drawPaused();
+  else if (game.state === 'gameover') drawGameOver();
+
+  requestAnimationFrame(render);
+}
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
