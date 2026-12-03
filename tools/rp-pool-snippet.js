@@ -1,7 +1,6 @@
 /* =====================================================================
    奖池一览 —— 拆完礼物后能看见：
-   1) 奖池六档，你中的那一档高亮
-   2) 四棵树各自的红包状态，还剩几个、分别藏在哪一棵
+   奖池六档，你拆到的那一档高亮。不提其它树 —— 每棵树都是给一个人的独立礼物。
    这个片段作为独立 <script> 追加在每页末尾，不改动 RP 模块本体。
    ===================================================================== */
 (function () {
@@ -65,21 +64,6 @@
       html += '<span class="rp-chip' + (POOL[i] === mine ? ' mine' : '') + '">' + POOL[i] + '</span>';
     }
     html += '</div>';
-    html += '<div class="rp-mine-note">你拆到的是 <b>' + (mine || '—') + '</b> 元 · 其余档位为奖池展示</div>';
-
-    html += '<div class="rp-pk" style="margin-top:13px">其 它 三 棵 树</div><div class="rp-trees">';
-    for (i = 0; i < TREES.length; i++) {
-      t = TREES[i];
-      if (t.id === myId) {
-        html += '<span class="rp-tree me">🎁 ' + t.name + '（这里）</span>';
-      } else if (got(t.id)) {
-        html += '<span class="rp-tree got">✓ ' + t.name + '</span>';
-      } else {
-        html += '<a class="rp-tree" href="' + t.href + '">🧧 ' + t.name + '</a>';
-      }
-    }
-    html += '</div>';
-    html += '<div class="rp-mine-note">还有 <b>' + left + '</b> 个礼物藏在别的树里 —— 每棵树的玩法不一样</div>';
 
     box.innerHTML = html;
   }

@@ -274,12 +274,7 @@
     <div class="rp-code" id="rpCode">XMAS-0000-88</div>
     <div class="rp-ts" id="rpTs">—</div>
     <div class="rp-how">
-      <ol>
-        <li><b>截图</b>这张兑奖券（要拍到金额和兑换码）</li>
-        <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
-        <li>核对兑换码无误后，礼物按金额发放</li>
-      </ol>
-      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。四棵树各藏一个礼盒，实际到手 6.6 或 8.8 元。</div>
+      <div class="shot">📸 截图这张券发给 <b>@xq1125</b> 就能兑奖 · 一次一码</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
@@ -851,7 +846,7 @@ function rpHasRP(){
 function rpQuotaText(){
   if(!rpHasRP()) return;
   var el = document.getElementById('rpQuota');
-  if(el) el.textContent = '本树 ' + RP.left() + '/' + RP.max + ' · 全站 ' + RP.drawn() + '/' + RP.globalMax;
+  if(el) el.textContent = RP.left() > 0 ? '🎁 有一份小礼物' : '🎁 已拆过';
   rpQuotaInit = true;
 }
 function rpRevealSpot(){
@@ -892,7 +887,7 @@ function rpOpenPacket(){
   playChime([1046.50, 1318.51, 1567.98], 0.06, 0.16);
   rpPacket.state = 'tearing';
   rpPacket.t = 0;
-  // 开奖（露出前已查过额度；返回 false = 额度被别的树抢完 → 红包收回雪里）
+  // 开奖（露出前已查过额度；返回 false = 已经拆过 → 礼盒收回雪里）
   var ok = rpHasRP() ? RP.open(RP_TITLE) : false;
   if(ok){
     rpQuotaText();
@@ -3022,7 +3017,7 @@ var RP = (function () {
     if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
     if (h) h.textContent = title || '树上掉下个红包';
     if (c) c.textContent = last.code;
-    if (t) t.textContent = '生成时间 ' + last.ts + ' · 四棵树各一个，已拆 ' + drawnCount() + '/' + TOTAL_TREES;
+    if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;
     wrap.classList.add('on');
     requestAnimationFrame(function () { wrap.classList.add('in'); });
@@ -3077,12 +3072,12 @@ var RP = (function () {
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
 
   return {
-    /* ---- 本页（这棵树）的额度 ---- */
+    /* ---- 本页额度 ---- */
     available: function () { return !done(TREE); },
     left: function () { return done(TREE) ? 0 : 1; },
     max: 1,
     tree: TREE,
-    /* ---- 全站四棵树的总进度 ---- */
+    /* ---- 内部计数（不在界面上展示） ---- */
     globalLeft: function () { return Math.max(0, TOTAL_TREES - drawnCount()); },
     globalMax: TOTAL_TREES,
     drawn: drawnCount,
@@ -3095,7 +3090,7 @@ var RP = (function () {
     /* 真正的开奖。title 每棵树自定义 */
     open: function (title) {
       if (done(TREE)) {
-        toast('这棵树的礼盒你已经拆过啦，去另外三棵看看 🎄');
+        toast('这份礼物已经拆过啦 🎁');
         return false;
       }
       var amount = pick();
@@ -3112,8 +3107,7 @@ var RP = (function () {
 <script>
 /* =====================================================================
    奖池一览 —— 拆完礼物后能看见：
-   1) 奖池六档，你中的那一档高亮
-   2) 四棵树各自的红包状态，还剩几个、分别藏在哪一棵
+   奖池六档，你拆到的那一档高亮。不提其它树 —— 每棵树都是给一个人的独立礼物。
    这个片段作为独立 <script> 追加在每页末尾，不改动 RP 模块本体。
    ===================================================================== */
 (function () {
@@ -3177,21 +3171,6 @@ var RP = (function () {
       html += '<span class="rp-chip' + (POOL[i] === mine ? ' mine' : '') + '">' + POOL[i] + '</span>';
     }
     html += '</div>';
-    html += '<div class="rp-mine-note">你拆到的是 <b>' + (mine || '—') + '</b> 元 · 其余档位为奖池展示</div>';
-
-    html += '<div class="rp-pk" style="margin-top:13px">其 它 三 棵 树</div><div class="rp-trees">';
-    for (i = 0; i < TREES.length; i++) {
-      t = TREES[i];
-      if (t.id === myId) {
-        html += '<span class="rp-tree me">🎁 ' + t.name + '（这里）</span>';
-      } else if (got(t.id)) {
-        html += '<span class="rp-tree got">✓ ' + t.name + '</span>';
-      } else {
-        html += '<a class="rp-tree" href="' + t.href + '">🧧 ' + t.name + '</a>';
-      }
-    }
-    html += '</div>';
-    html += '<div class="rp-mine-note">还有 <b>' + left + '</b> 个礼物藏在别的树里 —— 每棵树的玩法不一样</div>';
 
     box.innerHTML = html;
   }

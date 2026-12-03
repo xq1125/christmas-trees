@@ -73,7 +73,7 @@ var RP = (function () {
     if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
     if (h) h.textContent = title || '树上掉下个红包';
     if (c) c.textContent = last.code;
-    if (t) t.textContent = '生成时间 ' + last.ts + ' · 四棵树各一个，已拆 ' + drawnCount() + '/' + TOTAL_TREES;
+    if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;
     wrap.classList.add('on');
     requestAnimationFrame(function () { wrap.classList.add('in'); });
@@ -128,12 +128,12 @@ var RP = (function () {
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
 
   return {
-    /* ---- 本页（这棵树）的额度 ---- */
+    /* ---- 本页额度 ---- */
     available: function () { return !done(TREE); },
     left: function () { return done(TREE) ? 0 : 1; },
     max: 1,
     tree: TREE,
-    /* ---- 全站四棵树的总进度 ---- */
+    /* ---- 内部计数（不在界面上展示） ---- */
     globalLeft: function () { return Math.max(0, TOTAL_TREES - drawnCount()); },
     globalMax: TOTAL_TREES,
     drawn: drawnCount,
@@ -146,7 +146,7 @@ var RP = (function () {
     /* 真正的开奖。title 每棵树自定义 */
     open: function (title) {
       if (done(TREE)) {
-        toast('这棵树的礼盒你已经拆过啦，去另外三棵看看 🎄');
+        toast('这份礼物已经拆过啦 🎁');
         return false;
       }
       var amount = pick();
