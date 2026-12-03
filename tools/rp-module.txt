@@ -1,7 +1,7 @@
-圣诞红包模块（四棵树共用）
+圣诞礼盒模块（四棵树共用）
 ================================================================
 用法：把下面三个区块（CSS / HTML / JS）原样嵌进页面，然后在页面自己的玩法里
-调用 RP.open()。红包的"出现方式"由每棵树自己的玩法决定，模块只负责额度、
+调用 RP.open()。礼盒的"出现方式"由每棵树自己的玩法决定，模块只负责额度、
 开奖、兑奖券。
 
 命名约定：全局对象 RP；所有 id 以 rp 开头；所有 class 以 rp- 开头。
@@ -49,7 +49,7 @@
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
-    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <h2 class="rp-title" id="rpTitle">树上掉下个礼盒</h2>
     <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
     <div class="rp-note" id="rpNote">手气不错！</div>
     <div class="rp-perf"></div>
@@ -85,8 +85,8 @@ CSS 区块和 HTML 区块两个版本通用，照抄即可。
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP —— 四棵树共用同一份额度与兑奖券
-   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖
+   圣诞礼盒模块 RP —— 四棵树共用同一份额度与兑奖券
+   页面只负责"礼盒怎么出现"，调用 RP.open() 即可开奖
    ===================================================================== */
 var RP = (function () {
   'use strict';
@@ -139,8 +139,8 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是今天的大奖 🎉' : '手气不错，见者有份 🧧';
-    if (h) h.textContent = title || '树上掉下个红包';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是今天的大奖 🎉' : '手气不错，见者有份 🎁';
+    if (h) h.textContent = title || '树上掉下个礼盒';
     if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;
@@ -197,7 +197,7 @@ var RP = (function () {
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
 
   return {
-    /* 页面在画红包之前先问一句还有没有额度 */
+    /* 页面在画礼盒之前先问一句还有没有额度 */
     available: function () { return st.today < DAILY_MAX; },
     left: function () { return Math.max(0, DAILY_MAX - st.today); },
     used: function () { return st.today; },
@@ -206,10 +206,10 @@ var RP = (function () {
     isOpen: function () { return openFlag; },
     close: hide,
     toast: toast,
-    /* 真正的开奖。title 可自定义，例如「接住了一个红包」 */
+    /* 真正的开奖。title 可自定义，例如「接住了一个礼盒」 */
     open: function (title) {
       if (st.today >= DAILY_MAX) {
-        toast('今天的 ' + DAILY_MAX + ' 个红包拆完啦，明天再来 🎄');
+        toast('今天的 ' + DAILY_MAX + ' 个礼盒拆完啦，明天再来 🎄');
         return false;
       }
       var amount = pick();
@@ -225,18 +225,18 @@ var RP = (function () {
 
 ████ 页面侧要做的三件事
 
-1) 把红包画进你自己的场景，并给它一个可点热区（canvas 命中测试或 DOM 元素都行）。
+1) 把礼盒画进你自己的场景，并给它一个可点热区（canvas 命中测试或 DOM 元素都行）。
 2) 玩家拆开时：先播你自己的撕纸/粒子/音效，然后调用
-     RP.open('树上掉下个红包')        // 01
-     RP.open('雪里摇出来一个红包')     // 02
-     RP.open('接住了一个红包！')       // 03
-     RP.open('粒子聚成了一个红包')     // 04
-   返回 false 表示今日额度已用完，页面要把红包收回、不要留在场景里。
+     RP.open('树上掉下个礼盒')        // 01
+     RP.open('雪里摇出来一个礼盒')     // 02
+     RP.open('接住了一个礼盒！')       // 03
+     RP.open('粒子聚成了一个礼盒')     // 04
+   返回 false 表示今日额度已用完，页面要把礼盒收回、不要留在场景里。
 3) 在页面 HUD 里显示剩余次数（可选但推荐）：
      RP.left() + '/' + RP.max
    四棵树共用同一份额度，所以任何一棵拆掉了，另外三棵也会少一次。
 
 注意：
-- 不要在红包出现前就消耗额度；只在 RP.open() 成功返回 true 后才把红包从场景里移除。
-- 额度用完时 RP.open() 会自己弹提示，页面只需把红包收掉。
+- 不要在礼盒出现前就消耗额度；只在 RP.open() 成功返回 true 后才把礼盒从场景里移除。
+- 额度用完时 RP.open() 会自己弹提示，页面只需把礼盒收掉。
 - 模块内部不新建 AudioContext，音效请用页面已有的音频函数，保持"首次手势才出声"。

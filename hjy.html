@@ -72,7 +72,7 @@
       inset 0 1px 0 rgba(255,233,168,0.45),
       inset 0 -6px 10px rgba(0,0,0,0.30);
   }
-  /* ===== 圣诞红包模块 RP —— 兑奖券浮层样式（追加，勿改上方原有规则） ===== */
+  /* ===== 圣诞礼盒模块 RP —— 兑奖券浮层样式（追加，勿改上方原有规则） ===== */
 .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
 .rp-wrap.on{display:flex}
 .rp-wrap.in{opacity:1}
@@ -112,11 +112,11 @@
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
 
-<!-- ===== 圣诞红包模块 RP —— 兑奖券浮层 DOM（追加在 canvas 之后、脚本之前） ===== -->
+<!-- ===== 圣诞礼盒模块 RP —— 兑奖券浮层 DOM（追加在 canvas 之后、脚本之前） ===== -->
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
-    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <h2 class="rp-title" id="rpTitle">树上掉下个礼盒</h2>
     <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
     <div class="rp-note" id="rpNote">手气不错！</div>
     <div class="rp-perf"></div>
@@ -650,7 +650,7 @@ const GIFT_COLORS = [
 
 // 生成一个掉落物；bad 类型会避开玩家正上方，保证可反应
 function spawnItem() {
-  // ---- 彩蛋掉落物：圣诞红包（独立类型，稀有，本局最多 1 个；命中判定即替换本次生成）----
+  // ---- 彩蛋掉落物：圣诞礼盒（独立类型，稀有，本局最多 1 个；命中判定即替换本次生成）----
   if (rpShouldSpawn()) { game.items.push(rpMakeItem()); return; }
   // ---- hjy 彩蛋掉落物：应援棒（独立类型，第 2 关起，本局最多 2 个；命中判定即替换本次生成）----
   if (penlightShouldSpawn()) { game.items.push(penlightMakeItem()); return; }
@@ -822,27 +822,27 @@ function heartPopDraw() {
 }
 
 /* ============================================================
- *  彩蛋：圣诞红包 —— 稀有掉落物（独立类型 redpacket）
- *  只在第 3 关及以后、RP.available() 为真、场上无未拆红包时，
- *  每次 spawn 约 2.5% 概率替换成红包，本局最多 1 个。
+ *  彩蛋：圣诞礼盒 —— 稀有掉落物（独立类型 redpacket）
+ *  只在第 3 关及以后、RP.available() 为真、场上无未拆礼盒时，
+ *  每次 spawn 约 2.5% 概率替换成礼盒，本局最多 1 个。
  *  接住不加分 / 不扣命 / 不影响连击；特效走独立数组 rpFx。
  * ============================================================ */
-let rpSpawnedThisGame = false;   // 本局是否已生成过红包（最多 1 个）
-let rpGotThisGame = 0;           // 本局成功拆到的红包数（仅供结算卡片展示）
+let rpSpawnedThisGame = false;   // 本局是否已生成过礼盒（最多 1 个）
+let rpGotThisGame = 0;           // 本局成功拆到的礼盒数（仅供结算卡片展示）
 let rpAwaitTicket = false;       // 兑奖券弹出后等待关闭 → 轮询自动恢复
-const rpFx = [];                 // 红包特效（预告文字 / 撕开 / 亮片），独立数组
+const rpFx = [];                 // 礼盒特效（预告文字 / 开盖 / 亮片），独立数组
 
 function rpShouldSpawn() {
   if (game.level < 3) return false;
   if (rpSpawnedThisGame) return false;
   if (!(typeof RP !== 'undefined' && RP && RP.available && RP.available())) return false;
-  for (const it of game.items) { if (it.kind === 'redpacket') return false; }   // 场上已有未拆红包则不重复
+  for (const it of game.items) { if (it.kind === 'redpacket') return false; }   // 场上已有未拆礼盒则不重复
   if (Math.random() >= 0.025) return false;
   rpSpawnedThisGame = true;
   return true;
 }
 
-// 生成红包掉落物：同一速度公式 × 0.75（慢一点，接得到）；附带金色预告 + 清脆铃音
+// 生成礼盒掉落物：同一速度公式 × 0.75（慢一点，接得到）；附带金色预告 + 清脆铃音
 function rpMakeItem() {
   const lv = game.level;
   const it = {
@@ -851,19 +851,19 @@ function rpMakeItem() {
     vy: (140 + lv * 24) * rand(0.85, 1.15) * 0.75,
     rot: 0, vrot: 0, sway: rand(0, 6.28), trail: [], alpha: 1
   };
-  rpFx.push({ kind: 'announce', text: '有红包掉下来了！', x: clamp(it.x, 96, W - 96), y: 74, t: 0, life: 1.7 });
+  rpFx.push({ kind: 'announce', text: '有个礼盒掉下来了！', x: clamp(it.x, 96, W - 96), y: 74, t: 0, life: 1.7 });
   Snd.tone(1568, 0.10, 'sine', 0.12);          // 复用 Snd.tone，不新建 AudioContext
   Snd.tone(2093, 0.12, 'sine', 0.09, 0.08);
   return it;
 }
 
-// 接住红包：原地撕开 + 亮片 + 庆祝音效 → 尝试开兑奖券；成功才复用暂停机制
+// 接住礼盒：盒盖顶起翻开 + 蝴蝶结崩开 + 金色粒子与亮片从盒口喷出 + 庆祝音效 → 尝试开兑奖券；成功才复用暂停机制
 function rpOnCatch(it) {
   rpFx.push({ kind: 'tear', x: player.x, y: groundY - 44, t: 0, life: 0.95 });
   for (let k = 0; k < 20; k++) {
-    const a = rand(0, Math.PI * 2), sp = rand(70, 240);
+    const a = rand(-Math.PI * 0.85, -Math.PI * 0.15), sp = rand(70, 240);
     rpFx.push({
-      kind: 'spark', x: player.x, y: groundY - 44,
+      kind: 'spark', x: player.x, y: groundY - 56,
       vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
       rot: rand(0, 6.28), vrot: rand(-8, 8), size: rand(2, 5),
       color: ['#ffd76a', '#ffe9a8', '#f5c456', '#ff9ec3'][Math.floor(Math.random() * 4)],
@@ -872,7 +872,7 @@ function rpOnCatch(it) {
   }
   Snd.power();   // 已有庆祝音效
   if (typeof RP !== 'undefined' && RP && RP.open) {
-    const opened = RP.open('hjy 的红包 · 天天开心');
+    const opened = RP.open('hjy 的礼盒 · 天天开心');
     if (opened) {
       rpGotThisGame += 1;
       rpAwaitTicket = true;
@@ -881,7 +881,7 @@ function rpOnCatch(it) {
   }
 }
 
-// 红包本体绘制：竖版红信封 + 烫金封圈 + 福字 + 呼吸金光晕 + 淡金拖尾
+// 礼盒本体绘制：方形红盒身（明暗面 + 左上高光）+ 十字暖金缎带 + 略宽盒盖 + 蝴蝶结（双环 + 飘带 + 结珠）+ 呼吸金光晕 + 淡金拖尾
 function rpDrawEnvelope(it) {
   const a = it.alpha == null ? 1 : it.alpha;
   if (it.trail && it.trail.length) {
@@ -893,7 +893,7 @@ function rpDrawEnvelope(it) {
       if (ta <= 0.01) continue;
       ctx.globalAlpha = ta;
       ctx.fillStyle = '#ffe9a8';
-      ctx.beginPath(); ctx.arc(tp.x, tp.y, 3 + 4 * (i / it.trail.length), 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(tp.x, tp.y + 14, 1.6 + 2.4 * (i / it.trail.length), 0, 7); ctx.fill();
     }
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -904,27 +904,59 @@ function rpDrawEnvelope(it) {
   ctx.rotate(it.rot);
   const pulse = 0.6 + 0.4 * Math.sin(game.clock * 3.2);
   glowAt('245,196,86', 0, 0, 48, 0.5 * pulse);
-  const w = 30, h = 42;
-  const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-  bg.addColorStop(0, '#e23b2e'); bg.addColorStop(0.5, '#c0271d'); bg.addColorStop(1, '#8f1f1c');
-  ctx.fillStyle = bg;
-  rr(-w / 2, -h / 2, w, h, 5); ctx.fill();
-  ctx.strokeStyle = 'rgba(245,196,86,0.9)'; ctx.lineWidth = 1.6; ctx.stroke();
-  ctx.fillStyle = 'rgba(245,196,86,0.85)';
-  ctx.beginPath();
-  ctx.moveTo(-w / 2, -h / 2 + 5);
-  ctx.quadraticCurveTo(0, -h / 2 + 15, w / 2, -h / 2 + 5);
-  ctx.lineTo(w / 2, -h / 2); ctx.lineTo(-w / 2, -h / 2); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 2, 9, 0, 7); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,233,168,0.18)';
-  ctx.beginPath(); ctx.arc(0, 2, 9, 0, 7); ctx.fill();
-  ctx.fillStyle = '#ffe9a8';
-  ctx.font = 'bold 15px "PingFang SC", serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('福', 0, 3);
-  ctx.fillStyle = 'rgba(255,255,255,0.16)';
-  rr(-w / 2 + 3, -h / 2 + 3, w - 6, h * 0.28, 4); ctx.fill();
+  const s = 44, bh = s * 0.80, lh = s * 0.24, bw = s * 1.14, rib = s * 0.20;
+  // 盒身：圣诞红 + 明暗渐变
+  rr(-s / 2, -bh / 2, s, bh, 4);
+  const bg = ctx.createLinearGradient(-s / 2, -bh / 2, s / 2, bh / 2);
+  bg.addColorStop(0, '#e2483c'); bg.addColorStop(0.42, '#c62828');
+  bg.addColorStop(0.80, '#a01d19'); bg.addColorStop(1, '#841613');
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.save();
+  rr(-s / 2, -bh / 2, s, bh, 4); ctx.clip();
+  ctx.fillStyle = '#7c1414'; ctx.fillRect(s * 0.30, -bh / 2, s * 0.20, bh);   // 右侧暗面
+  const sheen = ctx.createLinearGradient(-s / 2, -bh / 2, s * 0.1, bh * 0.3);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.04)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(-s / 2, -bh / 2, s, bh);                // 左上高光
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(245,196,86,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+  // 十字缎带：竖带 + 横带，各带高光与暗边
+  rr(-rib / 2, -bh / 2, rib, bh, 2);
+  const vg = ctx.createLinearGradient(-rib / 2, 0, rib / 2, 0);
+  vg.addColorStop(0, '#b9791a'); vg.addColorStop(0.42, '#ffe9a8');
+  vg.addColorStop(0.60, '#f5c456'); vg.addColorStop(1, '#a86a12');
+  ctx.fillStyle = vg; ctx.fill();
+  rr(-s / 2, -rib / 2, s, rib, 2);
+  const hg = ctx.createLinearGradient(0, -rib / 2, 0, rib / 2);
+  hg.addColorStop(0, '#ffe9a8'); hg.addColorStop(0.5, '#f5c456'); hg.addColorStop(1, '#a86a12');
+  ctx.fillStyle = hg; ctx.fill();
+  ctx.strokeStyle = 'rgba(120,66,8,0.45)'; ctx.lineWidth = 0.8;
+  rr(-rib / 2, -bh / 2, rib, bh, 2); ctx.stroke();
+  rr(-s / 2, -rib / 2, s, rib, 2); ctx.stroke();
+  // 盒盖：略宽于盒身
+  rr(-bw / 2, -bh / 2 - lh, bw, lh, 3);
+  const lg = ctx.createLinearGradient(-bw / 2, -bh / 2 - lh, bw / 2, -bh / 2);
+  lg.addColorStop(0, '#e2483c'); lg.addColorStop(0.5, '#c62828'); lg.addColorStop(1, '#8f1f1c');
+  ctx.fillStyle = lg; ctx.fill();
+  ctx.strokeStyle = 'rgba(245,196,86,0.85)'; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.fillStyle = '#f5c456';
+  rr(-rib / 2, -bh / 2 - lh, rib, lh, 2); ctx.fill();                          // 盖面缎带
+  // 蝴蝶结：双环 + 环内高光 + 飘带 + 结珠
+  const bs = s * 0.30, by = -bh / 2 - lh;
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(150,90,10,0.6)'; ctx.fillStyle = '#f5c456';
+  ctx.beginPath(); ctx.ellipse(-bs * 0.72, by - bs * 0.18, bs * 0.62, bs * 0.44, -0.5, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse( bs * 0.72, by - bs * 0.18, bs * 0.62, bs * 0.44,  0.5, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,246,208,0.55)';
+  ctx.beginPath(); ctx.ellipse(-bs * 0.82, by - bs * 0.28, bs * 0.22, bs * 0.12, -0.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse( bs * 0.62, by - bs * 0.28, bs * 0.22, bs * 0.12,  0.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#e0a52e'; ctx.lineWidth = Math.max(1, s * 0.05); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, by); ctx.quadraticCurveTo(-bs * 0.5, by + bs * 0.7, -bs * 0.95, by + bs); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, by); ctx.quadraticCurveTo( bs * 0.5, by + bs * 0.7,  bs * 0.95, by + bs); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, by - bs * 0.05, bs * 0.30, 0, 7);
+  const kg = ctx.createRadialGradient(-bs * 0.1, by - bs * 0.16, bs * 0.05, 0, by - bs * 0.05, bs * 0.32);
+  kg.addColorStop(0, '#fff6d0'); kg.addColorStop(1, '#d99a24');
+  ctx.fillStyle = kg; ctx.fill();
   ctx.restore();
   ctx.globalAlpha = 1;
 }
@@ -958,30 +990,54 @@ function rpDrawFx() {
       ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
       ctx.restore();
     } else if (f.kind === 'tear') {
-      const pop = k < 0.3 ? (1 + (0.3 - k) / 0.3 * 0.5) : (1 - (k - 0.3) / 0.7 * 0.15);
+      // 礼盒开盖动画：盒盖被顶起翻侧 + 蝴蝶结崩开淡出 + 盒口金光（金色粒子与亮片由 spark 承担）
+      const open = clamp(f.t / 0.30, 0, 1);
+      const pop = 1 + 0.22 * Math.sin(clamp(f.t / 0.26, 0, 1) * Math.PI);
       ctx.save();
       ctx.globalAlpha = 1 - k;
       ctx.translate(f.x, f.y);
       ctx.scale(pop, pop);
-      const w = 30, h = 42;
-      const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-      bg.addColorStop(0, '#e23b2e'); bg.addColorStop(1, '#8f1f1c');
-      ctx.fillStyle = bg;
-      rr(-w / 2, -h / 2, w, h, 5); ctx.fill();
-      ctx.strokeStyle = '#f5c456'; ctx.lineWidth = 1.6; ctx.stroke();
+      const s = 44, bh = s * 0.80, lh = s * 0.24, bw = s * 1.14, rib = s * 0.20;
+      rr(-s / 2, -bh / 2, s, bh, 4);
+      const bg = ctx.createLinearGradient(-s / 2, -bh / 2, s / 2, bh / 2);
+      bg.addColorStop(0, '#e2483c'); bg.addColorStop(0.42, '#c62828');
+      bg.addColorStop(0.80, '#a01d19'); bg.addColorStop(1, '#841613');
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.strokeStyle = 'rgba(245,196,86,0.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+      rr(-rib / 2, -bh / 2, rib, bh, 2);
+      const vg = ctx.createLinearGradient(-rib / 2, 0, rib / 2, 0);
+      vg.addColorStop(0, '#b9791a'); vg.addColorStop(0.42, '#ffe9a8');
+      vg.addColorStop(0.60, '#f5c456'); vg.addColorStop(1, '#a86a12');
+      ctx.fillStyle = vg; ctx.fill();
+      rr(-s / 2, -rib / 2, s, rib, 2);
+      const hg = ctx.createLinearGradient(0, -rib / 2, 0, rib / 2);
+      hg.addColorStop(0, '#ffe9a8'); hg.addColorStop(0.5, '#f5c456'); hg.addColorStop(1, '#a86a12');
+      ctx.fillStyle = hg; ctx.fill();
+      ctx.fillStyle = 'rgba(255,233,168,0.9)';
+      rr(-s * 0.42, -bh / 2 - 2, s * 0.84, 5, 2); ctx.fill();                 // 盒口透出的金光
       ctx.save();
-      ctx.translate(0, -h / 2);
-      ctx.rotate(-k * 1.4);
-      ctx.fillStyle = 'rgba(245,196,86,0.9)';
-      ctx.beginPath();
-      ctx.moveTo(-w / 2, 0); ctx.quadraticCurveTo(0, 10, w / 2, 0); ctx.lineTo(w / 2, -6); ctx.lineTo(-w / 2, -6); ctx.closePath();
-      ctx.fill();
+      ctx.translate(0, -bh / 2);
+      ctx.translate(0, -open * s * 0.95);
+      ctx.rotate(-open * 0.85);                                               // 盒盖被顶起、翻侧
+      rr(-bw / 2, -lh, bw, lh, 3);
+      const lg = ctx.createLinearGradient(-bw / 2, -lh, bw / 2, 0);
+      lg.addColorStop(0, '#e2483c'); lg.addColorStop(0.5, '#c62828'); lg.addColorStop(1, '#8f1f1c');
+      ctx.fillStyle = lg; ctx.fill();
+      ctx.strokeStyle = 'rgba(245,196,86,0.85)'; ctx.lineWidth = 1.1; ctx.stroke();
+      ctx.fillStyle = '#f5c456';
+      rr(-rib / 2, -lh, rib, lh, 2); ctx.fill();
+      ctx.save();
+      ctx.translate(0, -lh);
+      ctx.globalAlpha = (1 - k) * clamp(1 - open * 1.3, 0, 1);                // 蝴蝶结崩开、淡出
+      const bs = s * 0.30 * (1 + open * 0.9);
+      ctx.fillStyle = '#f5c456'; ctx.strokeStyle = 'rgba(150,90,10,0.6)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(-bs * 0.72, -bs * 0.18, bs * 0.62, bs * 0.44, -0.5, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse( bs * 0.72, -bs * 0.18, bs * 0.62, bs * 0.44,  0.5, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -bs * 0.05, bs * 0.30, 0, 7);
+      ctx.fillStyle = '#e8b23c'; ctx.fill();
       ctx.restore();
-      ctx.fillStyle = '#ffe9a8';
-      ctx.font = 'bold 15px "PingFang SC", serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('福', 0, 3);
-      glowAt('255,233,168', 0, 0, 48, (1 - k) * 0.6);
+      ctx.restore();
+      glowAt('255,233,168', 0, -bh / 2, 48, (1 - k) * 0.6);
       ctx.restore();
     } else if (f.kind === 'announce') {
       ctx.save();
@@ -1021,7 +1077,7 @@ function penlightShouldSpawn() {
   return true;
 }
 
-// 生成应援棒掉落物：与红包同一速度公式 × 0.8（慢一点，接得到）+ 一声清脆提示
+// 生成应援棒掉落物：与礼盒同一速度公式 × 0.8（慢一点，接得到）+ 一声清脆提示
 function penlightMakeItem() {
   const lv = game.level;
   const it = {
@@ -1658,7 +1714,7 @@ function update(dt) {
   }
 
   heartPopUpdate(dt);   // 彩蛋粒子：菜单 / 暂停时也在走
-  rpUpdateFx(dt);       // 红包特效（撕开 / 亮片 / 预告）：暂停时也在走
+  rpUpdateFx(dt);       // 礼盒特效（开盖 / 亮片 / 预告）：暂停时也在走
   penlightUpdateFx(dt);      // hjy 彩蛋：应援棒特效（预告 / 七色亮片）
   hjySeaUpdate(dt);     // hjy 彩蛋：七色应援灯海
   if (rpAwaitTicket && (typeof RP === 'undefined' || !RP.isOpen || !RP.isOpen())) {
@@ -1732,7 +1788,7 @@ function update(dt) {
     const it = game.items[i];
     it.rot += it.vrot * dt;
 
-    // ---- 红包：独立运动（慢落 + 摆动 + 拖尾 + 错过淡出），走自己的碰撞判定后 continue，绝不进主逻辑 ----
+    // ---- 礼盒：独立运动（慢落 + 摆动 + 拖尾 + 错过淡出），走自己的碰撞判定后 continue，绝不进主逻辑 ----
     if (it.kind === 'redpacket') {
       it.y += it.vy * game.speedMul * dt;
       it.sway += dt * 2.4;
@@ -2655,7 +2711,7 @@ function drawCoalItem(r) {
 
 /* --- 各类掉落物的绘制 --- */
 function drawItem(it) {
-  if (it.kind === 'redpacket') { rpDrawEnvelope(it); return; }   // 红包独立绘制（含拖尾），其余类型逐字照旧
+  if (it.kind === 'redpacket') { rpDrawEnvelope(it); return; }   // 礼盒独立绘制（含拖尾），其余类型逐字照旧
   if (it.kind === 'penlight') { penlightDrawStick(it); return; }      // hjy 彩蛋：应援棒独立绘制（含七色光晕拖尾）
   ctx.save();
   ctx.translate(it.x, it.y);
@@ -3311,7 +3367,7 @@ function drawHUD() {
     ctx.restore();
   }
 
-  // ---- 圣诞红包额度胶囊（右下角，纯展示，不碰任何玩法数值）----
+  // ---- 圣诞礼盒额度胶囊（右下角，纯展示，不碰任何玩法数值）----
   if (typeof RP !== 'undefined' && RP && RP.available) {
     const rpDone = !RP.available();
     const rpLabel = rpDone ? '🎁 已拆过' : '🎁 有一份小礼物';
@@ -3760,7 +3816,7 @@ function drawGameOver() {
   }
   ctx.restore();
 
-  // 本局拆到红包才显示这一行（纯展示，不影响任何成绩）
+  // 本局拆到礼盒才显示这一行（纯展示，不影响任何成绩）
   if (rpGotThisGame > 0) {
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3768,8 +3824,8 @@ function drawGameOver() {
     ctx.fillStyle = '#ffd76a';
     ctx.strokeStyle = 'rgba(90,44,10,0.6)'; ctx.lineWidth = 3;
     const rpLineY = rowY0 + rows.length * rowH2 + 16;
-    ctx.strokeText('🧧 本局拆到红包：' + rpGotThisGame + ' 个', L.cx, rpLineY);
-    ctx.fillText('🧧 本局拆到红包：' + rpGotThisGame + ' 个', L.cx, rpLineY);
+    ctx.strokeText('🎁 本局拆到礼盒：' + rpGotThisGame + ' 个', L.cx, rpLineY);
+    ctx.fillText('🎁 本局拆到礼盒：' + rpGotThisGame + ' 个', L.cx, rpLineY);
     ctx.restore();
   }
 
@@ -3939,7 +3995,7 @@ function render(now) {
   else if (game.state === 'gameover') drawGameOver();
 
   heartPopDraw();   // 彩蛋爱心粒子画在最上层，暂停蒙层下也看得见
-  rpDrawFx();       // 红包特效（预告 / 撕开 / 亮片）画在最上层
+  rpDrawFx();       // 礼盒特效（预告 / 开盖 / 亮片）画在最上层
   penlightDrawFx();      // hjy 彩蛋：应援棒特效（预告 / 七色亮片）画在最上层
 
   drawGarland();     // 灯串永远挂在最前面，任何界面都有“挂在树上的游戏”氛围
@@ -3967,13 +4023,13 @@ requestAnimationFrame(render);
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 完整嵌入（页面最后一个 <script>）
+   圣诞礼盒模块 RP v2 —— 完整嵌入（页面最后一个 <script>）
    每棵树各一个；一台设备在这一棵里只能拆 1 次，不按天重置。
    ===================================================================== */
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   圣诞礼盒模块 RP v2 —— 每棵树各一个，拆过就没有了
    一台设备在这一棵树里只能拆 1 次，不按天重置。
-   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   页面只负责"礼盒怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
@@ -4042,8 +4098,8 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
-    if (h) h.textContent = title || '树上掉下个红包';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🎁';
+    if (h) h.textContent = title || '树上掉下个礼盒';
     if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;

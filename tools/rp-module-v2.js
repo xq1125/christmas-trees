@@ -1,7 +1,7 @@
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
+   圣诞礼盒模块 RP v2 —— 四棵树，每棵一个，共 4 个
    一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
-   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   页面只负责"礼盒怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
@@ -70,8 +70,8 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
-    if (h) h.textContent = title || '树上掉下个红包';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🎁';
+    if (h) h.textContent = title || '树上掉下个礼盒';
     if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;

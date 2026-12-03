@@ -235,7 +235,7 @@
     margin-top: clamp(38px, 6vw, 62px); text-align: center;
     color: #8ba6c6; font-size: 13px; line-height: 2.1;
   }
-  /* 红包线索：只给一个数字，不解释，让人自己去树里找 */
+  /* 礼盒线索：只给一个数字，不解释，让人自己去树里找 */
   .rpchip {
     display: inline-flex; align-items: center; gap: 7px;
     margin-top: 12px; padding: 5px 14px; border-radius: 999px;
@@ -318,7 +318,7 @@
     <p class="sub">
       四棵圣诞树，写给<b>四个人</b>：<br>
       <b>gyff</b> 和 <b>ycx</b> 祝一定上岸，<b>hjy</b> 祝天天开心，<b>djl</b> 祝一路顺风、想去的地方都去成。<br>
-      每一棵里都藏了和 TA 喜好有关的小彩蛋，还有一个红包。纯前端手写，零依赖，点开就能玩。
+      每一棵里都藏了和 TA 喜好有关的小彩蛋，还有一份礼盒。纯前端手写，零依赖，点开就能玩。
     </p>
   </header>
 
@@ -338,7 +338,7 @@
       <span class="bauble">02</span>
       <h2>雪花玻璃球</h2>
       <p class="wish">一定上岸</p>
-      <p>球里亮着六盏小灯，雪会慢慢连成一道"相连"的雪脊。第三档氛围是血月夜——摇一摇，小船和红包会一起从雪里露出来。</p>
+      <p>球里亮着六盏小灯，雪会慢慢连成一道"相连"的雪脊。第三档氛围是血月夜——摇一摇，小船和礼盒会一起从雪里露出来。</p>
       <div class="tags"><span class="tag">六色小灯</span><span class="tag">连字符雪脊</span><span class="tag">血月夜</span></div>
       <div class="go">去玩</div>
     </a>
@@ -374,7 +374,7 @@
       <a class="lnk" href="djl.html">给 djl</a>
     </div>
     <div class="hint">全部页面均为单文件、无外部依赖，双击 HTML 也能离线打开。</div>
-    <div class="rpchip" id="rpChip" title="四棵树里都藏着红包"><span class="dot"></span>🧧 还剩 <b id="rpLeft">4</b> / 4 · 每棵树一个</div>
+    <div class="rpchip" id="rpChip" title="四棵树里都藏着礼盒"><span class="dot"></span>🎁 还剩 <b id="rpLeft">4</b> / 4 · 每棵树一个</div>
   </footer>
 </div>
 
@@ -705,7 +705,7 @@
       if (moonTaps === 2) spawnWord(mx, my + mr * 2.2, '再点一下…', '#cfe3ff', 15);
       if (moonTaps >= 3) {
         moonTaps = 0;
-        spawnWord(mx, my + mr * 2.4, '红包藏在四棵树里，不在这里 🧧', '#ffd07a', 17);
+        spawnWord(mx, my + mr * 2.4, '礼物藏在四棵树里，不在这里 🎁', '#ffd07a', 17);
       }
       return;
     }
@@ -959,7 +959,7 @@
 </script>
 
 <script>
-/* 红包线索：四棵树每棵一个、共 4 个，一台设备拆过就没了，不按天重置。
+/* 礼盒线索：四棵树每棵一个、共 4 个，一台设备拆过就没了，不按天重置。
    键名与各页 tools/rp-module-v2.js 里的 RP 模块保持一致，这里只读不写。 */
 (function () {
   'use strict';
@@ -977,9 +977,9 @@
   if (el) el.textContent = left;
   if (chip) {
     if (!left) {
-      chip.innerHTML = '<span class="dot" style="animation:none;opacity:.4"></span>🧧 四棵树的红包你都拆完了';
+      chip.innerHTML = '<span class="dot" style="animation:none;opacity:.4"></span>🎁 四棵树的礼盒你都拆完了';
     } else if (drawn) {
-      chip.innerHTML = '<span class="dot"></span>🧧 还剩 <b id="rpLeft">' + left + '</b> / 4 · 已拆 ' + drawn + ' 棵';
+      chip.innerHTML = '<span class="dot"></span>🎁 还剩 <b id="rpLeft">' + left + '</b> / 4 · 已拆 ' + drawn + ' 棵';
     }
   }
 })();

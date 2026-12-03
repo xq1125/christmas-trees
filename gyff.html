@@ -315,7 +315,7 @@
     #toast{bottom:172px;font-size:12px;}
   }
 
-  /* ============ 圣诞红包模块（rp- 前缀，各页共用） ============ */
+  /* ============ 圣诞礼盒模块（rp- 前缀，各页共用） ============ */
   .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
   .rp-wrap.on{display:flex}
   .rp-wrap.in{opacity:1}
@@ -403,7 +403,7 @@
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
-    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <h2 class="rp-title" id="rpTitle">树上掉下个礼盒</h2>
     <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
     <div class="rp-note" id="rpNote">手气不错！</div>
     <div class="rp-perf"></div>
@@ -873,7 +873,7 @@ function onPointerUp(ev){
     if (drag.mode === 'invalid') flashReject(pos);
     return;
   }
-  // 轻点优先级：红包 > 树顶星星 > 挂饰品；两者都不会落到「点树外」的拒绝分支
+  // 轻点优先级：礼盒 > 树顶星星 > 挂饰品；两者都不会落到「点树外」的拒绝分支
   if (rpTap(pos)) return;
   if (starworksTap(pos)) return;
   // 轻点：挂饰品
@@ -1031,7 +1031,7 @@ function celebrate(){
   floaters.push({ text: pick(BLESSINGS), life: 4.6, max: 4.6 });
   audio.fanfare();
   updateStats();
-  // 里程碑不再掉红包；礼盒改由摇树触发（见 shakeTree 里的 giftTryDrop）
+  // 里程碑不再掉礼盒；礼盒改由摇树触发（见 shakeTree 里的 giftTryDrop）
 }
 
 /* ---------------------------- 8. 饰品绘制（手绘风） ---------------------------- */
@@ -2843,7 +2843,7 @@ function update(dt){
     if (floaters[q].life <= 0) floaters.splice(q,1);
   }
 
-  // 新增玩法：星光烟花计时 + 红包钟摆与撕开动画
+  // 新增玩法：星光烟花计时 + 礼盒钟摆与开盖动画
   starworksUpdate(dt);
   rpUpdate(dt);
   gyffKoiUpdate(dt);                        // gyff：锦鲤下落与落地闪光
@@ -2868,7 +2868,7 @@ function render(){
   drawStrings();
   drawGhostString();
   for (var i = 0; i < ornaments.length; i++) drawOrnament(ornaments[i]);
-  rpDraw();                                 // 树冠里的红包，与饰品同层
+  rpDraw();                                 // 树冠里的礼盒，与饰品同层
   drawSparks();
   drawStar();
   tntSevenStars();                          // gyff 彩蛋：七星成员应援色环绕树顶
@@ -2915,7 +2915,7 @@ function save(){
         return { pts: s.pts.map(function(p){ return [+p.x.toFixed(1), +p.y.toFixed(1)]; }),
                  off: +s.offset.toFixed(2), sp: +s.speed.toFixed(2), cb: s.colorBase };
       }),
-      // 新增：树上是否有一个未拆红包（旧存档没这个字段，load() 会安全跳过）
+      // 新增：树上是否有一个未拆礼盒（旧存档没这个字段，load() 会安全跳过）
       rp: (rpEnv && rpEnv.tear < 0) ? { on: true, x: +rpEnv.x.toFixed(1), y: +rpEnv.y.toFixed(1) } : null
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -2970,8 +2970,8 @@ function load(){
       });
     }
   }
-  // 新增：红包存档字段校验。旧存档没有 rp / 字段类型不对，一律当作「树上没有红包」，
-  // 不报错、不凭空造红包；有额度时由 rpUpdate() 在 RP 就绪后把它放回树冠。
+  // 新增：礼盒存档字段校验。旧存档没有 rp / 字段类型不对，一律当作「树上没有礼盒」，
+  // 不报错、不凭空造礼盒；有额度时由 rpUpdate() 在 RP 就绪后把它放回树冠。
   if (data.rp && typeof data.rp === 'object' && data.rp.on === true &&
       typeof data.rp.x === 'number' && typeof data.rp.y === 'number' &&
       isFinite(data.rp.x) && isFinite(data.rp.y)) {
@@ -3073,7 +3073,7 @@ function updateStats(){
     next.textContent = state.nextMilestone < MILESTONES.length
       ? String(MILESTONES[state.nextMilestone]) : '满级';
   }
-  rpUpdateQuota();   // 新增：同步 HUD 上的红包额度胶囊
+  rpUpdateQuota();   // 新增：同步 HUD 上的礼盒额度胶囊
 }
 
 function syncToggleButtons(){
@@ -3189,7 +3189,7 @@ function resize(){
       for (var b = 0; b < st.bulbs.length; b++){ st.bulbs[b].x *= f; st.bulbs[b].y *= f; }
     }
     for (var h = 0; h < halos.length; h++){ halos[h].x *= f; halos[h].y *= f; halos[h].r *= f; }
-    // 新增：树上的红包跟着一起缩放，保持构图
+    // 新增：树上的礼盒跟着一起缩放，保持构图
     if (rpEnv){ rpEnv.x *= f; rpEnv.y *= f; rpEnv.r *= f; rpEnv.w *= f; rpEnv.h *= f; rpEnv.hit *= f; if (rpEnv.fall){ rpEnv.tx *= f; rpEnv.ty *= f; } }
   }
   makeScenery();
@@ -3199,10 +3199,10 @@ function resize(){
   render();
 }
 
-/* ---------------------------- 15.5 星光烟花 + 圣诞红包 ---------------------------- */
+/* ---------------------------- 15.5 星光烟花 + 圣诞礼盒 ---------------------------- */
 /* 本节全部为新增：标识符一律 starworks / rp 前缀，不改动上面任何既有逻辑。
- * 点击优先级：红包 > 树顶星星 > 挂饰品（见 onPointerUp 里的接入点）。
- * 红包不进 ornaments 数组：不计饰品数、不占上限、不影响里程碑与撤销。 */
+ * 点击优先级：礼盒 > 树顶星星 > 挂饰品（见 onPointerUp 里的接入点）。
+ * 礼盒不进 ornaments 数组：不计饰品数、不占上限、不影响里程碑与撤销。 */
 
 /* ===== 星光烟花：点树顶星星 / 按 F ===== */
 var starworks = { t: 0, dur: 1.2 };
@@ -3292,9 +3292,9 @@ function starworksDraw(){
   ctx.restore();
 }
 
-/* ===== 圣诞红包：里程碑掉进树冠，点它拆开 ===== */
-var rpEnv = null;        // 树上那个未拆的红包
-var rpPending = null;    // 旧存档里读到的红包位置，等 RP 脚本就绪后再落地
+/* ===== 圣诞礼盒：摇树掉进树冠，点它拆开 ===== */
+var rpEnv = null;        // 树上那个未拆的礼盒
+var rpPending = null;    // 旧存档里读到的礼盒位置，等 RP 脚本就绪后再落地
 var rpBooted = false;
 var giftShakeTries = 0;    // 摇树掉礼盒的兜底计数：保证 3 次内一定掉出来
 
@@ -3438,7 +3438,7 @@ function rpDraw(){
   var alpha = e.tear >= 0 ? clamp(1 - (e.tear - 0.30)/0.32, 0, 1) : 1;
   var breathe = 0.5 + 0.5*Math.sin(state.time*2.2 + e.phase);
 
-  var s = w;                 // 盒身宽（沿用红包的尺寸基准）
+  var s = w;                 // 盒身宽（沿用原有的尺寸基准）
   var bh = s*0.78;           // 盒身高
   var lh = s*0.24;           // 盒盖高
   var bw = s*1.08;           // 盒盖宽（略宽于盒身）
@@ -3549,7 +3549,7 @@ function rpDraw(){
  *  1) 摇树有概率掉下一条金色小锦鲤，落到雪地闪一下再消失（纯视觉）；
  *  2) 星光烟花触发时，一部分金色粒子在 0.8 秒内短暂排成「TNT」再散开
  *     （固定点位表，不引入任何字体渲染依赖）。
- * 两者都不计入饰品 / 灯串 / 里程碑 / 红包的任何数值。 */
+ * 两者都不计入饰品 / 灯串 / 里程碑 / 礼盒的任何数值。 */
 
 var gyffKoi = [];
 
@@ -3753,9 +3753,9 @@ boot();
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   圣诞礼盒模块 RP v2 —— 每棵树各一个，拆过就没有了
    一台设备在这一棵树里只能拆 1 次，不按天重置。
-   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   页面只负责"礼盒怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
@@ -3824,8 +3824,8 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
-    if (h) h.textContent = title || '树上掉下个红包';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🎁';
+    if (h) h.textContent = title || '树上掉下个礼盒';
     if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;

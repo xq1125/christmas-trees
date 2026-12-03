@@ -288,7 +288,7 @@
   }
 
   /* ======================================================================
-     圣诞红包模块（共用）—— 以下 CSS 区块原样嵌入
+     圣诞礼盒模块（共用）—— 以下 CSS 区块原样嵌入
      ====================================================================== */
   .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
   .rp-wrap.on{display:flex}
@@ -323,7 +323,7 @@
   .rp-quota{font-size:12px;color:#9fb6d4;padding:4px 12px;border-radius:999px;background:rgba(8,20,34,.6);border:1px solid rgba(255,233,168,.12)}
   .rp-quota b{color:#ffd970}
 
-  /* 面板 tip 区那行很轻的红包说明（rp 前缀，新增）：跟在已有说明后面，
+  /* 面板 tip 区那行很轻的礼盒说明（rp 前缀，新增）：跟在已有说明后面，
      只占一行，不动任何既有行高与面板尺寸。 */
   .rp-tip { margin-top: 6px; font-size: 10.5px; line-height: 1.5; color: rgba(226,203,168,.5); }
   .rp-tip b { color: #ffd970; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -443,12 +443,12 @@
 <div id="toast"></div>
 
 <!-- ======================================================================
-     圣诞红包模块（共用）—— HTML 区块原样嵌入
+     圣诞礼盒模块（共用）—— HTML 区块原样嵌入
      ====================================================================== -->
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
-    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <h2 class="rp-title" id="rpTitle">树上掉下个礼盒</h2>
     <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
     <div class="rp-note" id="rpNote">手气不错！</div>
     <div class="rp-perf"></div>
@@ -1570,20 +1570,20 @@ function drawRipple(dt, brightK) {
 }
 
 /* ==========================================================================
-   树顶红包 —— 引爆重组的产物（本段全部为新增，标识符一律 rp 前缀）
-   一次「炸散 → 缓动重组」完成的那一刻，有概率在树顶星下方聚出一个悬浮红包：
-   用页面已有的 projectPoint 投影管线拿到树顶屏幕坐标，红包 sprite 挂在这一点上，
+   树顶礼盒 —— 引爆重组的产物（本段全部为新增，标识符一律 rp 前缀）
+   一次「炸散 → 缓动重组」完成的那一刻，有概率在树顶星下方聚出一个悬浮礼盒：
+   用页面已有的 projectPoint 投影管线拿到树顶屏幕坐标，礼盒 sprite 挂在这一点上，
    随相机距离缩放、随自转 / 俯仰环绕漂移并摆动，看起来是"长在树上"而不是贴在屏幕上。
-   点击红包 → 迸散成金色粒子 + 星芒余辉 + 已有铃音，然后 RP.open() 弹兑奖券。
+   点击礼盒 → 迸散成金色粒子 + 星芒余辉 + 已有铃音，然后 RP.open() 弹兑奖券。
    性能：sprite 一次性离屏预渲染；凝聚 / 迸散粒子都是定长 Float32Array 池，
-   每帧零对象、零数组、零渐变新建；没有红包时 rpDraw 只做一次布尔比较就返回。
+   每帧零对象、零数组、零渐变新建；没有礼盒时 rpDraw 只做一次布尔比较就返回。
    ========================================================================== */
 const RP_FORM = 0.6;              // 粒子凝聚成形时长（秒）
-const RP_CHANCE = 0.55;           // 重组完成后聚出红包的概率
-const RP_EW = 132, RP_EH = 176;   // 红包 sprite 画布尺寸
+const RP_CHANCE = 0.55;           // 重组完成后聚出礼盒的概率
+const RP_EW = 150, RP_EH = 170;   // 礼盒 sprite 画布尺寸
 const RPF = 64, RPB = 96;         // 凝聚 / 迸散粒子池容量
 
-/* 离屏 sprite：信封本体 + 呼吸光晕（首次聚出时构建一次，之后只 drawImage） */
+/* 离屏 sprite：礼盒本体 + 呼吸光晕（首次聚出时构建一次，之后只 drawImage） */
 let rpEnvSpr = null, rpGlowSpr = null;
 
 /* 运行时状态（全是标量，无对象分配） */
@@ -1592,10 +1592,12 @@ let rpAX = 0, rpAY = 0, rpAW = 0;                 // 上一帧的屏幕锚点与
 let rpHX0 = 0, rpHY0 = 0, rpHX1 = 0, rpHY1 = 0;   // 上一帧算好的命中热区
 let rpFlash = 0;                                  // 拆开后的星芒余辉
 let rpWasRb = false;                              // 上一帧是否正在重组
-let rpTapGuard = 0;                               // 拆红包后的一小段引爆抑制窗
+let rpTapGuard = 0;                               // 拆礼盒后的一小段引爆抑制窗
 
-/* 凝聚粒子池：相对锚点的起始屏幕偏移 + 到达延迟 + 尺寸 + sprite 色相索引 */
+/* 凝聚粒子池：相对锚点的起始屏幕偏移 + 到达延迟 + 尺寸 + sprite 色相索引
+   + 落点（按礼盒轮廓分布的归一化偏移，乘当帧 sprite 宽高得到屏幕目标点） */
 const rpFX = f32(RPF), rpFY = f32(RPF), rpFT = f32(RPF), rpFS = f32(RPF);
+const rpFTX = f32(RPF), rpFTY = f32(RPF);
 const rpFH = new Uint8Array(RPF);
 let rpFLive = 0;
 
@@ -1635,89 +1637,107 @@ function rpBuildSprites() {
   gg.fillRect(0, 0, gs, gs);
   rpGlowSpr = gc;
 
-  /* 竖版红包信封 */
+  /* 系缎带打蝴蝶结的礼盒：方形盒身 + 十字缎带 + 略宽盒盖 + 蝴蝶结 */
   const w = RP_EW, h = RP_EH, c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d');
-  const bx = 10, by = 26, bw = w - 20, bh = h - 34;
+  const cx = w / 2;
+  const lx = 10, ly = 44, lw = w - 20, lh = 20;      // 盒盖：略宽于盒身
+  const bx = 16, by = 62, bw = 96, bh = h - by - 6;  // 盒身明面（近方形）
+  const dx = 104, dw = 30;                           // 盒身右侧暗面
+  const rib = 24;                                    // 缎带宽度
 
   /* 挂绳 + 小环（挂在树顶星下面） */
   g.lineCap = 'round';
   g.strokeStyle = '#c9922f'; g.lineWidth = 2.6;
-  g.beginPath(); g.moveTo(w / 2, 5); g.lineTo(w / 2, by + 2); g.stroke();
-  g.beginPath(); g.arc(w / 2, by - 2, 4.4, 0, 6.2832);
+  g.beginPath(); g.moveTo(cx, 5); g.lineTo(cx, ly - 14); g.stroke();
+  g.beginPath(); g.arc(cx, ly - 16, 4.4, 0, 6.2832);
   g.strokeStyle = '#f5c456'; g.lineWidth = 2; g.stroke();
 
-  /* 封体：竖向红渐变 */
-  const body = g.createLinearGradient(0, by, 0, by + bh);
-  body.addColorStop(0, '#e2544a');
-  body.addColorStop(0.42, '#c22f26');
-  body.addColorStop(1, '#7d1412');
-  rpRoundRect(g, bx, by, bw, bh, 13);
+  /* 盒身暗面：右侧压暗，先画，给盒子体积 */
+  rpRoundRect(g, dx, by, dw, bh, 8);
+  g.fillStyle = '#7c1414'; g.fill();
+
+  /* 盒身明面：圣诞红，左上到右下的明暗渐变 */
+  const body = g.createLinearGradient(bx, by, bx + bw * 0.9, by + bh);
+  body.addColorStop(0, '#e2483c');
+  body.addColorStop(0.42, '#c62828');
+  body.addColorStop(0.80, '#a01d19');
+  body.addColorStop(1, '#841613');
+  rpRoundRect(g, bx, by, bw, bh, 8);
   g.fillStyle = body; g.fill();
+  g.strokeStyle = 'rgba(245,196,86,0.5)'; g.lineWidth = 1.6; g.stroke();
 
-  /* 左高右低，给信封一点厚度 */
-  const side = g.createLinearGradient(bx, 0, bx + bw, 0);
-  side.addColorStop(0, 'rgba(255,236,200,0.20)');
-  side.addColorStop(0.34, 'rgba(255,236,200,0)');
-  side.addColorStop(0.78, 'rgba(0,0,0,0)');
-  side.addColorStop(1, 'rgba(0,0,0,0.22)');
-  rpRoundRect(g, bx, by, bw, bh, 13);
-  g.fillStyle = side; g.fill();
-
-  /* 封口（信封盖）：两侧上角收到中央一点，压在暗面上再描一道金边 */
+  /* 明面左上高光 */
   g.save();
-  rpRoundRect(g, bx, by, bw, bh, 13);
+  rpRoundRect(g, bx, by, bw, bh, 8);
   g.clip();
-  g.beginPath();
-  g.moveTo(bx, by);
-  g.quadraticCurveTo(w / 2, by + bh * 0.50, bx + bw, by);
-  g.closePath();
-  g.fillStyle = 'rgba(0,0,0,0.17)'; g.fill();
-  g.beginPath();
-  g.moveTo(bx, by + 1);
-  g.quadraticCurveTo(w / 2, by + bh * 0.50, bx + bw, by + 1);
-  g.strokeStyle = 'rgba(255,215,120,0.7)'; g.lineWidth = 1.8; g.stroke();
+  const sheen = g.createLinearGradient(bx, by, bx + bw * 0.55, by + bh * 0.7);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.04)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = sheen;
+  g.fillRect(bx, by, bw, bh);
   g.restore();
 
-  /* 烫金描边 + 内圈虚线 */
-  rpRoundRect(g, bx, by, bw, bh, 13);
-  g.strokeStyle = '#ffd970'; g.lineWidth = 3; g.stroke();
-  g.save();
-  g.setLineDash([5, 4]);
-  rpRoundRect(g, bx + 7, by + 7, bw - 14, bh - 14, 8);
-  g.strokeStyle = 'rgba(255,233,168,0.55)'; g.lineWidth = 1.3; g.stroke();
-  g.restore();
+  /* 十字缎带（暖金）：竖带 + 横带，各带高光与暗边 */
+  const vg = g.createLinearGradient(cx - rib / 2, 0, cx + rib / 2, 0);
+  vg.addColorStop(0, '#b9791a');
+  vg.addColorStop(0.42, '#ffe9a8');
+  vg.addColorStop(0.60, '#f5c456');
+  vg.addColorStop(1, '#a86a12');
+  rpRoundRect(g, cx - rib / 2, by, rib, bh, 3);
+  g.fillStyle = vg; g.fill();
+  const hy = by + bh * 0.38;
+  const hg = g.createLinearGradient(0, hy, 0, hy + rib);
+  hg.addColorStop(0, '#ffe9a8');
+  hg.addColorStop(0.5, '#f5c456');
+  hg.addColorStop(1, '#a86a12');
+  rpRoundRect(g, bx, hy, bw, rib, 3);
+  g.fillStyle = hg; g.fill();
+  g.strokeStyle = 'rgba(120,66,8,0.45)'; g.lineWidth = 1.2;
+  rpRoundRect(g, cx - rib / 2, by, rib, bh, 3); g.stroke();
+  rpRoundRect(g, bx, hy, bw, rib, 3); g.stroke();
 
-  /* 中央烫金封圈 + 「福」 */
-  const scx = w / 2, scy = by + bh * 0.60, sr = Math.min(bw, bh) * 0.235;
-  const seal = g.createRadialGradient(scx - sr * 0.3, scy - sr * 0.35, sr * 0.1, scx, scy, sr);
-  seal.addColorStop(0, '#fff8dc');
-  seal.addColorStop(0.45, '#f5c456');
-  seal.addColorStop(1, '#b9761f');
-  g.beginPath(); g.arc(scx, scy, sr, 0, 6.2832);
-  g.fillStyle = seal; g.fill();
-  g.strokeStyle = 'rgba(255,246,214,0.9)'; g.lineWidth = 1.6; g.stroke();
-  g.beginPath(); g.arc(scx, scy, sr * 0.80, 0, 6.2832);
-  g.strokeStyle = 'rgba(120,52,10,0.45)'; g.lineWidth = 1; g.stroke();
-  g.fillStyle = '#7d1412';
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '700 ' + Math.round(sr * 1.2) + 'px "Microsoft YaHei", system-ui, sans-serif';
-  g.fillText('福', scx, scy + sr * 0.06);
+  /* 盒盖：压在盒身顶沿，烫金描边 + 盖面缎带 */
+  const lid = g.createLinearGradient(lx, ly, lx + lw, ly + lh);
+  lid.addColorStop(0, '#e2483c');
+  lid.addColorStop(0.5, '#c62828');
+  lid.addColorStop(1, '#8f1f1c');
+  rpRoundRect(g, lx, ly, lw, lh, 6);
+  g.fillStyle = lid; g.fill();
+  g.strokeStyle = 'rgba(245,196,86,0.85)'; g.lineWidth = 2; g.stroke();
+  rpRoundRect(g, cx - rib / 2, ly, rib, lh, 3);
+  g.fillStyle = '#f5c456'; g.fill();
+  g.strokeStyle = 'rgba(120,66,8,0.4)'; g.lineWidth = 1; g.stroke();
 
-  /* 四角小金点 */
-  g.fillStyle = 'rgba(255,233,168,0.75)';
-  for (let i = 0; i < 4; i++) {
-    const px2 = (i & 1) ? bx + bw - 12 : bx + 12;
-    const py2 = (i < 2) ? by + 12 : by + bh - 12;
-    g.beginPath(); g.arc(px2, py2, 2.2, 0, 6.2832); g.fill();
-  }
+  /* 蝴蝶结：双环 + 环内高光 + 飘带 + 结珠 */
+  const bs = 16;
+  g.lineWidth = 1.4;
+  g.strokeStyle = 'rgba(150,90,10,0.6)';
+  g.fillStyle = '#f5c456';
+  g.beginPath(); g.ellipse(cx - bs * 1.6, ly - 10, bs, bs * 0.62, -0.5, 0, 6.2832); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(cx + bs * 1.6, ly - 10, bs, bs * 0.62, 0.5, 0, 6.2832); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,246,208,0.55)';
+  g.beginPath(); g.ellipse(cx - bs * 1.72, ly - 14, bs * 0.34, bs * 0.16, -0.5, 0, 6.2832); g.fill();
+  g.beginPath(); g.ellipse(cx + bs * 1.48, ly - 14, bs * 0.34, bs * 0.16, 0.5, 0, 6.2832); g.fill();
+  g.strokeStyle = '#e0a52e'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx, ly - 4); g.quadraticCurveTo(cx - bs, ly + 10, cx - bs * 1.5, ly + 14); g.stroke();
+  g.beginPath(); g.moveTo(cx, ly - 4); g.quadraticCurveTo(cx + bs, ly + 10, cx + bs * 1.5, ly + 14); g.stroke();
+  const knot = g.createRadialGradient(cx - 2, ly - 8, 2, cx, ly - 6, 8);
+  knot.addColorStop(0, '#fff6d0');
+  knot.addColorStop(1, '#d99a24');
+  g.beginPath(); g.arc(cx, ly - 6, 7, 0, 6.2832);
+  g.fillStyle = knot; g.fill();
 
   rpEnvSpr = c;
 }
 
-/* 一小撮粒子从四周飞拢（定长池，构建期一次填好，运行期只读） */
+/* 一小撮粒子从四周飞拢，落点沿礼盒轮廓分布（定长池，构建期一次填好，运行期只读） */
 function rpSpawnFormation() {
+  /* 礼盒外轮廓（盒盖沿到盒底）在 sprite 归一化坐标里的四条边 */
+  const x0 = (10 - RP_EW / 2) / RP_EW, x1 = (RP_EW - 10 - RP_EW / 2) / RP_EW;
+  const y0 = (44 - RP_EH / 2) / RP_EH, y1 = (RP_EH - 6 - RP_EH / 2) / RP_EH;
   for (let i = 0; i < RPF; i++) {
     const a = Math.random() * 6.2832;
     const d = 90 + Math.random() * 190;
@@ -1726,6 +1746,11 @@ function rpSpawnFormation() {
     rpFT[i] = Math.random() * 0.18;
     rpFS[i] = 5 + Math.random() * 9;
     rpFH[i] = 3 + ((Math.random() * 4) | 0);      // 30°~60° 金色系
+    const t = Math.random(), side = i & 3;        // 沿轮廓四条边轮流撒落点
+    if (side === 0)      { rpFTX[i] = x0 + (x1 - x0) * t; rpFTY[i] = y0; }
+    else if (side === 1) { rpFTX[i] = x1; rpFTY[i] = y0 + (y1 - y0) * t; }
+    else if (side === 2) { rpFTX[i] = x1 - (x1 - x0) * t; rpFTY[i] = y1; }
+    else                 { rpFTX[i] = x0; rpFTY[i] = y1 - (y1 - y0) * t; }
   }
   rpFLive = 1;
 }
@@ -1784,14 +1809,18 @@ function rpDrawFormation(brightK, ax, ay, w) {
   ctx.globalCompositeOperation = 'lighter';
   const span = RP_FORM - 0.18;
   const szk = 0.6 + w * 0.012;
+  const hh = w * RP_EH / RP_EW;                   // 与 sprite 同比例的当前高度
   for (let i = 0; i < RPF; i++) {
     const q = (rpAge - rpFT[i]) / span;
     if (q <= 0 || q >= 1) continue;
     const e = 1 - (1 - q) * (1 - q) * (1 - q);
     const k = 1 - e;
     const rot = q * 2.2;                          // 边收拢边旋，像被吸进去
-    const ox = rpFX[i] * k, oy = rpFY[i] * k;
+    const sx = rpFX[i] * k, sy = rpFY[i] * k;
     const cs = Math.cos(rot), sn = Math.sin(rot);
+    /* 起点绕着旋进来，落点钉在礼盒轮廓上 —— 看得出是在拼一个盒子 */
+    const ox = sx * cs - sy * sn + rpFTX[i] * w * e;
+    const oy = sx * sn + sy * cs + rpFTY[i] * hh * e;
     const a = Math.sin(q * 3.1416) * 0.9 * brightK;
     if (a < 0.03) continue;
     const s = rpFS[i] * (0.45 + 0.55 * k) * szk;
@@ -1803,13 +1832,13 @@ function rpDrawFormation(brightK, ax, ay, w) {
   ctx.globalAlpha = 1;
 }
 
-/* 每帧一次：检测重组完成 → 有概率聚出红包 → 绘制红包与粒子 */
+/* 每帧一次：检测重组完成 → 有概率聚出礼盒 → 绘制礼盒与粒子 */
 function rpDraw(dt, brightK) {
   const rb = S.rebuild >= 0;
   if (rpWasRb && !rb) rpMaybeSpawn();
   rpWasRb = rb;
 
-  if (!rpLive && !rpBLive && rpFlash <= 0) return;   // 没有红包：零遍历直接返回
+  if (!rpLive && !rpBLive && rpFlash <= 0) return;   // 没有礼盒：零遍历直接返回
 
   rpDrawBurst(dt, brightK);
 
@@ -1887,8 +1916,8 @@ function rpDraw(dt, brightK) {
   rpHY0 = ay - h * 0.5 - 10; rpHY1 = ay + h * 0.5 + 10;
 }
 
-/* 重组完成的一刻：还有额度 && 手上没有未拆的红包 && 命中概率
-   —— djl 版：命中之后三选一，红包概率最高（62%），其余是纸飞机与地球 */
+/* 重组完成的一刻：还有额度 && 手上没有未拆的礼盒 && 命中概率
+   —— djl 版：命中之后三选一，礼盒概率最高（62%），其余是纸飞机与地球 */
 function rpMaybeSpawn() {
   if (rpLive) return;
   const rpOk = (typeof RP !== 'undefined' && RP.available && RP.available()) &&
@@ -1903,14 +1932,14 @@ function rpMaybeSpawn() {
       rpSpawnFormation();
       rpChimeSoft();
       rpSyncQuota();
-      toast('树顶聚出了一个红包 🧧 点它拆！');
+      toast('树顶聚出了一个礼盒 🎁 点它拆！');
       return;
     }
     if (djlFLive) return;
     djlSpawn(r < 0.81 ? 1 : 2);
     return;
   }
-  /* 红包额度已用完：纸飞机 / 地球仍以同样的概率聚出，彩蛋不打烊 */
+  /* 礼盒额度已用完：纸飞机 / 地球仍以同样的概率聚出，彩蛋不打烊 */
   if (djlFLive) return;
   if (Math.random() >= RP_CHANCE) return;
   djlSpawn(Math.random() < 0.5 ? 1 : 2);
@@ -1926,8 +1955,8 @@ function rpOpenPacket() {
   if (!rpLive) return;
   const ax = rpAX, ay = rpAY;
   rpLive = 0; rpFLive = 0; rpAge = 0;
-  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('djl 的红包 · 一路顺风') : false;
-  rpBurst(ax, ay, ok ? 1 : 0.55);                    // 失败分支：红包同样消散
+  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('djl 的礼盒 · 一路顺风') : false;
+  rpBurst(ax, ay, ok ? 1 : 0.55);                    // 失败分支：礼盒同样消散
   if (ok) rpChime();
   rpSyncQuota();
 }
@@ -2179,7 +2208,7 @@ function djlBuildShapes() {
   lonCircle(0, 14); lonCircle(45, 14); lonCircle(90, 14); lonCircle(135, 12);
 }
 
-/* ---------------- 5) 凝聚 / 迸散粒子池（定长，与红包池同一套写法） ---------------- */
+/* ---------------- 5) 凝聚 / 迸散粒子池（定长，与礼盒池同一套写法） ---------------- */
 const DJLF = DJL_GSN;
 const DJL_FORM = 0.95;                // 成形时长（秒）
 const djlTX = f32(DJLF), djlTY = f32(DJLF), djlTZ = f32(DJLF);
@@ -2494,8 +2523,8 @@ function endPointer(e) {
     canvas.classList.remove('grabbing');
     const dt = performance.now() - downT;
     if (dt < 380 && moved < 12) {
-      /* 红包命中优先于引爆：点在红包上就是拆红包，同时取消排队的引爆；
-         紧随其后的第二下（双击红包的第二下）一并吞掉，避免连切两次主题 / 误引爆。
+      /* 礼盒命中优先于引爆：点在礼盒上就是拆礼盒，同时取消排队的引爆；
+         紧随其后的第二下（双击礼盒的第二下）一并吞掉，避免连切两次主题 / 误引爆。
          djl 版新增：点在纸飞机 / 地球上 = 值机，同样优先于引爆并吞掉第二下 */
       if (rpHitPacket(e.clientX, e.clientY)) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
@@ -3247,7 +3276,7 @@ function draw(dt) {
   /* ---------- 树顶纸飞机：约 30 秒沿树轴盘旋一圈，拖一条淡金色轨迹 ---------- */
   djlPlaneDraw(dt, brightK, th, gy);
 
-  /* ---------- 树顶红包：引爆重组的产物（没有红包时零遍历，直接返回） ---------- */
+  /* ---------- 树顶礼盒：引爆重组的产物（没有礼盒时零遍历，直接返回） ---------- */
   rpDraw(dt, brightK);
 
   ctx.globalCompositeOperation = 'source-over';
@@ -3562,9 +3591,9 @@ requestAnimationFrame(frame);
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   圣诞礼盒模块 RP v2 —— 每棵树各一个，拆过就没有了
    一台设备在这一棵树里只能拆 1 次，不按天重置。
-   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   页面只负责"礼盒怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
@@ -3633,8 +3662,8 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
-    if (h) h.textContent = title || '树上掉下个红包';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🎁';
+    if (h) h.textContent = title || '树上掉下个礼盒';
     if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;
