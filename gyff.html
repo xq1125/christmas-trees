@@ -55,7 +55,7 @@
     display:flex;align-items:flex-start;justify-content:space-between;
     gap:10px;padding:12px 14px;pointer-events:none;z-index:5;
   }
-  /* 返回总览：平时只是角落里一个几乎看不见的小箭头，悬停才展开成胶囊 */
+  /* 预留的角落胶囊样式（当前页面没有对应元素） */
   .back{
     pointer-events:auto;
     display:inline-flex;align-items:center;
@@ -315,7 +315,7 @@
     #toast{bottom:172px;font-size:12px;}
   }
 
-  /* ============ 圣诞红包模块（rp- 前缀，四棵树共用） ============ */
+  /* ============ 圣诞红包模块（rp- 前缀，各页共用） ============ */
   .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
   .rp-wrap.on{display:flex}
   .rp-wrap.in{opacity:1}
@@ -359,7 +359,7 @@
   </div>
 
   <div class="topbar">
-    <a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
+    
     <div class="title-wrap">
       <span class="sprig sprig-l"><i></i><i></i><i></i></span>
       <h1>装饰圣诞树</h1>
@@ -374,7 +374,7 @@
       <div class="rp-quota" id="rpQuota" style="display:none">🎁 本树 1/1</div>
       <div class="keys">
         <kbd>1</kbd>–<kbd>7</kbd> 选饰品 · <kbd>空格</kbd> 摇树 · <kbd>D</kbd> 帮我装饰<br>
-        <kbd>C</kbd> 清空 · <kbd>U</kbd> 撤销 · <kbd>S</kbd> 飘雪 · <kbd>M</kbd> 音效 · <kbd>Esc</kbd> 总览<br>
+        <kbd>C</kbd> 清空 · <kbd>U</kbd> 撤销 · <kbd>S</kbd> 飘雪 · <kbd>M</kbd> 音效<br>
         右键/长按 拆除 · <kbd>F</kbd> 星光烟花 · 🎁 摇出礼盒点开抽奖
       </div>
     </div>
@@ -399,7 +399,7 @@
   <div id="toast"></div>
 </div>
 
-<!-- ===== 圣诞红包模块：兑奖券 + 轻提示（rp 前缀，四棵树共用） ===== -->
+<!-- ===== 兑奖券 + 轻提示（rp 前缀） ===== -->
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
@@ -3737,7 +3737,7 @@ boot();
 </script>
 
 <script>
-/* Esc = 回到四棵树总览。在输入框里打字时不抢按键。 */
+/* Esc = 关闭兑奖券。在输入框里打字时不抢按键。 */
 (function () {
   'use strict';
   document.addEventListener('keydown', function (e) {
@@ -3746,21 +3746,21 @@ boot();
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
     e.preventDefault();
-    window.location.href = 'index.html';
+    if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) RP.close();
   });
 })();
 </script>
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
-   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   一台设备在这一棵树里只能拆 1 次，不按天重置。
    页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
 
-  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var TOTAL_TREES = 4;                 // 内部计数，界面上不展示
   var REAL = [6.6, 8.8];               // 实际只会中这两个
   var REAL_W = [0.62, 0.38];
   var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过

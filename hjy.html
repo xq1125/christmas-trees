@@ -31,7 +31,7 @@
     transition: background 0.2s, transform 0.15s;
   }
   .corner:hover { background: rgba(30, 44, 88, 0.9); transform: translateY(-1px); }
-  /* 返回总览：平时只是左上角一个几乎看不见的小箭头，悬停才展开成胶囊 */
+  /* 预留的角落胶囊样式（当前页面没有对应元素） */
   #back {
     left: 10px; top: 10px;
     display: inline-flex; align-items: center;
@@ -108,7 +108,7 @@
 </style>
 </head>
 <body data-rp-tree="03">
-<a class="corner" id="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
+
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
 
@@ -3557,7 +3557,7 @@ function drawMenu() {
   hjyNameplate(L.cx, L.hjyNameY, clamp(L.hjyNameH * 0.72, 13, 19));
 
   // 副标题：压在一条小缎带上
-  const subTxt = '四棵圣诞树 · 第 3 棵 · 雪橇越跑越快，礼物越掉越多';
+  const subTxt = 'To hjy · 雪橇越跑越快，礼物越掉越多';
   ctx.save();
   ctx.font = clamp(L.subH * 0.72, 12, 15) + 'px "PingFang SC", sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3603,7 +3603,7 @@ function drawMenu() {
     { ic: 'power', t: '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数' },
     { ic: 'bolt', t: '连击 20 触发「圣诞极速模式」，小鹿彩蛋 +300' },
     { ic: 'penlight', t: '接住应援棒 Penlight Hyphen，点亮七色应援灯海' },
-    { ic: 'pause', t: '空格 暂停 / 继续，回车 开始，Esc 回四棵树总览' }
+    { ic: 'pause', t: '空格 暂停 / 继续，回车 开始' }
   ];
   const rowPx0 = clamp(L.rowH * 0.52, 10, 15);
   // 自适应字号：窄屏也不让说明文字捅出卡片
@@ -3951,7 +3951,7 @@ requestAnimationFrame(render);
 </script>
 
 <script>
-/* Esc = 回到四棵树总览。在输入框里打字时不抢按键。 */
+/* Esc = 关闭兑奖券。在输入框里打字时不抢按键。 */
 (function () {
   'use strict';
   document.addEventListener('keydown', function (e) {
@@ -3960,25 +3960,25 @@ requestAnimationFrame(render);
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
     e.preventDefault();
-    window.location.href = 'index.html';
+    if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) RP.close();
   });
 })();
 </script>
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 完整嵌入（页面最后一个 <script>，在 Esc 回总览脚本之后）
-   四棵树，每棵一个，共 4 个；一台设备在一棵树里只能拆 1 次，不按天重置。
+   圣诞红包模块 RP v2 —— 完整嵌入（页面最后一个 <script>）
+   每棵树各一个；一台设备在这一棵里只能拆 1 次，不按天重置。
    ===================================================================== */
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
-   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   一台设备在这一棵树里只能拆 1 次，不按天重置。
    页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
 
-  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var TOTAL_TREES = 4;                 // 内部计数，界面上不展示
   var REAL = [6.6, 8.8];               // 实际只会中这两个
   var REAL_W = [0.62, 0.38];
   var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过

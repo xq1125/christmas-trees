@@ -45,7 +45,7 @@
   #stage.dragging{cursor:grabbing;}
   #stage:focus-visible{box-shadow:inset 0 0 0 2px rgba(191,230,255,.35);}
 
-  /* 返回总览：平时只是角落里一个几乎看不见的小箭头，悬停才展开成胶囊 */
+  /* 预留的角落胶囊样式（当前页面没有对应元素） */
   .back{
     position:fixed; left:10px; top:10px; z-index:10;
     display:inline-flex; align-items:center;
@@ -193,7 +193,7 @@
   /* 窄屏时收起长提示，保证画面空间 */
   @media (max-width:560px){ .hint{display:none;} }
 
-  /* ===== 圣诞红包模块 CSS（四棵树共用，原样嵌入） ===== */
+  /* ===== 圣诞红包模块 CSS（各页共用，原样嵌入） ===== */
   .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
   .rp-wrap.on{display:flex}
   .rp-wrap.in{opacity:1}
@@ -230,7 +230,7 @@
 </head>
 <body data-rp-tree="02">
 
-<a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
+
 
 <header>
   <h1><span class="holly" aria-hidden="true"><b></b></span>雪花玻璃球里的圣诞树<span class="holly" aria-hidden="true"><b></b></span></h1>
@@ -257,12 +257,12 @@
     <button type="button" id="shakeBtn">🫨 摇一摇</button>
   </div>
   <div class="hint">
-    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>Esc</kbd> 回总览 · <kbd>B</kbd> 或双击球内 撒一把金亮片 · 点一点球里的小树、雪人、小屋，它们会回应你
+    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>B</kbd> 或双击球内 撒一把金亮片 · 点一点球里的小树、雪人、小屋，它们会回应你
   </div>
   <div class="hint" id="rpHint">使劲摇，雪里会露出红包 🧧 · <span class="rp-quota" id="rpQuota">本树 1/1</span></div>
 </div>
 
-<!-- ===== 圣诞红包模块 HTML（四棵树共用，原样嵌入） ===== -->
+<!-- ===== 圣诞红包模块 HTML（各页共用，原样嵌入） ===== -->
 <div class="rp-wrap" id="rpWrap">
   <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
     <div class="rp-kicker">Merry Christmas</div>
@@ -2927,7 +2927,7 @@ document.addEventListener('visibilitychange', function(){
 </script>
 
 <script>
-/* Esc = 回到四棵树总览。在许愿框里打字时不抢按键。 */
+/* Esc = 关闭兑奖券。在许愿框里打字时不抢按键。 */
 (function () {
   'use strict';
   document.addEventListener('keydown', function (e) {
@@ -2936,21 +2936,21 @@ document.addEventListener('visibilitychange', function(){
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
     e.preventDefault();
-    window.location.href = 'index.html';
+    if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) RP.close();
   });
 })();
 </script>
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
-   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   一台设备在这一棵树里只能拆 1 次，不按天重置。
    页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
 
-  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var TOTAL_TREES = 4;                 // 内部计数，界面上不展示
   var REAL = [6.6, 8.8];               // 实际只会中这两个
   var REAL_W = [0.62, 0.38];
   var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过

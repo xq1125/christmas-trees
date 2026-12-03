@@ -17,7 +17,7 @@
   #scene { position: fixed; inset: 0; display: block; touch-action: none; cursor: grab; }
   #scene.grabbing { cursor: grabbing; }
 
-  /* 返回总览：平时只是角落里一个几乎看不见的小箭头，悬停才展开成胶囊 */
+  /* 预留的角落胶囊样式（当前页面没有对应元素） */
   .back {
     position: fixed; left: 10px; top: 10px; z-index: 30;
     display: inline-flex; align-items: center;
@@ -333,7 +333,7 @@
 
 <canvas id="scene"></canvas>
 
-<a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
+
 
 <div class="brand">
   <div class="djl-to">To djl · 一路顺风<i>✈️</i></div>
@@ -431,7 +431,7 @@
     点击树身 = 炸散后缓动重组<br>
     双击画面 = 切换配色主题 + 色彩涟漪（不引爆）<br>
     按住 <kbd>Shift</kbd> = 指针引力拖尾<br>
-    <kbd>空格</kbd> 自转 · <kbd>1-5</kbd> 模式 · <kbd>T</kbd> 主题 · <kbd>M</kbd> 静音 · <kbd>E</kbd> 引爆 · <kbd>Esc</kbd> 总览
+    <kbd>空格</kbd> 自转 · <kbd>1-5</kbd> 模式 · <kbd>T</kbd> 主题 · <kbd>M</kbd> 静音 · <kbd>E</kbd> 引爆
     <div class="rp-tip">引爆重组有概率聚出一份小礼物 🎁</div>
     <div class="rp-tip">重组还可能聚出纸飞机 ✈️ 或地球 🌍 —— 点它是「值机」，不开奖。<br>
       双击画面除了换主题，还会盖下一个护照印章 🛂<br>
@@ -3534,7 +3534,7 @@ djlBindDest();                   // djl：目的地输入框 ⇄ 行李牌 ⇄ l
 });
 
 setTimeout(function () {
-  toast('拖拽旋转 · 点击树身引爆 · 按 1-5 切换灯光秀 · Esc 回总览');
+  toast('拖拽旋转 · 点击树身引爆 · 按 1-5 切换灯光秀');
 }, 700);
 
 /* djl：开场题字 + 一条随机出国祝福 */
@@ -3546,7 +3546,7 @@ requestAnimationFrame(frame);
 </script>
 
 <script>
-/* Esc = 回到四棵树总览。在输入框里打字时不抢按键。 */
+/* Esc = 关闭兑奖券。在输入框里打字时不抢按键。 */
 (function () {
   'use strict';
   document.addEventListener('keydown', function (e) {
@@ -3555,21 +3555,21 @@ requestAnimationFrame(frame);
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;
     e.preventDefault();
-    window.location.href = 'index.html';
+    if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) RP.close();
   });
 })();
 </script>
 
 <script>
 /* =====================================================================
-   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
-   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   圣诞红包模块 RP v2 —— 每棵树各一个，拆过就没有了
+   一台设备在这一棵树里只能拆 1 次，不按天重置。
    页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
    ===================================================================== */
 var RP = (function () {
   'use strict';
 
-  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var TOTAL_TREES = 4;                 // 内部计数，界面上不展示
   var REAL = [6.6, 8.8];               // 实际只会中这两个
   var REAL_W = [0.62, 0.38];
   var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过

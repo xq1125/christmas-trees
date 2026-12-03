@@ -55,8 +55,7 @@ for (const f of files) {
   if (!/<html[^>]*lang=["']zh-CN["']/i.test(html)) problems.push('缺少 lang="zh-CN"');
   if (!/<!DOCTYPE html>/i.test(html)) problems.push('缺少 DOCTYPE');
 
-  // 4) 子页面要有返回入口的链接
-  if (f !== 'index.html' && !/href=["']index\.html["']/i.test(html)) problems.push('缺少返回 index.html 的链接');
+  // 4) 四棵树是各自独立的礼物，故意不链接回总览页
 
   // 5) 禁用 API
   if (/\beval\s*\(|new\s+Function\s*\(|document\.write\s*\(/.test(html)) problems.push('使用了 eval / new Function / document.write');
