@@ -5,6 +5,20 @@
 
 > **在线体验：** https://xq1125.github.io/christmas-trees/
 
+## 四棵树 · 四个链接
+
+一棵树一条网址，直接点开就能玩，不用先经过首页，适合单独分享给不同的人：
+
+| 树 | 直链 |
+|---|------|
+| 🎄 01 装饰圣诞树 | https://xq1125.github.io/christmas-trees/01-ornament-tree.html |
+| 🔮 02 雪花玻璃球 | https://xq1125.github.io/christmas-trees/02-snow-globe.html |
+| 🎁 03 接礼物大作战 | https://xq1125.github.io/christmas-trees/03-gift-catcher.html |
+| ✨ 04 3D 灯光树 | https://xq1125.github.io/christmas-trees/04-aurora-3d-tree.html |
+| 🏠 总览首页 | https://xq1125.github.io/christmas-trees/ |
+
+每条链接都是**完全独立**的：单独打开任意一条，所有玩法、音效、存档都照常工作，不依赖首页。进了树里想回总览，按左上角那个几乎看不见的小箭头，或者直接按 <kbd>Esc</kbd>。
+
 ---
 
 ## 这四棵树分别是什么
