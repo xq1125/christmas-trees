@@ -146,7 +146,7 @@ var RP = (function () {
     /* 真正的开奖。title 每棵树自定义 */
     open: function (title) {
       if (done(TREE)) {
-        toast('这棵树的红包你已经拆过啦，去另外三棵看看 🎄');
+        toast('这棵树的礼盒你已经拆过啦，去另外三棵看看 🎄');
         return false;
       }
       var amount = pick();
