@@ -372,10 +372,11 @@
         饰品 <b id="cnt">0</b> 件 · 灯串 <b id="lights">0</b> 只 · 下一档 <b id="next">10</b>
       </div>
       <div class="rp-quota" id="rpQuota" style="display:none">🎁 本树 1/1</div>
+      <div class="rp-quota" id="giftProg" style="display:none">🎁 摇动 0/6</div>
       <div class="keys">
         <kbd>1</kbd>–<kbd>7</kbd> 选饰品 · <kbd>空格</kbd> 摇树 · <kbd>D</kbd> 帮我装饰<br>
         <kbd>C</kbd> 清空 · <kbd>U</kbd> 撤销 · <kbd>S</kbd> 飘雪 · <kbd>M</kbd> 音效<br>
-        右键/长按 拆除 · <kbd>F</kbd> 星光烟花 · 🎁 摇出礼盒点开抽奖
+        右键/长按 拆除 · <kbd>F</kbd> 星光烟花 · 🎁 多摇几下掉礼盒
       </div>
     </div>
   </div>
@@ -935,9 +936,9 @@ function shakeTree(){
   }
   for (var j = 0; j < strings.length; j++) strings[j].vel += rand(-3,3);
   rpShake();   // 树上的礼盒跟着一起甩
-  giftTryDrop();   // 摇树有概率掉下一个礼盒（兜底 3 次内必掉）
-  // 抖落雪花与亮片
-  var burst = Math.min(120, 40 + ornaments.length * 3);
+  giftTryDrop();   // 摇树攒次数，摇够 6~9 下才掉出礼盒
+  // 抖落雪花与亮片：越接近掉出礼盒，抖下来的越多
+  var burst = Math.min(150, 40 + ornaments.length * 3 + giftShakes * 10);
   for (var k = 0; k < burst; k++){
     var pt = randomTreePoint(4);
     sparks.push({
@@ -2916,7 +2917,8 @@ function save(){
                  off: +s.offset.toFixed(2), sp: +s.speed.toFixed(2), cb: s.colorBase };
       }),
       // 新增：树上是否有一个未拆礼盒（旧存档没这个字段，load() 会安全跳过）
-      rp: (rpEnv && rpEnv.tear < 0) ? { on: true, x: +rpEnv.x.toFixed(1), y: +rpEnv.y.toFixed(1) } : null
+      rp: (rpEnv && rpEnv.tear < 0) ? { on: true, x: +rpEnv.x.toFixed(1), y: +rpEnv.y.toFixed(1) } : null,
+      gp: giftNeed > 0 ? { s: giftShakes, n: giftNeed } : null
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) { /* localStorage 不可用则跳过保存 */ }
@@ -2976,6 +2978,15 @@ function load(){
       typeof data.rp.x === 'number' && typeof data.rp.y === 'number' &&
       isFinite(data.rp.x) && isFinite(data.rp.y)) {
     rpPending = { x: data.rp.x, y: data.rp.y };
+  }
+  // 新增：摇动进度校验。旧存档没有 gp 或字段不对，就当作还没开始摇，不报错。
+  giftShakes = 0; giftNeed = 0;
+  if (data.gp && typeof data.gp === 'object' &&
+      typeof data.gp.s === 'number' && typeof data.gp.n === 'number' &&
+      isFinite(data.gp.s) && isFinite(data.gp.n) &&
+      data.gp.n >= 6 && data.gp.n <= 9 && data.gp.s >= 0 && data.gp.s < data.gp.n) {
+    giftShakes = Math.floor(data.gp.s);
+    giftNeed = Math.floor(data.gp.n);
   }
   return true;
 }
@@ -3296,7 +3307,8 @@ function starworksDraw(){
 var rpEnv = null;        // 树上那个未拆的礼盒
 var rpPending = null;    // 旧存档里读到的礼盒位置，等 RP 脚本就绪后再落地
 var rpBooted = false;
-var giftShakeTries = 0;    // 摇树掉礼盒的兜底计数：保证 3 次内一定掉出来
+var giftShakes = 0;      // 本轮已经摇了几下
+var giftNeed = 0;        // 本轮要摇够几下才掉礼盒（0 = 还没开始，首次摇时随机 6~9）
 
 function rpPlace(x, y){
   var r = 15 * (P ? P.scale : 1);          // 比普通饰品（r≈9~15）略大
@@ -3332,14 +3344,34 @@ function rpDrop(){
   toast('🎁 摇出来一个礼盒，点开看看！');
 }
 
-// 摇树触发：有额度且树上没有未拆礼盒时，45% 概率掉一个，兜底保证 3 次内必掉
+// 摇树触发：要连续摇上好几下礼盒才会掉出来，中间给递进反馈
 function giftTryDrop(){
-  if (rpEnv || !P) return;                              // 已有未拆礼盒，不重复掉
-  if (typeof RP === 'undefined' || !RP.available()) return;   // 没额度
-  giftShakeTries++;
-  if (giftShakeTries < 3 && Math.random() >= 0.45) return;    // 未到兜底次数，按概率
-  giftShakeTries = 0;
+  if (rpEnv || !P) return;                                     // 已有未拆礼盒，不重复掉
+  if (typeof RP === 'undefined' || !RP.available()) return;    // 没额度
+  if (!giftNeed) giftNeed = 6 + Math.floor(Math.random() * 4); // 每轮 6~9 下，不固定
+  giftShakes++;
+
+  if (giftShakes === 2)      toast('树梢的雪又抖下来一层…');
+  else if (giftShakes === 4) toast('树梢好像有什么在动 👀');
+  else if (giftShakes === giftNeed - 1) toast('快掉了！再摇一下 🎁');
+
+  if (giftShakes < giftNeed) { giftUpdateProg(); return; }
+
+  giftShakes = 0; giftNeed = 0;
+  giftUpdateProg();
   rpDrop();
+}
+
+// 摇动进度胶囊：只在"还没掉出来、且还需要摇"的时候露出来
+function giftUpdateProg(){
+  var el = document.getElementById('giftProg');
+  if (!el) return;
+  var show = (typeof RP !== 'undefined') && RP.available && RP.available() &&
+             !rpEnv && giftNeed > 0;
+  if (!show) { el.style.display = 'none'; return; }
+  el.textContent = '🎁 再摇 ' + Math.max(0, giftNeed - giftShakes) + ' 下 (' +
+                   giftShakes + '/' + giftNeed + ')';
+  el.style.display = '';
 }
 
 function rpHit(pos){
@@ -3427,6 +3459,7 @@ function rpUpdateQuota(){
   var left = RP.left();
   el.textContent = (left > 0 ? '🎁 有一份小礼物' : '🎁 已拆过');
   el.style.display = '';
+  giftUpdateProg();
 }
 
 // 包装好的礼盒：盒身明暗面 + 十字缎带 + 盒盖 + 蝴蝶结 + 落地阴影（拆开时盒盖翻开、蝴蝶结崩开）
