@@ -107,7 +107,7 @@
 .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
+<body data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
 
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
@@ -4025,6 +4025,7 @@ var RP = (function () {
   var REAL = [6.6, 8.8];               // 档位配置
   var REAL_W = [0.62, 0.38];
   var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过
+  var K_TKT = 'xmas_rp_ticket_';       // + 树的编号：存兑奖券，重置也不会丢
   var K_ALL = 'xmas_rp_all';           // 累计拆过几个（展示用）
 
   /* 当前是哪棵树：从文件名里取前两位数字，取不到就当 '00' */
@@ -4078,6 +4079,56 @@ var RP = (function () {
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
 
+
+  /* ============ 兑奖券凭证：拆到的码存下来，刷新/重置后还能找回 ============ */
+  var tktChip = null;
+  function storedTicket() {
+    try {
+      var raw = get(K_TKT + TREE, '');
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || typeof o.code !== 'string' || typeof o.amount !== 'number' || !isFinite(o.amount)) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+  function saveTicket() {
+    try { if (last) set(K_TKT + TREE, JSON.stringify(last)); } catch (e) {}
+    paintChip();
+  }
+  function paintChip() {
+    if (!tktChip) return;
+    var t = storedTicket();
+    var busy = wrap && wrap.classList.contains('on');
+    if (!t || busy) { tktChip.style.display = 'none'; return; }
+    tktChip.textContent = '🎫 我的兑奖券 ' + t.amount.toFixed(1) + ' 元';
+    tktChip.style.display = '';
+  }
+  function replayTicket() {
+    var t = storedTicket();
+    if (!t) return;
+    last = t;
+    show(t.amount, t.title);
+  }
+
+  var tktCss = document.createElement('style');
+  tktCss.textContent =
+    '.rp-tkt-chip{position:fixed;right:12px;bottom:12px;z-index:58;display:none;' +
+      'font:700 12px/1 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;' +
+      'color:#2a1704;background:linear-gradient(180deg,#fff0bd,#f5c456);' +
+      'border:1px solid rgba(255,233,168,.9);border-radius:999px;padding:7px 14px;cursor:pointer;' +
+      'box-shadow:0 6px 16px -8px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.8);' +
+      'transition:transform .2s ease,box-shadow .2s ease}' +
+    '.rp-tkt-chip:hover{transform:translateY(-2px);' +
+      'box-shadow:0 12px 22px -10px rgba(245,196,86,.85),inset 0 1px 0 rgba(255,255,255,.8)}';
+  document.head.appendChild(tktCss);
+
+  tktChip = document.createElement('button');
+  tktChip.type = 'button';
+  tktChip.className = 'rp-tkt-chip';
+  tktChip.title = '重新打开我的兑奖券（兑换码不会丢）';
+  tktChip.addEventListener('click', replayTicket);
+  document.body.appendChild(tktChip);
+  paintChip();
 
   /* ============ 抽红包：礼盒里一排红包，玩家自己挑一个 ============ */
   var PICK_N = 6, pickWrap = null, pickCells = [], pendingTitle = '';
@@ -4155,7 +4206,8 @@ var RP = (function () {
     var amount = pick();
     set(K_DONE + TREE, '1');
     set(K_ALL, drawnCount());
-    last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE };
+    last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE, title: pendingTitle };
+    saveTicket();
     setTimeout(function () { hidePicker(); show(amount, pendingTitle); }, 660);
   }
 
@@ -4174,13 +4226,14 @@ var RP = (function () {
     wrap.classList.add('on');
     requestAnimationFrame(function () { wrap.classList.add('in'); });
     openFlag = true;
+    paintChip();
   }
   function hide() {
     if (pickWrap && pickWrap.classList.contains('on')) { hidePicker(); openFlag = false; return; }
     if (!wrap) return;
     wrap.classList.remove('in');
     openFlag = false;
-    setTimeout(function () { wrap.classList.remove('on'); }, 280);
+    setTimeout(function () { wrap.classList.remove('on'); paintChip(); }, 280);
   }
 
   function copyText(txt, done2, fail) {
@@ -4334,12 +4387,14 @@ var RP = (function () {
 
 <script>
 /* =====================================================================
-   退出入口 —— 每棵树都是独立礼物，所以：
+   退出 + 重置 —— 每棵树都是独立礼物，所以：
    · 左上角一个低调的「退出」按钮，Esc 也能退出
-   · 跳转地址带 ?to=<自己的名字>，总览页收到这个参数就只显示这一棵，
-     不会让收件人看见另外三个人
-   · 兑奖券开着时，Esc 先关券，不会误退出
+   · 退出地址带 ?to=<自己的名字>，总览页收到就只显示这一棵
+   · 旁边一个同样低调的「重置」按钮，只清这一页自己的存档
+   · 兑奖券开着时，Esc 先关券，不会误退出/误重置
    · 左下角一枚很轻的按键提示（文案由 <body data-exit-hint="…"> 提供）
+   需要清的 key 由 <body data-reset-keys="a,b,c"> 声明 —— 四棵树同域，
+   不写清楚就会把别人的存档一起抹掉。
    本片段作为独立 <script> 追加在每页末尾，不改动页面原有逻辑。
    ===================================================================== */
 (function () {
@@ -4355,12 +4410,12 @@ var RP = (function () {
 
   var css = document.createElement('style');
   css.textContent =
-    '.ex-btn{position:fixed;left:10px;top:10px;z-index:80;display:inline-flex;align-items:center;' +
-      'height:26px;padding:0 10px 0 8px;border-radius:999px;text-decoration:none;' +
-      'font-size:12px;letter-spacing:.04em;color:#fff;background:rgba(8,18,32,.5);' +
-      'border:1px solid rgba(255,255,255,.14);opacity:.2;' +
-      'transition:opacity .25s ease,background .25s ease,border-color .25s ease;' +
-      'backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}' +
+    '.ex-bar{position:fixed;left:10px;top:10px;z-index:80;display:flex;gap:7px}' +
+    '.ex-btn{display:inline-flex;align-items:center;height:26px;padding:0 10px 0 8px;' +
+      'border-radius:999px;text-decoration:none;font:12px/1 inherit;letter-spacing:.04em;' +
+      'color:#fff;background:rgba(8,18,32,.5);border:1px solid rgba(255,255,255,.14);' +
+      'opacity:.2;cursor:pointer;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);' +
+      'transition:opacity .25s ease,background .25s ease,border-color .25s ease}' +
     '.ex-btn:hover,.ex-btn:focus-visible{opacity:.95;background:rgba(10,22,38,.82);' +
       'border-color:rgba(245,196,86,.55);outline:none}' +
     '.ex-btn .ex-k{display:inline-block;margin-left:7px;padding:0 5px;border-radius:4px;' +
@@ -4374,26 +4429,70 @@ var RP = (function () {
     '@media (max-width:560px){.ex-hint{font-size:10.5px;padding:3px 9px}}';
   document.head.appendChild(css);
 
-  /* 退出按钮 */
+  var bar = document.createElement('div');
+  bar.className = 'ex-bar';
+
+  /* 退出 */
   var a = document.createElement('a');
   a.className = 'ex-btn';
   a.href = url;
   a.title = '退出（Esc）';
   a.innerHTML = '← 退出<span class="ex-k">Esc</span>';
-  document.body.appendChild(a);
+  bar.appendChild(a);
 
-  /* 左下角按键提示（文案由页面自己声明，没写就用通用的一句） */
+  /* 重置：只清这一页声明过的 key */
+  var keysRaw = (document.body.getAttribute && document.body.getAttribute('data-reset-keys')) || '';
+  var keys = keysRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  if (keys.length) {
+    var r = document.createElement('button');
+    r.type = 'button';
+    r.className = 'ex-btn';
+    r.textContent = '↺ 重置';
+    r.title = '清空这一页的进度，重新开始';
+    r.addEventListener('click', function () {
+      var ok = true;
+      try {
+        ok = window.confirm(
+          '重置这一页的进度？\n\n' +
+          '会清空：' + describe(keys) + '\n\n' +
+          '不会动：你已经拆到的礼盒和兑奖码（那是礼物凭证）。\n\n' +
+          '确定要重置吗？');
+      } catch (e) { ok = false; }
+      if (!ok) return;
+      for (var i = 0; i < keys.length; i++) {
+        try { localStorage.removeItem(keys[i]); } catch (e) {}
+      }
+      location.reload();
+    });
+    bar.appendChild(r);
+  }
+
+  function describe(ks) {
+    var nice = {
+      'xmas01.ornamentTree.v1': '树上挂的饰品和灯串',
+      'christmas-snowglobe-wishes-v1': '球里挂着的许愿卡',
+      'xmas_gift_best': '历史最高分',
+      'xmas_gift_plays': '游玩局数',
+      'xmas_djl_dest': '行李牌上的目的地'
+    };
+    var out = [];
+    for (var i = 0; i < ks.length; i++) out.push(nice[ks[i]] || ks[i]);
+    return out.join('、');
+  }
+
+  document.body.appendChild(bar);
+
+  /* 左下角按键提示 */
   var hint = document.body.getAttribute && document.body.getAttribute('data-exit-hint');
   if (hint) {
     var chip = document.createElement('div');
     chip.className = 'ex-hint';
     chip.innerHTML = hint.replace(/(空格|Esc|P|Enter|R)/g, '<b>$1</b>');
     document.body.appendChild(chip);
-    /* 30 秒后自己淡出，不一直挡画面 */
     setTimeout(function () { chip.style.transition = 'opacity 1.2s ease'; chip.style.opacity = '.18'; }, 30000);
   }
 
-  /* Esc：券开着就先关券，否则退出 */
+  /* Esc：券或选红包开着就先关，否则退出 */
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target || {};
