@@ -184,6 +184,40 @@
   }
   /* 窄屏时收起长提示，保证画面空间 */
   @media (max-width:560px){ .hint{display:none;} }
+
+  /* ===== 圣诞红包模块 CSS（四棵树共用，原样嵌入） ===== */
+  .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
+  .rp-wrap.on{display:flex}
+  .rp-wrap.in{opacity:1}
+  .rp-ticket{position:relative;width:min(420px,92vw);border-radius:22px;padding:24px 24px 20px;background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 30%),linear-gradient(168deg,#b52a22 0%,#8f1f1c 52%,#6d1512 100%);border:2px solid rgba(245,196,86,.85);box-shadow:0 0 0 1px rgba(255,233,168,.22) inset,0 30px 70px -26px rgba(0,0,0,.92),0 0 60px -10px rgba(245,196,86,.34);transform:translateY(14px) scale(.96);transition:transform .38s cubic-bezier(.2,.9,.25,1);max-height:90vh;overflow:auto}
+  .rp-wrap.in .rp-ticket{transform:none}
+  .rp-ticket::before{content:"";position:absolute;inset:8px;border:1px dashed rgba(255,233,168,.42);border-radius:15px;pointer-events:none}
+  .rp-kicker{text-align:center;font-size:11px;letter-spacing:.3em;color:#ffd9a0;text-transform:uppercase}
+  .rp-title{margin:6px 0 0;text-align:center;font-size:21px;font-weight:800;letter-spacing:.04em;color:#fff6d8;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+  .rp-amt{margin:16px 0 4px;text-align:center;font-weight:800;line-height:1;background:linear-gradient(178deg,#fffdf2 4%,#ffe9a8 40%,#f5c456 72%,#cf8f1c 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 rgba(90,45,4,.5))}
+  .rp-amt .n{font-size:clamp(54px,15vw,82px);letter-spacing:-.01em}
+  .rp-amt .u{font-size:21px;margin-left:6px}
+  .rp-note{text-align:center;font-size:13px;color:#ffe1b0}
+  .rp-perf{margin:16px -24px;height:0;border-top:2px dashed rgba(255,233,168,.4);position:relative}
+  .rp-perf::before,.rp-perf::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:rgba(2,7,14,.9)}
+  .rp-perf::before{left:-10px}.rp-perf::after{right:-10px}
+  .rp-ck{text-align:center;font-size:11px;letter-spacing:.26em;color:#ffcfa8}
+  .rp-code{margin-top:7px;font-size:clamp(19px,5vw,25px);font-weight:800;letter-spacing:.12em;color:#fff6d8;font-family:ui-monospace,Consolas,"Courier New",monospace;text-shadow:0 0 16px rgba(255,233,168,.5);user-select:all;-webkit-user-select:all;text-align:center}
+  .rp-ts{margin-top:5px;text-align:center;font-size:12px;color:#e8b9a0}
+  .rp-how{margin-top:15px;padding:12px 13px;border-radius:13px;background:rgba(0,0,0,.26);border:1px solid rgba(255,233,168,.22);font-size:13px;line-height:1.85;color:#ffe6cf}
+  .rp-how ol{margin:0;padding-left:20px}
+  .rp-how b{color:#ffd970}
+  .rp-how .shot{margin-top:9px;padding:8px 10px;border-radius:9px;background:rgba(245,196,86,.14);border:1px dashed rgba(245,196,86,.5);color:#ffe9a8;font-size:12.5px;line-height:1.7}
+  .rp-btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:15px}
+  .rp-btn{flex:1 1 auto;min-width:112px;font:inherit;font-size:13.5px;font-weight:700;padding:10px 14px;border-radius:11px;cursor:pointer;color:#2a1704;background:linear-gradient(180deg,#fff0bd,#f5c456);border:1px solid rgba(255,233,168,.9);box-shadow:0 6px 16px -8px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.8);transition:transform .16s ease,box-shadow .2s ease}
+  .rp-btn:hover{transform:translateY(-2px);box-shadow:0 12px 24px -10px rgba(245,196,86,.7),inset 0 1px 0 rgba(255,255,255,.8)}
+  .rp-btn:active{transform:translateY(0)}
+  .rp-btn.ghost{color:#ffe9a8;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));border-color:rgba(255,233,168,.5)}
+  .rp-fine{margin-top:13px;text-align:center;font-size:11px;line-height:1.7;color:#d9a08c}
+  .rp-toast{position:fixed;left:50%;top:16%;transform:translate(-50%,8px);z-index:70;pointer-events:none;padding:9px 20px;border-radius:999px;font-size:14px;color:#2a1704;font-weight:700;background:linear-gradient(180deg,#fff0bd,#f5c456);box-shadow:0 10px 26px -10px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.8);opacity:0;transition:opacity .25s ease,transform .25s ease;max-width:86vw;text-align:center}
+  .rp-toast.show{opacity:1;transform:translate(-50%,0)}
+  .rp-quota{font-size:12px;color:#9fb6d4;padding:4px 12px;border-radius:999px;background:rgba(8,20,34,.6);border:1px solid rgba(255,255,255,.12)}
+  .rp-quota b{color:#ffd970}
 </style>
 </head>
 <body>
@@ -213,9 +247,39 @@
     <button type="button" id="shakeBtn">🫨 摇一摇</button>
   </div>
   <div class="hint">
-    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>Esc</kbd> 回总览 · 点一点球里的小树、雪人、小屋，它们会回应你
+    <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>Esc</kbd> 回总览 · <kbd>B</kbd> 或双击球内 撒一把金亮片 · 点一点球里的小树、雪人、小屋，它们会回应你
+  </div>
+  <div class="hint" id="rpHint">使劲摇，雪里会露出红包 🧧 · <span class="rp-quota" id="rpQuota">今日 3/3</span></div>
+</div>
+
+<!-- ===== 圣诞红包模块 HTML（四棵树共用，原样嵌入） ===== -->
+<div class="rp-wrap" id="rpWrap">
+  <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+    <div class="rp-kicker">Merry Christmas</div>
+    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
+    <div class="rp-note" id="rpNote">手气不错！</div>
+    <div class="rp-perf"></div>
+    <div class="rp-ck">兑 换 码</div>
+    <div class="rp-code" id="rpCode">XMAS-0000-88</div>
+    <div class="rp-ts" id="rpTs">—</div>
+    <div class="rp-how">
+      <ol>
+        <li><b>截图</b>这张兑奖券（要拍到金额和兑换码）</li>
+        <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
+        <li>核对兑换码无误后，红包按金额发放</li>
+      </ol>
+      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。奖池里的 0.52 / 18.8 / 66.6 / 88 是氛围展示，实际到手为 6.6 或 8.8 元。</div>
+    </div>
+    <div class="rp-btns">
+      <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
+      <button class="rp-btn" id="rpIssue" type="button">提交兑奖 Issue</button>
+      <button class="rp-btn ghost" id="rpClose" type="button">先收着</button>
+    </div>
+    <div class="rp-fine">活动说明：红包金额随机，最终以创作者实际发放为准。本彩蛋纯属节日助兴。</div>
   </div>
 </div>
+<div class="rp-toast" id="rpToast" role="status"></div>
 
 <script>
 (function(){
@@ -625,6 +689,384 @@ function react(obj){
   }
 }
 
+/* ---------------------------- 新增：双击撒金色亮片 ---------------------------- */
+/* 独立于原有 parts 粒子系统的一套亮片（confetti），同样跑在归一化球坐标里：
+ * 带初速度 / 重力 / 阻力 / 旋转，受圆形玻璃壁约束，落到雪面后在 2 秒内淡出。 */
+
+var confetti = [];                 // 亮片数组（新增，不与 parts 混用）
+var CONF_MAX = 300;                // 亮片数量上限
+var CONF_COLS = ['#f5c456', '#ffe9a8', '#ffd873', '#f5c456', '#ffe9a8',
+                 '#d8352b', '#8fd8ff', '#ff9ec3'];   // 金色为主，点缀彩色
+var GLITTER_ARPEGGIO = [523.25, 659.25, 783.99, 1046.50, 1318.51]; // C5→E6 上行琶音
+
+function glitterNow(){
+  return (window.performance && window.performance.now)
+    ? window.performance.now() / 1000 : Date.now() / 1000;
+}
+
+/* 双击防冲突：检测到「双击的第二次按下」后开一小段守卫期，
+ * endPointer 在守卫期内跳过甩动与点选判定（守卫期外行为与原来完全一致） */
+var tapGuardUntil = -1;
+var lastTapEnd = { t: -10, x: 0, y: 0 };
+
+/* 在归一化球坐标 (gu,gv) 处迸出一把亮片 */
+function spawnGlitter(gu, gv){
+  var d0 = Math.sqrt(gu * gu + gv * gv);
+  if(d0 > 0.86){ gu = gu / d0 * 0.86; gv = gv / d0 * 0.86; }  // 把迸发点收进球内
+  var n = 40 + ((Math.random() * 31) | 0);                    // 40~70 片
+  for(var i = 0; i < n; i++){
+    if(confetti.length >= CONF_MAX) break;
+    var a = rand(0, TAU);
+    var sp = rand(0.3, 1.6);
+    confetti.push({
+      u: gu + rand(-0.02, 0.02), v: gv + rand(-0.02, 0.02),
+      vu: Math.cos(a) * sp,
+      vv: Math.sin(a) * sp - rand(0.25, 0.85),   // 上抛偏置
+      r: rand(0.006, 0.013),
+      rot: rand(0, TAU), rotv: rand(-7, 7),
+      col: CONF_COLS[(Math.random() * CONF_COLS.length) | 0],
+      ph: rand(0, TAU),
+      life: 0, ttl: rand(1.6, 2.0),
+      rest: false
+    });
+  }
+}
+
+function updateConfetti(dt){
+  for(var i = confetti.length - 1; i >= 0; i--){
+    var c = confetti[i];
+    c.life += dt;
+    if(c.life >= c.ttl){ confetti.splice(i, 1); continue; }
+    if(c.rest) continue;
+    c.vv += 1.2 * dt;                              // 重力（比雪花坠得快些）
+    var damp = Math.exp(-0.9 * dt);                // 空气阻力
+    c.vu *= damp; c.vv *= damp;
+    c.vu += Math.sin(time * 3 + c.ph) * 0.22 * dt; // 轻微飘摆
+    var sp = Math.sqrt(c.vu * c.vu + c.vv * c.vv);
+    if(sp > 2.4){ c.vu = c.vu / sp * 2.4; c.vv = c.vv / sp * 2.4; }
+    c.u += c.vu * dt; c.v += c.vv * dt;
+    c.rot += c.rotv * dt;
+    // 圆形玻璃壁约束（与雪粒子同一套球坐标边界逻辑）
+    var d = Math.sqrt(c.u * c.u + c.v * c.v);
+    var wall = 1 - c.r * 1.5;
+    if(d > wall){
+      var nu = c.u / d, nv = c.v / d;
+      c.u = nu * wall; c.v = nv * wall;
+      var vn = c.vu * nu + c.vv * nv;
+      if(vn > 0){ c.vu -= 1.7 * vn * nu; c.vv -= 1.7 * vn * nv; } // 反弹 + 能量损失
+    }
+    // 落到球内雪面 → 贴住，继续淡出
+    var surf = FLOOR_V - snowAt(clamp(c.u, -FLOOR_U, FLOOR_U));
+    if(c.v >= surf - c.r){
+      if(c.u >= -FLOOR_U && c.u <= FLOOR_U){ c.v = surf - c.r * 0.4; c.rest = true; }
+      else if(c.v > 0.92){ c.rest = true; }
+      if(c.rest){ c.vu = 0; c.vv = 0; c.rotv *= 0.25; }
+    }
+  }
+}
+
+function drawConfetti(){
+  for(var i = 0; i < confetti.length; i++){
+    var c = confetti[i];
+    var left = c.ttl - c.life;
+    var al = left < 0.8 ? Math.max(0, left / 0.8) : 1;   // 最后 0.8 秒淡出
+    if(al <= 0.02) continue;
+    var tw = 0.72 + 0.28 * Math.sin(time * 9 + c.ph);    // 闪烁
+    ctx.save();
+    ctx.globalAlpha = al * tw;
+    ctx.translate(cx + c.u * R, cy + c.v * R);
+    ctx.rotate(c.rot);
+    ctx.scale(1, 0.5 + 0.5 * Math.abs(Math.cos(c.rot * 1.6 + c.ph))); // 翻面闪光感
+    var w = c.r * R * 2.4, h = c.r * R * 1.15;
+    ctx.fillStyle = c.col;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.fillRect(-w / 2, -h / 2, w * 0.45, h * 0.5);
+    ctx.restore();
+  }
+}
+
+/* 撒亮片 + 音乐盒上行琶音（复用 playChime / ensureAudio，不新建 AudioContext） */
+function glitterBurstAt(gu, gv){
+  ensureAudio();
+  spawnGlitter(gu, gv);
+  playChime(GLITTER_ARPEGGIO, 0.07, 0.15);
+}
+
+// 双击玻璃球内部 → 在双击点迸发
+canvas.addEventListener('dblclick', function(ev){
+  var g = toGlobe(ev.clientX, ev.clientY);
+  if(g.u * g.u + g.v * g.v > 1.0) return;   // 只响应球内双击
+  glitterBurstAt(g.u, g.v);
+});
+
+// 记录每次松手；下一次按下又快又近 → 判定为双击的第二次按下，进入守卫期
+canvas.addEventListener('pointerup', function(ev){
+  lastTapEnd.t = glitterNow(); lastTapEnd.x = ev.clientX; lastTapEnd.y = ev.clientY;
+});
+canvas.addEventListener('pointerdown', function(ev){
+  var g = toGlobe(ev.clientX, ev.clientY);
+  var inside = g.u * g.u + g.v * g.v <= 1.05;
+  var quick = glitterNow() - lastTapEnd.t < 0.4;
+  var near = Math.abs(ev.clientX - lastTapEnd.x) < 16 && Math.abs(ev.clientY - lastTapEnd.y) < 16;
+  if(inside && quick && near) tapGuardUntil = glitterNow() + 0.45;
+});
+
+// 键盘 B：在球心位置迸发同样效果（在许愿框打字时不抢键）
+window.addEventListener('keydown', function(ev){
+  var t = ev.target;
+  if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+  if(ev.key === 'b' || ev.key === 'B') glitterBurstAt(0, 0);
+});
+
+/* ---------------------------- 新增：摇动能量 & 雪里红包 ---------------------------- */
+/* 「摇动能量」0~1：只观察球体晃动速度（globe.oxv/oyv/orotv，不改任何摇球物理）
+ * 来累积；静置缓慢回落。能量满且 RP.available() 时，一个红包从雪面慢慢露出，
+ * 点击它 → 弹起撕开 + 亮片迸发（复用 spawnGlitter）→ RP.open() 开奖。
+ * 本区块全部为新增，标识符均带 rp 前缀；注册顺序在下方主指针逻辑之前，
+ * 因此「点红包」优先于「点选物件」，并借道已有 tapGuardUntil 守卫期，
+ * 让同一次 pointerup 不会被 endPointer 误判成甩动或物件点选。 */
+
+var rpEnergy = 0;                                   // 摇动能量 0~1
+var rpPacket = { active:false, state:'idle',        // idle | emerging | out | tearing | sinking
+                 u:0, v:0, emerge:0, t:0, ph:rand(0, TAU) };
+var rpPtr = { down:false, moved:0, x:0, y:0, onPacket:false };
+var rpQuotaInit = false;
+var RP_TITLE = '雪里摇出来一个红包';
+
+function rpHasRP(){
+  return typeof RP !== 'undefined' && RP && typeof RP.open === 'function';
+}
+function rpQuotaText(){
+  if(!rpHasRP()) return;
+  var el = document.getElementById('rpQuota');
+  if(el) el.textContent = '今日 ' + RP.left() + '/' + RP.max;
+  rpQuotaInit = true;
+}
+function rpRevealSpot(){
+  // 在前脸雪面挑一处雪够厚、又不撞树/雪人/小屋的位置
+  var cands = [-0.30, -0.24, 0.26, 0.32];
+  var best = cands[0], bestS = -1;
+  for(var i = 0; i < cands.length; i++){
+    var s = snowAt(cands[i]);
+    if(s > bestS){ bestS = s; best = cands[i]; }
+  }
+  return best;
+}
+function rpReveal(){
+  rpPacket.active = true;
+  rpPacket.state = 'emerging';
+  rpPacket.emerge = 0;
+  rpPacket.t = 0;
+  rpPacket.u = rpRevealSpot();
+  rpPacket.v = FLOOR_V - snowAt(clamp(rpPacket.u, -FLOOR_U, FLOOR_U)) - 0.075; // 半埋在雪面上
+  playChime([783.99, 1046.50], 0.14, 0.13); // 两声柔柔上行：雪里露东西了
+}
+function rpPacketCenter(){
+  // 红包中心（随露出程度从雪里升起）
+  return { u: rpPacket.u, v: rpPacket.v - (1 - rpPacket.emerge) * 0.10 };
+}
+function rpHitPacket(g){
+  if(!rpPacket.active || rpPacket.state === 'tearing' || rpPacket.state === 'sinking') return false;
+  if(rpPacket.emerge < 0.55) return false;
+  var c = rpPacketCenter();
+  var du = g.u - c.u, dv = g.v - c.v;
+  return du*du + dv*dv < 0.17 * 0.17;
+}
+function rpOpenPacket(){
+  var c = rpPacketCenter();
+  // 撕开：纸裂低鸣 + 金色亮片迸发（复用亮片系统）+ 音乐盒高音
+  playWhoosh(0.9);
+  spawnGlitter(c.u, c.v - 0.05);
+  playChime([1046.50, 1318.51, 1567.98], 0.06, 0.16);
+  rpPacket.state = 'tearing';
+  rpPacket.t = 0;
+  // 开奖（露出前已查过额度；返回 false = 额度被别的树抢完 → 红包收回雪里）
+  var ok = rpHasRP() ? RP.open(RP_TITLE) : false;
+  if(ok){
+    rpQuotaText();
+    rpEnergy = 0;               // 拆掉后能量清零，可重新摇下一个
+  }else{
+    rpPacket.state = 'sinking';
+    rpPacket.t = 0;
+    rpEnergy = 0;
+  }
+}
+
+function rpUpdate(dt){
+  if(!rpQuotaInit) rpQuotaText();
+  // 观察球体晃动速度 → 能量（摇得越久越用力涨得越快）
+  var gv = Math.abs(globe.oxv) + Math.abs(globe.oyv) + Math.abs(globe.orotv) * 12;
+  var intensity = clamp((gv - 6) / 46, 0, 1);
+  if(!rpPacket.active){
+    rpEnergy += intensity * 0.30 * dt;
+    if(rpEnergy >= 1 && rpHasRP() && RP.available()){
+      rpEnergy = 1;
+      rpReveal();                              // 满格且在摇动当下就露出（回落只在不满时发生）
+    }else{
+      rpEnergy -= (quietMode ? 0.15 : 0.06) * dt; // 静置观赏时回落更快，但不清已露出的红包
+      rpEnergy = clamp(rpEnergy, 0, 1);
+    }
+  }else if(rpPacket.state === 'emerging' || rpPacket.state === 'out'){
+    rpEnergy = 1;                                  // 红包露出期间能量条保持满格
+  }
+  // tearing / sinking：能量冻结（rpOpenPacket 已清零），动画走完即恢复可摇
+  if(rpPacket.state === 'emerging'){
+    rpPacket.emerge = Math.min(1, rpPacket.emerge + dt / 1.1);
+    if(rpPacket.emerge >= 1) rpPacket.state = 'out';
+  }else if(rpPacket.state === 'tearing'){
+    rpPacket.t += dt;
+    if(rpPacket.t > 0.5){ rpPacket.active = false; rpPacket.state = 'idle'; rpPacket.emerge = 0; }
+  }else if(rpPacket.state === 'sinking'){
+    rpPacket.t += dt;
+    rpPacket.emerge = Math.max(0, 1 - rpPacket.t / 0.8);
+    if(rpPacket.emerge <= 0){ rpPacket.active = false; rpPacket.state = 'idle'; }
+  }
+}
+
+/* 画红包（主循环里画在 drawSnowman 之后：位于球内裁剪区、玻璃与底座之下） */
+function rpDrawPacket(){
+  if(!rpPacket.active) return;
+  var c = rpPacketCenter();
+  var x = cx + c.u * R, y = cy + c.v * R;
+  var w = R * 0.15, h = R * 0.19;
+  var fade = 1, tear = 0;
+  if(rpPacket.state === 'tearing'){
+    tear = clamp(rpPacket.t / 0.5, 0, 1);
+    fade = 1 - tear;
+    y -= tear * R * 0.10;                       // 弹起
+  }
+  var breathe = 0.55 + 0.45 * Math.sin(time * 2.6 + rpPacket.ph);
+  var tilt = globe.ox * 0.010 + Math.sin(time * 2.1 + rpPacket.ph) * 0.035;
+
+  ctx.save();
+  ctx.globalAlpha = fade * (0.25 + 0.75 * rpPacket.emerge);
+  // 金色呼吸光晕（撕开时更亮）
+  var gr = h * (1.5 + 0.9 * tear + 0.15 * breathe);
+  var gl = ctx.createRadialGradient(x, y, 1, x, y, gr);
+  gl.addColorStop(0, 'rgba(255,233,168,' + (0.30 + 0.35 * tear + 0.10 * breathe).toFixed(3) + ')');
+  gl.addColorStop(1, 'rgba(255,233,168,0)');
+  ctx.fillStyle = gl;
+  ctx.beginPath(); ctx.arc(x, y, gr, 0, TAU); ctx.fill();
+
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  // 封身（圣诞红渐变 + 金描边）
+  var bg = ctx.createLinearGradient(-w/2, -h/2, w/2, h/2);
+  bg.addColorStop(0, '#e04a38'); bg.addColorStop(0.55, '#c22e25'); bg.addColorStop(1, '#8f1f1c');
+  ctx.fillStyle = bg;
+  if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(-w/2, -h/2, w, h, w*0.10); ctx.fill(); }
+  else ctx.fillRect(-w/2, -h/2, w, h);
+  ctx.strokeStyle = 'rgba(245,196,86,.9)'; ctx.lineWidth = Math.max(1, R * 0.006);
+  if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(-w/2, -h/2, w, h, w*0.10); ctx.stroke(); }
+  else ctx.strokeRect(-w/2, -h/2, w, h);
+  // 金色「福」字
+  ctx.fillStyle = '#ffd970';
+  ctx.font = '700 ' + Math.max(8, h * 0.34) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('福', 0, h * 0.08);
+  // 封口（顶部三角盖，撕开时向后翻起）
+  ctx.save();
+  ctx.translate(0, -h/2);
+  var fs = Math.cos(tear * 2.4);
+  ctx.scale(1, fs < 0.06 ? 0.06 : fs);
+  ctx.fillStyle = '#a8241d';
+  ctx.beginPath();
+  ctx.moveTo(-w/2, 0); ctx.lineTo(w/2, 0); ctx.lineTo(0, h * 0.34);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(245,196,86,.8)'; ctx.lineWidth = Math.max(0.8, R * 0.004);
+  ctx.stroke();
+  ctx.restore();
+  // 撕开时缝里漏出的金光
+  if(tear > 0){
+    ctx.fillStyle = 'rgba(255,233,168,' + (0.75 * tear).toFixed(3) + ')';
+    ctx.beginPath(); ctx.ellipse(0, -h * 0.40, w * 0.42, h * 0.10 * tear + 1, 0, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+
+  // 封底前的雪堆：把红包下半截埋住（半埋感）
+  var surfY = cy + (FLOOR_V - snowAt(clamp(rpPacket.u, -FLOOR_U, FLOOR_U))) * R;
+  ctx.fillStyle = 'rgba(240,248,255,.95)';
+  ctx.beginPath(); ctx.ellipse(x, surfY + h * 0.02, w * (0.85 + 0.25 * (1 - rpPacket.emerge)), h * 0.16, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  ctx.beginPath(); ctx.ellipse(x, surfY - h * 0.02, w * 0.7, h * 0.10, 0, 0, TAU); ctx.fill();
+}
+
+/* 能量条 UI：木质底座左侧的细长金色竖条（不占画面正中） */
+function rpDrawEnergyBar(){
+  var bx = cx - R * 0.86;
+  var byTop = cy + R * 0.62;
+  var byBot = cy + R * 0.98;
+  var bwid = Math.max(5, R * 0.028);
+  var e = clamp(rpEnergy, 0, 1);
+  ctx.save();
+  // 轨道
+  ctx.fillStyle = 'rgba(6,16,28,.55)';
+  ctx.strokeStyle = 'rgba(245,196,86,.35)';
+  ctx.lineWidth = 1;
+  if(ctx.roundRect){
+    ctx.beginPath(); ctx.roundRect(bx - bwid/2, byTop, bwid, byBot - byTop, bwid/2); ctx.fill(); ctx.stroke();
+  }else{
+    ctx.fillRect(bx - bwid/2, byTop, bwid, byBot - byTop);
+    ctx.strokeRect(bx - bwid/2, byTop, bwid, byBot - byTop);
+  }
+  // 填充（自底向上）+ 流动光点 + 顶端辉光
+  var fh = (byBot - byTop - 4) * e;
+  if(fh > 1){
+    var fg = ctx.createLinearGradient(0, byBot, 0, byTop);
+    fg.addColorStop(0, '#c98a2e'); fg.addColorStop(0.5, '#f5c456'); fg.addColorStop(1, '#ffe9a8');
+    ctx.fillStyle = fg;
+    if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(bx - bwid/2 + 2, byBot - 2 - fh, bwid - 4, fh, (bwid - 4)/2); ctx.fill(); }
+    else ctx.fillRect(bx - bwid/2 + 2, byBot - 2 - fh, bwid - 4, fh);
+    for(var i = 0; i < 3; i++){
+      var ph = (time * 0.55 + i / 3) % 1;
+      var dy = byBot - 3 - ph * fh;
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.35 + 0.45 * Math.sin(ph * Math.PI)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(bx, dy, Math.max(1, bwid * 0.18), 0, TAU); ctx.fill();
+    }
+    var gg = ctx.createRadialGradient(bx, byBot - 2 - fh, 1, bx, byBot - 2 - fh, bwid * 2.2);
+    gg.addColorStop(0, 'rgba(255,233,168,.5)'); gg.addColorStop(1, 'rgba(255,233,168,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath(); ctx.arc(bx, byBot - 2 - fh, bwid * 2.2, 0, TAU); ctx.fill();
+  }
+  // 状态小提示（满了以后能量条变成「红包已露出」的提示）
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.font = '600 ' + Math.max(9, R * 0.045) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  if(rpPacket.active && (rpPacket.state === 'emerging' || rpPacket.state === 'out')){
+    ctx.fillStyle = 'rgba(255,217,112,.95)';
+    ctx.fillText('🧧 已露出', bx, byTop - 6);
+  }else if(e >= 1){
+    ctx.fillStyle = 'rgba(200,220,240,.8)';
+    ctx.fillText(rpHasRP() && !RP.available() ? '🧧 今日拆完啦' : '🧧', bx, byTop - 6);
+  }
+  ctx.restore();
+}
+
+/* 红包点击：注册在 endPointer 之前 → 优先于「点选物件」；
+ * 命中后把 tapGuardUntil 推后，借双击守卫期让同一次 pointerup
+ * 在 endPointer 里跳过甩动与点选判定（不与双击亮片逻辑打架）。 */
+canvas.addEventListener('pointerdown', function(ev){
+  var g = toGlobe(ev.clientX, ev.clientY);
+  rpPtr.down = true; rpPtr.moved = 0;
+  rpPtr.x = ev.clientX; rpPtr.y = ev.clientY;
+  rpPtr.onPacket = rpHitPacket(g);
+});
+canvas.addEventListener('pointermove', function(ev){
+  if(!rpPtr.down) return;
+  rpPtr.moved += Math.abs(ev.clientX - rpPtr.x) + Math.abs(ev.clientY - rpPtr.y);
+  rpPtr.x = ev.clientX; rpPtr.y = ev.clientY;
+});
+canvas.addEventListener('pointerup', function(ev){
+  if(!rpPtr.down) return;
+  rpPtr.down = false;
+  if(!rpPtr.onPacket || rpPtr.moved >= 10) return;   // 不是「点红包」→ 一切照旧
+  var g = toGlobe(ev.clientX, ev.clientY);
+  if(!rpHitPacket(g)) return;
+  tapGuardUntil = glitterNow() + 0.45;               // 守卫期：endPointer 跳过甩动/点选
+  rpOpenPacket();
+});
+canvas.addEventListener('pointercancel', function(){ rpPtr.down = false; });
+
 /* ---------------------------- 指针事件（鼠标 + 触摸统一） ---------------------------- */
 
 canvas.addEventListener('pointerdown', function(ev){
@@ -674,13 +1116,15 @@ function endPointer(ev){
   if(ev && pointer.id != null && ev.pointerId !== pointer.id) return;
   pointer.down = false; pointer.id = null;
   canvas.classList.remove('dragging');
+  // 新增：双击守卫期内跳过「甩出」与「点选物件」判定（守卫期外一切照旧）
+  var glitterPass = glitterNow() < tapGuardUntil;
   // 松手瞬间的「甩出」判定
   var speed = Math.sqrt(pointer.vx * pointer.vx + pointer.vy * pointer.vy);
-  if(speed > 700){
+  if(speed > 700 && !glitterPass){
     shake(pointer.vx / speed, pointer.vy / speed, clamp(speed / 2200, 0.3, 1.5));
   }
   // 轻点（没怎么移动）→ 命中物件
-  if(pointer.moved < 8 && ev){
+  if(pointer.moved < 8 && ev && !glitterPass){
     var g = toGlobe(ev.clientX, ev.clientY);
     var obj = hitObject(g);
     if(obj) react(obj);
@@ -2130,8 +2574,10 @@ function frame(ts){
   }
 
   updateParts(dt);
+  updateConfetti(dt);
   updateGlobeMotion(dt);
   updateWishes(dt);
+  rpUpdate(dt);              // 新增：摇动能量 & 红包状态推进
 
   // ---- 渲染 ----
   ctx.clearRect(0, 0, W, H);
@@ -2159,8 +2605,10 @@ function frame(ts){
   for(var hI = 0; hI < houses.length; hI++) drawHouse(houses[hI]);
   drawTree();
   drawSnowman();
+  rpDrawPacket();            // 新增：雪里露出的红包（球内裁剪区，玻璃/底座之前）
   drawWishCards();
   drawParticles();
+  drawConfetti();   // 新增：亮片画在球内裁剪区里，天然不会画出球外
   ctx.restore(); // 结束裁剪
 
   drawGlass();
@@ -2168,6 +2616,7 @@ function frame(ts){
   ctx.restore(); // 结束球体偏移
 
   drawGifts();               // 底座旁的礼物盒与拐杖糖
+  rpDrawEnergyBar();         // 新增：底座旁的摇动能量条
   drawOuterSnow(dt, true);   // 近景虚化雪（最前层）
 
   // 底部小字：愿望计数
@@ -2207,6 +2656,165 @@ document.addEventListener('visibilitychange', function(){
     e.preventDefault();
     window.location.href = 'index.html';
   });
+})();
+</script>
+
+<script>
+/* =====================================================================
+   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
+   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   ===================================================================== */
+var RP = (function () {
+  'use strict';
+
+  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var REAL = [6.6, 8.8];               // 实际只会中这两个
+  var REAL_W = [0.62, 0.38];
+  var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过
+  var K_ALL = 'xmas_rp_all';           // 累计拆过几个（展示用）
+
+  /* 当前是哪棵树：从文件名里取前两位数字，取不到就当 '00' */
+  var TREE = (function () {
+    try {
+      var m = String(location.pathname || '').match(/(\d{2})-[a-z][a-z-]*\.html/i);
+      if (m) return m[1];
+    } catch (e) {}
+    return '00';
+  })();
+
+  function get(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
+  function done(t) { return get(K_DONE + t, '') === '1'; }
+  function drawnCount() {
+    var n = 0;
+    for (var i = 1; i <= TOTAL_TREES; i++) { if (done(('0' + i).slice(-2))) n++; }
+    return n;
+  }
+
+  var wrap = document.getElementById('rpWrap');
+  var toastEl = document.getElementById('rpToast');
+  var timer = 0, last = null, openFlag = false;
+
+  function toast(m) {
+    if (!toastEl) return;
+    toastEl.textContent = m;
+    toastEl.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(function () { toastEl.classList.remove('show'); }, 2000);
+  }
+
+  function pick() {
+    var r = Math.random(), acc = 0;
+    for (var i = 0; i < REAL.length; i++) { acc += REAL_W[i]; if (r <= acc) return REAL[i]; }
+    return REAL[0];
+  }
+  function code(a) {
+    var cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+    for (var i = 0; i < 4; i++) s += cs[Math.floor(Math.random() * cs.length)];
+    /* 编号进码里，一眼能看出是哪家树中的 */
+    return 'XMAS' + TREE + '-' + s + '-' + String(a).replace('.', '');
+  }
+  function stamp() {
+    var d = new Date();
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function show(amount, title) {
+    var a = document.getElementById('rpAmt'),
+        n = document.getElementById('rpNote'),
+        c = document.getElementById('rpCode'),
+        t = document.getElementById('rpTs'),
+        h = document.getElementById('rpTitle');
+    if (a) a.textContent = amount.toFixed(1);
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
+    if (h) h.textContent = title || '树上掉下个红包';
+    if (c) c.textContent = last.code;
+    if (t) t.textContent = '生成时间 ' + last.ts + ' · 四棵树各一个，已拆 ' + drawnCount() + '/' + TOTAL_TREES;
+    if (!wrap) return;
+    wrap.classList.add('on');
+    requestAnimationFrame(function () { wrap.classList.add('in'); });
+    openFlag = true;
+  }
+  function hide() {
+    if (!wrap) return;
+    wrap.classList.remove('in');
+    openFlag = false;
+    setTimeout(function () { wrap.classList.remove('on'); }, 280);
+  }
+
+  function copyText(txt, done2, fail) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done2, function () { legacy(); });
+        return;
+      }
+    } catch (e) {}
+    legacy();
+    function legacy() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done2();
+      } catch (e) { if (fail) fail(); }
+    }
+  }
+
+  var bCopy = document.getElementById('rpCopy'),
+      bIssue = document.getElementById('rpIssue'),
+      bClose = document.getElementById('rpClose');
+  if (bCopy) bCopy.addEventListener('click', function () {
+    if (!last) return;
+    copyText(last.code + '｜' + last.amount.toFixed(1) + '元｜' + last.ts,
+      function () { toast('兑换码已复制，去发给 @xq1125 吧'); },
+      function () { toast('复制失败，请手动选中兑换码'); });
+  });
+  if (bIssue) bIssue.addEventListener('click', function () {
+    if (!last) return;
+    var url = 'https://github.com/xq1125/christmas-trees/issues/new' +
+      '?title=' + encodeURIComponent('兑奖 ' + last.code) +
+      '&body=' + encodeURIComponent('兑换码：' + last.code + '\n金额：' + last.amount.toFixed(1) +
+        ' 元\n生成时间：' + last.ts + '\n来源页面：' + String(location.pathname || '').split('/').pop() +
+        '\n\n（请把兑奖券截图拖进来作为凭证）');
+    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，兑换码是 ' + last.code); }
+  });
+  if (bClose) bClose.addEventListener('click', hide);
+  if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
+
+  return {
+    /* ---- 本页（这棵树）的额度 ---- */
+    available: function () { return !done(TREE); },
+    left: function () { return done(TREE) ? 0 : 1; },
+    max: 1,
+    tree: TREE,
+    /* ---- 全站四棵树的总进度 ---- */
+    globalLeft: function () { return Math.max(0, TOTAL_TREES - drawnCount()); },
+    globalMax: TOTAL_TREES,
+    drawn: drawnCount,
+    /* 兼容旧调用 */
+    used: drawnCount,
+    total: drawnCount,
+    isOpen: function () { return openFlag; },
+    close: hide,
+    toast: toast,
+    /* 真正的开奖。title 每棵树自定义 */
+    open: function (title) {
+      if (done(TREE)) {
+        toast('这棵树的红包你已经拆过啦，去另外三棵看看 🎄');
+        return false;
+      }
+      var amount = pick();
+      set(K_DONE + TREE, '1');
+      set(K_ALL, drawnCount());
+      last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE };
+      show(amount, title);
+      return true;
+    }
+  };
 })();
 </script>
 </body>

@@ -213,6 +213,18 @@
     margin-top: clamp(38px, 6vw, 62px); text-align: center;
     color: #8ba6c6; font-size: 13px; line-height: 2.1;
   }
+  /* 红包线索：只给一个数字，不解释，让人自己去树里找 */
+  .rpchip {
+    display: inline-flex; align-items: center; gap: 7px;
+    margin-top: 12px; padding: 5px 14px; border-radius: 999px;
+    font-size: 12px; color: #ffc9b8;
+    background: linear-gradient(180deg, rgba(216,53,43,.26), rgba(143,31,28,.18));
+    border: 1px solid rgba(255,150,130,.28);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.10);
+  }
+  .rpchip b { color: #ffd970; font-variant-numeric: tabular-nums; }
+  .rpchip .dot { width: 6px; height: 6px; border-radius: 50%; background: #ff6b5e; box-shadow: 0 0 8px #ff6b5e; animation: rppulse 2.2s ease-in-out infinite; }
+  @keyframes rppulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
   .ribbon {
     display: inline-flex; align-items: center; gap: 12px;
     padding: 8px 22px; margin-bottom: 14px;
@@ -322,6 +334,7 @@
     <div class="ribbon">❄&nbsp; MERRY CHRISTMAS &nbsp;❄</div>
     <div>按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 直接跳到对应那棵树 · 进了树里按 <kbd>Esc</kbd> 回到这里</div>
     <div class="hint">全部页面均为单文件、无外部依赖，双击 HTML 也能离线打开。</div>
+    <div class="rpchip" id="rpChip" title="四棵树里都藏着红包"><span class="dot"></span>🧧 今日红包 <b id="rpLeft">3</b> / 3</div>
   </footer>
 </div>
 
@@ -341,6 +354,10 @@
   var dpr = 1, W = 0, H = 0;
   var stars = [], flakes = [], bulbs = [], village = null;
   var T = 0;
+  /* 点击互动用：雪雾团 + 漂浮祝福字 + 月亮被点的次数 */
+  var puffs = [], words = [], moonTaps = 0;
+  var BLESS = ['圣诞快乐', 'Merry Christmas', '愿你的冬天有热可可', '今天也要开心',
+               '雪人替你保管烦恼', '灯串会为你亮一整夜', '记得吃苹果', '好运正在路上'];
 
   /* ---------- 尺寸与元素重建 ---------- */
   function resize() {
@@ -573,6 +590,39 @@
       ctx.beginPath(); ctx.arc(f2.x, f2.y, f2.r, 0, 6.283);
       ctx.fillStyle = '#ffffff'; ctx.fill();
     }
+    // 点击产生的雪雾团
+    for (var pu = puffs.length - 1; pu >= 0; pu--) {
+      var pf = puffs[pu];
+      pf.t += 0.016;
+      if (pf.t > pf.life) { puffs.splice(pu, 1); continue; }
+      var kk = pf.t / pf.life;
+      ctx.globalAlpha = (1 - kk) * 0.55;
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6 * (1 - kk) + 0.4;
+      ctx.beginPath(); ctx.arc(pf.x, pf.y, 6 + kk * 46, 0, 6.283); ctx.stroke();
+      // 一小撮被吹开的雪粒
+      for (var g2 = 0; g2 < pf.grains.length; g2++) {
+        var gr = pf.grains[g2];
+        ctx.globalAlpha = (1 - kk) * 0.8;
+        ctx.fillStyle = '#eaf4ff';
+        ctx.beginPath();
+        ctx.arc(pf.x + Math.cos(gr.a) * gr.d * kk, pf.y + Math.sin(gr.a) * gr.d * kk + kk * kk * 14, gr.r, 0, 6.283);
+        ctx.fill();
+      }
+    }
+    // 漂浮的祝福字
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (var wd = words.length - 1; wd >= 0; wd--) {
+      var ww = words[wd];
+      ww.t += 0.016;
+      if (ww.t > ww.life) { words.splice(wd, 1); continue; }
+      var kw = ww.t / ww.life;
+      ctx.globalAlpha = kw < 0.18 ? kw / 0.18 : (1 - (kw - 0.18) / 0.82);
+      ctx.font = '600 ' + ww.size + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillStyle = ww.col;
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 8;
+      ctx.fillText(ww.text, ww.x, ww.y - kw * 46);
+      ctx.shadowBlur = 0;
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -587,6 +637,43 @@
 
   resize();
   window.addEventListener('resize', resize);
+
+  /* ---------- 点击互动：点空白处扬起雪雾 + 一句祝福；连点月亮三次会说话 ---------- */
+  function spawnPuff(x, y, big) {
+    var grains = [];
+    for (var i = 0; i < (big ? 14 : 9); i++) {
+      grains.push({ a: Math.random() * 6.283, d: 26 + Math.random() * (big ? 74 : 46), r: 0.8 + Math.random() * 1.8 });
+    }
+    puffs.push({ x: x, y: y, t: 0, life: big ? 0.9 : 0.62, grains: grains });
+    if (puffs.length > 14) puffs.shift();
+  }
+  function spawnWord(x, y, text, col, size) {
+    words.push({ x: x, y: y, text: text, col: col || '#ffe9a8', size: size || 17, t: 0, life: 1.9 });
+    if (words.length > 6) words.shift();
+  }
+
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target;
+    // 点到卡片、按钮、链接、输入框上时不抢事件
+    if (t && t.closest && t.closest('a, button, input, textarea, .card')) return;
+    var x = e.clientX, y = e.clientY;
+
+    var mx = W * 0.86, my = H * 0.16, mr = Math.min(34, W * 0.045);
+    if (Math.abs(x - mx) < mr * 1.9 && Math.abs(y - my) < mr * 1.9) {
+      moonTaps++;
+      spawnPuff(x, y, moonTaps >= 3);
+      if (moonTaps === 2) spawnWord(mx, my + mr * 2.2, '再点一下…', '#cfe3ff', 15);
+      if (moonTaps >= 3) {
+        moonTaps = 0;
+        spawnWord(mx, my + mr * 2.4, '红包藏在四棵树里，不在这里 🧧', '#ffd07a', 17);
+      }
+      return;
+    }
+    spawnPuff(x, y, false);
+    if (Math.random() < 0.55) {
+      spawnWord(x, y - 18, BLESS[Math.floor(Math.random() * BLESS.length)]);
+    }
+  });
 
   if (reduce) {
     draw();                       // 只画一帧静态场景
@@ -828,6 +915,31 @@
     else if (e.key === '4') idx = 3;
     if (idx >= 0) window.location.href = pages[idx];
   });
+})();
+</script>
+
+<script>
+/* 红包线索：读四棵树共用的那份每日额度，只显示数字，不解释是什么。
+   键名与 tools/rp-module.txt 里的 RP 模块保持一致。 */
+(function () {
+  'use strict';
+  var MAX = 3;
+  function get(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
+  var now = new Date();
+  var today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
+
+  var day = get('xmas_rp_day', '');
+  var used = parseInt(get('xmas_rp_today', '0'), 10) || 0;
+  if (day !== today) { used = 0; set('xmas_rp_day', today); set('xmas_rp_today', 0); }
+
+  var left = Math.max(0, MAX - used);
+  var el = document.getElementById('rpLeft');
+  var chip = document.getElementById('rpChip');
+  if (el) el.textContent = left;
+  if (chip && !left) {
+    chip.innerHTML = '<span class="dot" style="animation:none;opacity:.4"></span>🧧 今日红包已拆完，明天再来';
+  }
 })();
 </script>
 </body>
