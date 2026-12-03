@@ -143,6 +143,11 @@
   .keys{
     font-size:11px;color:rgba(166,194,181,.8);line-height:1.7;
     text-align:right;max-width:230px;text-shadow:0 1px 3px rgba(0,0,0,.7);
+    /* 行数变多后会压到背景月亮，加一块极淡的暖色底板保证可读，不抢画面 */
+    padding:7px 9px;border-radius:11px;
+    background:linear-gradient(180deg,rgba(8,20,34,.42),rgba(8,20,34,.26));
+    border:1px solid rgba(255,255,255,.07);
+    backdrop-filter:blur(2px);
   }
   .keys kbd{
     display:inline-block;padding:0 5px;border-radius:5px;
@@ -298,6 +303,40 @@
     .btn{padding:8px 10px;font-size:12px;}
     #toast{bottom:172px;font-size:12px;}
   }
+
+  /* ============ 圣诞红包模块（rp- 前缀，四棵树共用） ============ */
+  .rp-wrap{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.55),rgba(2,7,14,.88));backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}
+  .rp-wrap.on{display:flex}
+  .rp-wrap.in{opacity:1}
+  .rp-ticket{position:relative;width:min(420px,92vw);border-radius:22px;padding:24px 24px 20px;background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,0) 30%),linear-gradient(168deg,#b52a22 0%,#8f1f1c 52%,#6d1512 100%);border:2px solid rgba(245,196,86,.85);box-shadow:0 0 0 1px rgba(255,233,168,.22) inset,0 30px 70px -26px rgba(0,0,0,.92),0 0 60px -10px rgba(245,196,86,.34);transform:translateY(14px) scale(.96);transition:transform .38s cubic-bezier(.2,.9,.25,1);max-height:90vh;overflow:auto}
+  .rp-wrap.in .rp-ticket{transform:none}
+  .rp-ticket::before{content:"";position:absolute;inset:8px;border:1px dashed rgba(255,233,168,.42);border-radius:15px;pointer-events:none}
+  .rp-kicker{text-align:center;font-size:11px;letter-spacing:.3em;color:#ffd9a0;text-transform:uppercase}
+  .rp-title{margin:6px 0 0;text-align:center;font-size:21px;font-weight:800;letter-spacing:.04em;color:#fff6d8;text-shadow:0 2px 10px rgba(0,0,0,.5)}
+  .rp-amt{margin:16px 0 4px;text-align:center;font-weight:800;line-height:1;background:linear-gradient(178deg,#fffdf2 4%,#ffe9a8 40%,#f5c456 72%,#cf8f1c 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 rgba(90,45,4,.5))}
+  .rp-amt .n{font-size:clamp(54px,15vw,82px);letter-spacing:-.01em}
+  .rp-amt .u{font-size:21px;margin-left:6px}
+  .rp-note{text-align:center;font-size:13px;color:#ffe1b0}
+  .rp-perf{margin:16px -24px;height:0;border-top:2px dashed rgba(255,233,168,.4);position:relative}
+  .rp-perf::before,.rp-perf::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:rgba(2,7,14,.9)}
+  .rp-perf::before{left:-10px}.rp-perf::after{right:-10px}
+  .rp-ck{text-align:center;font-size:11px;letter-spacing:.26em;color:#ffcfa8}
+  .rp-code{margin-top:7px;font-size:clamp(19px,5vw,25px);font-weight:800;letter-spacing:.12em;color:#fff6d8;font-family:ui-monospace,Consolas,"Courier New",monospace;text-shadow:0 0 16px rgba(255,233,168,.5);user-select:all;-webkit-user-select:all;text-align:center}
+  .rp-ts{margin-top:5px;text-align:center;font-size:12px;color:#e8b9a0}
+  .rp-how{margin-top:15px;padding:12px 13px;border-radius:13px;background:rgba(0,0,0,.26);border:1px solid rgba(255,233,168,.22);font-size:13px;line-height:1.85;color:#ffe6cf}
+  .rp-how ol{margin:0;padding-left:20px}
+  .rp-how b{color:#ffd970}
+  .rp-how .shot{margin-top:9px;padding:8px 10px;border-radius:9px;background:rgba(245,196,86,.14);border:1px dashed rgba(245,196,86,.5);color:#ffe9a8;font-size:12.5px;line-height:1.7}
+  .rp-btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:15px}
+  .rp-btn{flex:1 1 auto;min-width:112px;font:inherit;font-size:13.5px;font-weight:700;padding:10px 14px;border-radius:11px;cursor:pointer;color:#2a1704;background:linear-gradient(180deg,#fff0bd,#f5c456);border:1px solid rgba(255,233,168,.9);box-shadow:0 6px 16px -8px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.8);transition:transform .16s ease,box-shadow .2s ease}
+  .rp-btn:hover{transform:translateY(-2px);box-shadow:0 12px 24px -10px rgba(245,196,86,.7),inset 0 1px 0 rgba(255,255,255,.8)}
+  .rp-btn:active{transform:translateY(0)}
+  .rp-btn.ghost{color:#ffe9a8;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));border-color:rgba(255,233,168,.5)}
+  .rp-fine{margin-top:13px;text-align:center;font-size:11px;line-height:1.7;color:#d9a08c}
+  .rp-toast{position:fixed;left:50%;top:16%;transform:translate(-50%,8px);z-index:70;pointer-events:none;padding:9px 20px;border-radius:999px;font-size:14px;color:#2a1704;font-weight:700;background:linear-gradient(180deg,#fff0bd,#f5c456);box-shadow:0 10px 26px -10px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.8);opacity:0;transition:opacity .25s ease,transform .25s ease;max-width:86vw;text-align:center}
+  .rp-toast.show{opacity:1;transform:translate(-50%,0)}
+  .rp-quota{font-size:12px;color:#9fb6d4;padding:4px 12px;border-radius:999px;background:rgba(8,20,34,.6);border:1px solid rgba(255,255,255,.12)}
+  .rp-quota b{color:#ffd970}
 </style>
 </head>
 <body>
@@ -320,10 +359,13 @@
       <div class="stats">
         饰品 <b id="cnt">0</b> 件 · 灯串 <b id="lights">0</b> 只 · 下一档 <b id="next">10</b>
       </div>
+      <div class="rp-quota" id="rpQuota" style="display:none">🧧 本树 1/1</div>
       <div class="keys">
         <kbd>1</kbd>–<kbd>6</kbd> 选饰品 &nbsp;<kbd>空格</kbd> 摇树<br>
         <kbd>D</kbd> 帮我装饰 &nbsp;<kbd>C</kbd> 清空 &nbsp;<kbd>U</kbd> 撤销<br>
-        <kbd>S</kbd> 飘雪 &nbsp;<kbd>M</kbd> 音效 &nbsp;<kbd>Esc</kbd> 回总览<br>右键 / 长按 拆除饰品
+        <kbd>S</kbd> 飘雪 &nbsp;<kbd>M</kbd> 音效 &nbsp;<kbd>Esc</kbd> 回总览<br>右键 / 长按 拆除饰品<br>
+        <kbd>F</kbd> 星光烟花<br>
+        🧧 挂满里程碑会掉红包 · 点它拆开
       </div>
     </div>
   </div>
@@ -346,6 +388,35 @@
 
   <div id="toast"></div>
 </div>
+
+<!-- ===== 圣诞红包模块：兑奖券 + 轻提示（rp 前缀，四棵树共用） ===== -->
+<div class="rp-wrap" id="rpWrap">
+  <div class="rp-ticket" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+    <div class="rp-kicker">Merry Christmas</div>
+    <h2 class="rp-title" id="rpTitle">树上掉下个红包</h2>
+    <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
+    <div class="rp-note" id="rpNote">手气不错！</div>
+    <div class="rp-perf"></div>
+    <div class="rp-ck">兑 换 码</div>
+    <div class="rp-code" id="rpCode">XMAS-0000-88</div>
+    <div class="rp-ts" id="rpTs">—</div>
+    <div class="rp-how">
+      <ol>
+        <li><b>截图</b>这张兑奖券（要拍到金额和兑换码）</li>
+        <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
+        <li>核对兑换码无误后，红包按金额发放</li>
+      </ol>
+      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。四棵树各藏一个红包，实际到手 6.6 或 8.8 元。</div>
+    </div>
+    <div class="rp-btns">
+      <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
+      <button class="rp-btn" id="rpIssue" type="button">提交兑奖 Issue</button>
+      <button class="rp-btn ghost" id="rpClose" type="button">先收着</button>
+    </div>
+    <div class="rp-fine">活动说明：红包金额随机，最终以创作者实际发放为准。本彩蛋纯属节日助兴。</div>
+  </div>
+</div>
+<div class="rp-toast" id="rpToast" role="status"></div>
 
 <script>
 (function(){
@@ -787,6 +858,9 @@ function onPointerUp(ev){
     if (drag.mode === 'invalid') flashReject(pos);
     return;
   }
+  // 轻点优先级：红包 > 树顶星星 > 挂饰品；两者都不会落到「点树外」的拒绝分支
+  if (rpTap(pos)) return;
+  if (starworksTap(pos)) return;
   // 轻点：挂饰品
   var p = screenToTree(pos.x, pos.y);
   if (pointInPoly(p.x, p.y, P.poly)) {
@@ -845,6 +919,7 @@ function shakeTree(){
     o.vel += rand(-6.5, 6.5);
   }
   for (var j = 0; j < strings.length; j++) strings[j].vel += rand(-3,3);
+  rpShake();   // 树上的红包跟着一起甩
   // 抖落雪花与亮片
   var burst = Math.min(120, 40 + ornaments.length * 3);
   for (var k = 0; k < burst; k++){
@@ -935,6 +1010,7 @@ function celebrate(){
   floaters.push({ text: pick(BLESSINGS), life: 4.6, max: 4.6 });
   audio.fanfare();
   updateStats();
+  rpDrop();   // 里程碑奖励：有额度且树上没有未拆红包时，掉一个进树冠
 }
 
 /* ---------------------------- 8. 饰品绘制（手绘风） ---------------------------- */
@@ -2639,6 +2715,10 @@ function update(dt){
     if (floaters[q].life <= 0) floaters.splice(q,1);
   }
 
+  // 新增玩法：星光烟花计时 + 红包钟摆与撕开动画
+  starworksUpdate(dt);
+  rpUpdate(dt);
+
   if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt*2.2);
 }
 
@@ -2658,8 +2738,10 @@ function render(){
   drawStrings();
   drawGhostString();
   for (var i = 0; i < ornaments.length; i++) drawOrnament(ornaments[i]);
+  rpDraw();                                 // 树冠里的红包，与饰品同层
   drawSparks();
   drawStar();
+  starworksDraw();                          // 星星弹跳放大 + 亮度脉冲
   drawHalos();
   drawFloaters();
   ctx.restore();
@@ -2699,7 +2781,9 @@ function save(){
       strings: strings.map(function(s){
         return { pts: s.pts.map(function(p){ return [+p.x.toFixed(1), +p.y.toFixed(1)]; }),
                  off: +s.offset.toFixed(2), sp: +s.speed.toFixed(2), cb: s.colorBase };
-      })
+      }),
+      // 新增：树上是否有一个未拆红包（旧存档没这个字段，load() 会安全跳过）
+      rp: (rpEnv && rpEnv.tear < 0) ? { on: true, x: +rpEnv.x.toFixed(1), y: +rpEnv.y.toFixed(1) } : null
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) { /* localStorage 不可用则跳过保存 */ }
@@ -2752,6 +2836,13 @@ function load(){
         vel: 0, angle: 0
       });
     }
+  }
+  // 新增：红包存档字段校验。旧存档没有 rp / 字段类型不对，一律当作「树上没有红包」，
+  // 不报错、不凭空造红包；有额度时由 rpUpdate() 在 RP 就绪后把它放回树冠。
+  if (data.rp && typeof data.rp === 'object' && data.rp.on === true &&
+      typeof data.rp.x === 'number' && typeof data.rp.y === 'number' &&
+      isFinite(data.rp.x) && isFinite(data.rp.y)) {
+    rpPending = { x: data.rp.x, y: data.rp.y };
   }
   return true;
 }
@@ -2849,6 +2940,7 @@ function updateStats(){
     next.textContent = state.nextMilestone < MILESTONES.length
       ? String(MILESTONES[state.nextMilestone]) : '满级';
   }
+  rpUpdateQuota();   // 新增：同步 HUD 上的红包额度胶囊
 }
 
 function syncToggleButtons(){
@@ -2897,6 +2989,7 @@ function bindUI(){
     else if (low === 'u') undo();
     else if (low === 's') { var sb = document.getElementById('btnSnow'); if (sb) sb.click(); }
     else if (low === 'm') { var mb = document.getElementById('btnSound'); if (mb) mb.click(); }
+    else if (low === 'f') { audio.init(); starworksBoom(); }   // 新增：星光烟花
   });
 }
 
@@ -2963,12 +3056,317 @@ function resize(){
       for (var b = 0; b < st.bulbs.length; b++){ st.bulbs[b].x *= f; st.bulbs[b].y *= f; }
     }
     for (var h = 0; h < halos.length; h++){ halos[h].x *= f; halos[h].y *= f; halos[h].r *= f; }
+    // 新增：树上的红包跟着一起缩放，保持构图
+    if (rpEnv){ rpEnv.x *= f; rpEnv.y *= f; rpEnv.r *= f; rpEnv.w *= f; rpEnv.h *= f; rpEnv.hit *= f; }
   }
   makeScenery();
   buildBackdrop();
   makeSnow();
   makeBgStars();
   render();
+}
+
+/* ---------------------------- 15.5 星光烟花 + 圣诞红包 ---------------------------- */
+/* 本节全部为新增：标识符一律 starworks / rp 前缀，不改动上面任何既有逻辑。
+ * 点击优先级：红包 > 树顶星星 > 挂饰品（见 onPointerUp 里的接入点）。
+ * 红包不进 ornaments 数组：不计饰品数、不占上限、不影响里程碑与撤销。 */
+
+/* ===== 星光烟花：点树顶星星 / 按 F ===== */
+var starworks = { t: 0, dur: 1.2 };
+
+// 五角星路径（与 drawStar 同一套几何，只是半径可变，用于叠一层弹跳残影）
+function starworksStarPath(r, inner){
+  ctx.beginPath();
+  for (var i = 0; i < 10; i++){
+    var rad = (i % 2 === 0) ? r : r * inner;
+    var a = -Math.PI/2 + i*Math.PI/5;
+    var x = Math.cos(a)*rad, y = Math.sin(a)*rad;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function starworksBoom(){
+  if (!P) return;
+  starworks.t = starworks.dur;
+  var cx = 0, cy = P.starY, r = P.starR;   // 星星坐标直接复用 drawStar 的坐标源
+  // 一圈金色星芒：向外迸发并整体上抛，靠 sparks 自带的重力淡出
+  for (var i = 0; i < 56; i++){
+    var a = rand(0, TAU), sp = rand(55, 235);
+    sparks.push({
+      x: cx + Math.cos(a)*r*0.35, y: cy + Math.sin(a)*r*0.35,
+      vx: Math.cos(a)*sp,
+      vy: Math.sin(a)*sp - rand(70, 165),
+      life: rand(0.85, 1.2), max: 1.2,
+      color: pick(['#ffd166','#ffe9a8','#fff6d8','#f5c456']),
+      r: rand(1.3, 3.3) * P.scale,
+      spin: rand(-7, 7)
+    });
+  }
+  // 三圈扩散光环
+  for (var q = 0; q < 3; q++){
+    halos.push({ x: cx, y: cy, r: r*(0.85 + q*0.45),
+                 life: 0.85 + q*0.16, max: 0.85 + q*0.16, delay: q*0.07 });
+  }
+  // 浮现一句随机祝福（复用 BLESSINGS 池与 drawFloaters 样式）
+  floaters.push({ text: pick(BLESSINGS), life: 3.8, max: 3.8 });
+  audio.fanfare();                        // 上行铃铛音阶，不新建 AudioContext
+}
+
+// 命中树顶星星（树体坐标，与 drawStar 同源）
+function starworksHit(pos){
+  if (!P) return false;
+  var p = screenToTree(pos.x, pos.y);
+  return dist(p.x, p.y, 0, P.starY) <= P.starR*1.15 + 5;
+}
+
+function starworksTap(pos){
+  if (!starworksHit(pos)) return false;
+  audio.init();
+  starworksBoom();
+  return true;
+}
+
+function starworksUpdate(dt){
+  if (starworks.t > 0) starworks.t = Math.max(0, starworks.t - dt);
+}
+
+// 星星本体的弹跳放大 + 亮度脉冲：画在 drawStar 之上，不动原函数
+function starworksDraw(){
+  if (starworks.t <= 0 || !P) return;
+  var k = starworks.t / starworks.dur;    // 1 -> 0
+  var u = 1 - k;                          // 0 -> 1
+  var pop = 1 + 0.52*Math.sin(clamp(u/0.38, 0, 1)*Math.PI)
+              + 0.16*Math.sin(clamp(u/0.72, 0, 1)*Math.PI*2);
+  var glow = k*k;
+  var r = P.starR * pop;
+  ctx.save();
+  ctx.translate(0, P.starY);
+  ctx.rotate(Math.sin(state.time*0.55)*0.09);
+  var gg = ctx.createRadialGradient(0, 0, 0, 0, 0, P.starR*3.4*pop);
+  gg.addColorStop(0, 'rgba(255,250,220,' + (0.78*glow).toFixed(3) + ')');
+  gg.addColorStop(0.35, 'rgba(255,214,110,' + (0.32*glow).toFixed(3) + ')');
+  gg.addColorStop(1, 'rgba(245,180,70,0)');
+  ctx.beginPath(); ctx.arc(0, 0, P.starR*3.4*pop, 0, TAU); ctx.fillStyle = gg; ctx.fill();
+  ctx.globalAlpha = clamp(0.92*k, 0, 1);
+  starworksStarPath(r, 0.42);
+  var sg = ctx.createLinearGradient(-r, -r, r, r);
+  sg.addColorStop(0, '#fffdf0'); sg.addColorStop(0.45, '#ffe9a8');
+  sg.addColorStop(0.80, '#f5c456'); sg.addColorStop(1, '#c98a1e');
+  ctx.fillStyle = sg; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.restore();
+}
+
+/* ===== 圣诞红包：里程碑掉进树冠，点它拆开 ===== */
+var rpEnv = null;        // 树上那个未拆的红包
+var rpPending = null;    // 旧存档里读到的红包位置，等 RP 脚本就绪后再落地
+var rpBooted = false;
+
+function rpPlace(x, y){
+  var r = 15 * (P ? P.scale : 1);          // 比普通饰品（r≈9~15）略大
+  rpEnv = {
+    x: x, y: y, r: r,
+    w: r*2.05, h: r*2.85,
+    hit: r*1.6,
+    angle: rand(-0.18, 0.18), vel: rand(-1.6, 1.6),
+    phase: rand(0, TAU),
+    tear: -1                                // -1 = 未撕；>=0 = 撕开动画计时
+  };
+}
+
+// 里程碑触发时调用：还有额度且树上没有未拆红包，才掉一个下来
+function rpDrop(){
+  if (rpEnv || !P) return;
+  if (typeof RP === 'undefined' || !RP.available()) return;
+  var pt = null;
+  for (var i = 0; i < 14; i++){
+    var c = randomTreePoint(16);
+    if (dist(c.x, c.y, 0, P.starY) > P.starR*2.8) { pt = c; break; }
+  }
+  if (!pt) pt = randomTreePoint(16);
+  rpPlace(pt.x, pt.y);
+  rpEnv.vel = rand(-3.2, 3.2);
+  rpSave();
+  rpUpdateQuota();
+  toast('🧧 树冠里掉进一个红包，点它拆开');
+}
+
+function rpHit(pos){
+  if (!rpEnv || rpEnv.tear >= 0 || !P) return false;
+  var p = screenToTree(pos.x, pos.y);
+  return dist(p.x, p.y, rpEnv.x, rpEnv.y) <= rpEnv.hit;
+}
+
+function rpTap(pos){
+  if (!rpHit(pos)) return false;
+  if (typeof RP === 'undefined') return false;
+  audio.init();
+  audio.noise(0.34, 0.09);                  // 撕纸（复用已有噪声）
+  for (var i = 0; i < 34; i++){
+    var a = rand(0, TAU), sp = rand(50, 205);
+    sparks.push({
+      x: rpEnv.x, y: rpEnv.y,
+      vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - rand(40, 120),
+      life: rand(0.7, 1.3), max: 1.3,
+      color: pick(['#ffd166','#ffe9a8','#fff6d8','#ff5a6e']),
+      r: rand(1.2, 3.0) * P.scale, spin: rand(-6, 6)
+    });
+  }
+  rpEnv.tear = 0;
+  if (RP.open('树上掉下个红包')) {
+    audio.fanfare();                        // 开奖铃（复用上行音阶）
+  } else {
+    rpEnv = null; rpSave();                 // 没额度：模块已自行提示，红包收掉
+  }
+  rpUpdateQuota();
+  return true;
+}
+
+function rpUpdate(dt){
+  // RP 作为最后一个 <script> 才执行，等它出现后补一次初始化
+  if (!rpBooted) {
+    if (typeof RP === 'undefined') return;
+    rpBooted = true;
+    if (rpPending) {
+      if (RP.available()) rpPlace(rpPending.x, rpPending.y);
+      rpPending = null;
+    }
+    rpUpdateQuota();
+  }
+  if (!rpEnv || !P) return;
+  // 钟摆物理：与 update() 里的饰品同一套参数，摇树时跟着甩
+  var kk = 26, cc = 3.4;
+  var treeAcc = (-kk * state.treeAngle - cc * state.treeVel);
+  var omega = 7.2;
+  rpEnv.vel += (-omega*omega*rpEnv.angle - 3.0*rpEnv.vel + treeAcc*0.55) * dt;
+  rpEnv.angle += rpEnv.vel * dt;
+  rpEnv.angle = clamp(rpEnv.angle, -1.1, 1.1);
+  if (Math.abs(rpEnv.vel) < 0.001 && Math.abs(rpEnv.angle) < 0.001) { rpEnv.vel = 0; rpEnv.angle = 0; }
+
+  if (rpEnv.tear >= 0){
+    rpEnv.tear += dt;
+    if (rpEnv.tear > 0.62) { rpEnv = null; rpSave(); }
+  }
+}
+
+function rpShake(){
+  if (rpEnv && rpEnv.tear < 0) rpEnv.vel += rand(-6.5, 6.5);
+}
+
+function rpSave(){
+  try { save(); } catch (e) { /* 存档不可用不影响玩法 */ }
+}
+
+function rpUpdateQuota(){
+  var el = document.getElementById('rpQuota');
+  if (!el) return;
+  if (typeof RP === 'undefined') { el.style.display = 'none'; return; }
+  var gm = (typeof RP.globalMax === 'function') ? RP.globalMax() : RP.globalMax;
+  var dn = (typeof RP.drawn === 'function') ? RP.drawn() : RP.drawn;
+  var left = RP.left(), mx = RP.max || 1;
+  el.textContent = (left > 0 ? '🧧 本树 ' + left + '/' + mx : '🧧 本树已拆过')
+                 + ' · 全站 ' + dn + '/' + gm;
+  el.style.display = '';
+}
+
+// 竖版红信封：烫金描边 + 顶部封口盖 + 中央封圈「福」+ 呼吸金色光晕
+function rpDraw(){
+  if (!rpEnv || !P) return;
+  var e = rpEnv, w = e.w, h = e.h;
+  var open = e.tear >= 0 ? clamp(e.tear / 0.30, 0, 1) : 0;
+  var pop = e.tear >= 0 ? 1 + 0.34*Math.sin(clamp(e.tear/0.26, 0, 1)*Math.PI) : 1;
+  var alpha = e.tear >= 0 ? clamp(1 - (e.tear - 0.30)/0.32, 0, 1) : 1;
+  var breathe = 0.5 + 0.5*Math.sin(state.time*2.2 + e.phase);
+
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  ctx.globalAlpha = alpha;
+  ctx.rotate(e.angle);
+  ctx.scale(pop, pop);
+
+  // 呼吸光晕
+  var gg = ctx.createRadialGradient(0, 0, w*0.2, 0, 0, w*2.1);
+  gg.addColorStop(0, 'rgba(255,214,110,' + (0.28 + 0.24*breathe).toFixed(3) + ')');
+  gg.addColorStop(0.55, 'rgba(245,196,86,' + (0.11 + 0.10*breathe).toFixed(3) + ')');
+  gg.addColorStop(1, 'rgba(245,196,86,0)');
+  ctx.beginPath(); ctx.arc(0, 0, w*2.1, 0, TAU); ctx.fillStyle = gg; ctx.fill();
+
+  // 挂绳
+  ctx.strokeStyle = 'rgba(240,232,210,.34)';
+  ctx.lineWidth = Math.max(0.8, w*0.05);
+  ctx.beginPath(); ctx.moveTo(0, -h*0.5); ctx.lineTo(0, -h*0.5 - w*0.6); ctx.stroke();
+
+  // 落在枝层上的阴影
+  ctx.save();
+  ctx.globalAlpha = alpha*0.24;
+  ctx.beginPath(); ctx.ellipse(w*0.16, h*0.16, w*0.60, h*0.55, 0, 0, TAU);
+  ctx.fillStyle = '#04140d'; ctx.fill();
+  ctx.restore();
+
+  // 信封本体 + 烫金描边
+  rr(-w*0.5, -h*0.5, w, h, w*0.13);
+  var bg = ctx.createLinearGradient(-w*0.5, -h*0.5, w*0.5, h*0.5);
+  bg.addColorStop(0, '#e2483c'); bg.addColorStop(0.40, '#c62828');
+  bg.addColorStop(0.76, '#9b1c18'); bg.addColorStop(1, '#7a1210');
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(245,196,86,.92)'; ctx.lineWidth = Math.max(1.2, w*0.055); ctx.stroke();
+  // 内侧烫金细线
+  rr(-w*0.5 + w*0.10, -h*0.5 + h*0.085, w*0.80, h*0.83, w*0.09);
+  ctx.strokeStyle = 'rgba(255,233,168,.40)'; ctx.lineWidth = Math.max(0.7, w*0.022); ctx.stroke();
+  // 左上斜向高光
+  ctx.save();
+  rr(-w*0.5, -h*0.5, w, h, w*0.13); ctx.clip();
+  var sheen = ctx.createLinearGradient(-w*0.5, -h*0.5, w*0.2, h*0.2);
+  sheen.addColorStop(0, 'rgba(255,255,255,.20)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,.04)');
+  sheen.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(-w*0.5, -h*0.5, w, h);
+  ctx.restore();
+
+  // 中央烫金封圈 +「福」
+  var sy = h*0.06, sr = w*0.29;
+  ctx.beginPath(); ctx.arc(0, sy, sr, 0, TAU);
+  var sg = ctx.createRadialGradient(-sr*0.3, sy - sr*0.35, sr*0.1, 0, sy, sr);
+  sg.addColorStop(0, '#fff6d0'); sg.addColorStop(0.5, '#f5c456'); sg.addColorStop(1, '#c98a1e');
+  ctx.fillStyle = sg; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,246,208,.85)'; ctx.lineWidth = Math.max(0.8, w*0.028); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, sy, sr*0.74, 0, TAU);
+  ctx.strokeStyle = 'rgba(126,68,8,.45)'; ctx.lineWidth = Math.max(0.6, w*0.018); ctx.stroke();
+  ctx.fillStyle = '#8f1f1c';
+  ctx.font = '800 ' + (sr*1.18).toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('福', 0, sy + sr*0.07);
+  // 底部烫金缎线 + 左上角小星芒（宽度严格不超过信封，避免文字溢出）
+  ctx.strokeStyle = 'rgba(255,233,168,' + (0.30 + 0.24*breathe).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(0.7, w*0.024);
+  for (var ln = 0; ln < 2; ln++){
+    var ly = h*0.5 - w*(0.22 - ln*0.09);
+    ctx.beginPath(); ctx.moveTo(-w*0.30, ly); ctx.lineTo(w*0.30, ly); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(255,246,208,' + (0.45 + 0.35*breathe).toFixed(3) + ')';
+  var sp = w*0.085, sx = -w*0.30, sy2 = -h*0.30;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy2 - sp*1.7); ctx.lineTo(sx + sp, sy2);
+  ctx.lineTo(sx, sy2 + sp*1.7); ctx.lineTo(sx - sp, sy2);
+  ctx.closePath(); ctx.fill();
+
+  // 顶部封口盖：撕开时绕上沿翻起
+  ctx.save();
+  ctx.translate(0, -h*0.5);
+  ctx.rotate(-open*2.3);
+  ctx.beginPath();
+  ctx.moveTo(-w*0.5, 0);
+  ctx.quadraticCurveTo(-w*0.22, h*0.20, 0, h*0.30);
+  ctx.quadraticCurveTo(w*0.22, h*0.20, w*0.5, 0);
+  ctx.closePath();
+  var flap = ctx.createLinearGradient(0, 0, 0, h*0.30);
+  flap.addColorStop(0, '#b3241f'); flap.addColorStop(1, '#75110f');
+  ctx.fillStyle = flap; ctx.fill();
+  ctx.strokeStyle = 'rgba(245,196,86,.9)'; ctx.lineWidth = Math.max(1, w*0.04); ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
 }
 
 /* ---------------------------- 16. 启动 ---------------------------- */
@@ -3022,6 +3420,165 @@ boot();
     e.preventDefault();
     window.location.href = 'index.html';
   });
+})();
+</script>
+
+<script>
+/* =====================================================================
+   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
+   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   ===================================================================== */
+var RP = (function () {
+  'use strict';
+
+  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var REAL = [6.6, 8.8];               // 实际只会中这两个
+  var REAL_W = [0.62, 0.38];
+  var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过
+  var K_ALL = 'xmas_rp_all';           // 累计拆过几个（展示用）
+
+  /* 当前是哪棵树：从文件名里取前两位数字，取不到就当 '00' */
+  var TREE = (function () {
+    try {
+      var m = String(location.pathname || '').match(/(\d{2})-[a-z][a-z-]*\.html/i);
+      if (m) return m[1];
+    } catch (e) {}
+    return '00';
+  })();
+
+  function get(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
+  function set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
+  function done(t) { return get(K_DONE + t, '') === '1'; }
+  function drawnCount() {
+    var n = 0;
+    for (var i = 1; i <= TOTAL_TREES; i++) { if (done(('0' + i).slice(-2))) n++; }
+    return n;
+  }
+
+  var wrap = document.getElementById('rpWrap');
+  var toastEl = document.getElementById('rpToast');
+  var timer = 0, last = null, openFlag = false;
+
+  function toast(m) {
+    if (!toastEl) return;
+    toastEl.textContent = m;
+    toastEl.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(function () { toastEl.classList.remove('show'); }, 2000);
+  }
+
+  function pick() {
+    var r = Math.random(), acc = 0;
+    for (var i = 0; i < REAL.length; i++) { acc += REAL_W[i]; if (r <= acc) return REAL[i]; }
+    return REAL[0];
+  }
+  function code(a) {
+    var cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+    for (var i = 0; i < 4; i++) s += cs[Math.floor(Math.random() * cs.length)];
+    /* 编号进码里，一眼能看出是哪家树中的 */
+    return 'XMAS' + TREE + '-' + s + '-' + String(a).replace('.', '');
+  }
+  function stamp() {
+    var d = new Date();
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function show(amount, title) {
+    var a = document.getElementById('rpAmt'),
+        n = document.getElementById('rpNote'),
+        c = document.getElementById('rpCode'),
+        t = document.getElementById('rpTs'),
+        h = document.getElementById('rpTitle');
+    if (a) a.textContent = amount.toFixed(1);
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
+    if (h) h.textContent = title || '树上掉下个红包';
+    if (c) c.textContent = last.code;
+    if (t) t.textContent = '生成时间 ' + last.ts + ' · 四棵树各一个，已拆 ' + drawnCount() + '/' + TOTAL_TREES;
+    if (!wrap) return;
+    wrap.classList.add('on');
+    requestAnimationFrame(function () { wrap.classList.add('in'); });
+    openFlag = true;
+  }
+  function hide() {
+    if (!wrap) return;
+    wrap.classList.remove('in');
+    openFlag = false;
+    setTimeout(function () { wrap.classList.remove('on'); }, 280);
+  }
+
+  function copyText(txt, done2, fail) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done2, function () { legacy(); });
+        return;
+      }
+    } catch (e) {}
+    legacy();
+    function legacy() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done2();
+      } catch (e) { if (fail) fail(); }
+    }
+  }
+
+  var bCopy = document.getElementById('rpCopy'),
+      bIssue = document.getElementById('rpIssue'),
+      bClose = document.getElementById('rpClose');
+  if (bCopy) bCopy.addEventListener('click', function () {
+    if (!last) return;
+    copyText(last.code + '｜' + last.amount.toFixed(1) + '元｜' + last.ts,
+      function () { toast('兑换码已复制，去发给 @xq1125 吧'); },
+      function () { toast('复制失败，请手动选中兑换码'); });
+  });
+  if (bIssue) bIssue.addEventListener('click', function () {
+    if (!last) return;
+    var url = 'https://github.com/xq1125/christmas-trees/issues/new' +
+      '?title=' + encodeURIComponent('兑奖 ' + last.code) +
+      '&body=' + encodeURIComponent('兑换码：' + last.code + '\n金额：' + last.amount.toFixed(1) +
+        ' 元\n生成时间：' + last.ts + '\n来源页面：' + String(location.pathname || '').split('/').pop() +
+        '\n\n（请把兑奖券截图拖进来作为凭证）');
+    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，兑换码是 ' + last.code); }
+  });
+  if (bClose) bClose.addEventListener('click', hide);
+  if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
+
+  return {
+    /* ---- 本页（这棵树）的额度 ---- */
+    available: function () { return !done(TREE); },
+    left: function () { return done(TREE) ? 0 : 1; },
+    max: 1,
+    tree: TREE,
+    /* ---- 全站四棵树的总进度 ---- */
+    globalLeft: function () { return Math.max(0, TOTAL_TREES - drawnCount()); },
+    globalMax: TOTAL_TREES,
+    drawn: drawnCount,
+    /* 兼容旧调用 */
+    used: drawnCount,
+    total: drawnCount,
+    isOpen: function () { return openFlag; },
+    close: hide,
+    toast: toast,
+    /* 真正的开奖。title 每棵树自定义 */
+    open: function (title) {
+      if (done(TREE)) {
+        toast('这棵树的红包你已经拆过啦，去另外三棵看看 🎄');
+        return false;
+      }
+      var amount = pick();
+      set(K_DONE + TREE, '1');
+      set(K_ALL, drawnCount());
+      last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE };
+      show(amount, title);
+      return true;
+    }
+  };
 })();
 </script>
 </body>

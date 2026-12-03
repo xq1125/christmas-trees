@@ -249,7 +249,7 @@
   <div class="hint">
     <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>Esc</kbd> 回总览 · <kbd>B</kbd> 或双击球内 撒一把金亮片 · 点一点球里的小树、雪人、小屋，它们会回应你
   </div>
-  <div class="hint" id="rpHint">使劲摇，雪里会露出红包 🧧 · <span class="rp-quota" id="rpQuota">今日 3/3</span></div>
+  <div class="hint" id="rpHint">使劲摇，雪里会露出红包 🧧 · <span class="rp-quota" id="rpQuota">本树 1/1</span></div>
 </div>
 
 <!-- ===== 圣诞红包模块 HTML（四棵树共用，原样嵌入） ===== -->
@@ -269,7 +269,7 @@
         <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
         <li>核对兑换码无误后，红包按金额发放</li>
       </ol>
-      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。奖池里的 0.52 / 18.8 / 66.6 / 88 是氛围展示，实际到手为 6.6 或 8.8 元。</div>
+      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。四棵树各藏一个红包，实际到手 6.6 或 8.8 元。</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
@@ -840,7 +840,7 @@ function rpHasRP(){
 function rpQuotaText(){
   if(!rpHasRP()) return;
   var el = document.getElementById('rpQuota');
-  if(el) el.textContent = '今日 ' + RP.left() + '/' + RP.max;
+  if(el) el.textContent = '本树 ' + RP.left() + '/' + RP.max + ' · 全站 ' + RP.drawn() + '/' + RP.globalMax;
   rpQuotaInit = true;
 }
 function rpRevealSpot(){
@@ -1037,7 +1037,7 @@ function rpDrawEnergyBar(){
     ctx.fillText('🧧 已露出', bx, byTop - 6);
   }else if(e >= 1){
     ctx.fillStyle = 'rgba(200,220,240,.8)';
-    ctx.fillText(rpHasRP() && !RP.available() ? '🧧 今日拆完啦' : '🧧', bx, byTop - 6);
+    ctx.fillText(rpHasRP() && !RP.available() ? '🧧 本树拆过啦' : '🧧', bx, byTop - 6);
   }
   ctx.restore();
 }

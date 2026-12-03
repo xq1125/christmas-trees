@@ -333,7 +333,7 @@
     双击画面 = 切换配色主题 + 色彩涟漪（不引爆）<br>
     按住 <kbd>Shift</kbd> = 指针引力拖尾<br>
     <kbd>空格</kbd> 自转 · <kbd>1-5</kbd> 模式 · <kbd>T</kbd> 主题 · <kbd>M</kbd> 静音 · <kbd>E</kbd> 引爆 · <kbd>Esc</kbd> 总览
-    <div class="rp-tip">引爆重组有概率聚出红包 🧧 今日剩 <b id="rpQuotaN">3</b>/3</div>
+    <div class="rp-tip">引爆重组有概率聚出红包 🧧 本树 <b id="rpQuotaN">1</b>/1 · 全站 <b id="rpGlobalN">0</b>/4</div>
   </div>
 </div>
 
@@ -359,7 +359,7 @@
         <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
         <li>核对兑换码无误后，红包按金额发放</li>
       </ol>
-      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。奖池里的 0.52 / 18.8 / 66.6 / 88 是氛围展示，实际到手为 6.6 或 8.8 元。</div>
+      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。四棵树各藏一个红包，实际到手 6.6 或 8.8 元。</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
@@ -1823,8 +1823,9 @@ function rpOpenPacket() {
 
 function rpSyncQuota() {
   const el = document.getElementById('rpQuotaN');
-  if (!el) return;
-  el.textContent = (typeof RP !== 'undefined' && RP.left) ? RP.left() : 0;
+  if (el) el.textContent = (typeof RP !== 'undefined' && RP.left) ? RP.left() : 1;
+  const g = document.getElementById('rpGlobalN');
+  if (g) g.textContent = (typeof RP !== 'undefined' && RP.drawn) ? RP.drawn() : 0;
 }
 
 /* 音效一律复用页面已有的合成器，保持"首次手势才出声" */
@@ -2969,24 +2970,37 @@ requestAnimationFrame(frame);
 </script>
 
 <script>
-/* ======================================================================
-   圣诞红包模块 RP —— 四棵树共用同一份额度与兑奖券（JS 区块原样嵌入）
-   ====================================================================== */
+/* =====================================================================
+   圣诞红包模块 RP v2 —— 四棵树，每棵一个，共 4 个
+   一台设备在一棵树里只能拆 1 次，四棵加起来最多 4 次，不按天重置。
+   页面只负责"红包怎么出现"，调用 RP.open() 即可开奖。
+   ===================================================================== */
 var RP = (function () {
   'use strict';
 
-  var DAILY_MAX = 3;                 // 四棵树加起来每天最多拆 3 个
-  var REAL = [6.6, 8.8];             // 实际只会中这两个
+  var TOTAL_TREES = 4;                 // 四棵树，每棵一个
+  var REAL = [6.6, 8.8];               // 实际只会中这两个
   var REAL_W = [0.62, 0.38];
-  var K = { day: 'xmas_rp_day', today: 'xmas_rp_today', all: 'xmas_rp_all' };
+  var K_DONE = 'xmas_rp_done_';        // + 树的编号，值 '1' 表示这棵已拆过
+  var K_ALL = 'xmas_rp_all';           // 累计拆过几个（展示用）
+
+  /* 当前是哪棵树：从文件名里取前两位数字，取不到就当 '00' */
+  var TREE = (function () {
+    try {
+      var m = String(location.pathname || '').match(/(\d{2})-[a-z][a-z-]*\.html/i);
+      if (m) return m[1];
+    } catch (e) {}
+    return '00';
+  })();
 
   function get(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
   function set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
-  function today() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
-
-  var st = { day: get(K.day, ''), today: parseInt(get(K.today, '0'), 10) || 0, all: parseInt(get(K.all, '0'), 10) || 0 };
-  if (st.day !== today()) { st.day = today(); st.today = 0; }
-  function save() { set(K.day, st.day); set(K.today, st.today); set(K.all, st.all); }
+  function done(t) { return get(K_DONE + t, '') === '1'; }
+  function drawnCount() {
+    var n = 0;
+    for (var i = 1; i <= TOTAL_TREES; i++) { if (done(('0' + i).slice(-2))) n++; }
+    return n;
+  }
 
   var wrap = document.getElementById('rpWrap');
   var toastEl = document.getElementById('rpToast');
@@ -3008,7 +3022,8 @@ var RP = (function () {
   function code(a) {
     var cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
     for (var i = 0; i < 4; i++) s += cs[Math.floor(Math.random() * cs.length)];
-    return 'XMAS-' + s + '-' + String(a).replace('.', '');
+    /* 编号进码里，一眼能看出是哪家树中的 */
+    return 'XMAS' + TREE + '-' + s + '-' + String(a).replace('.', '');
   }
   function stamp() {
     var d = new Date();
@@ -3023,10 +3038,10 @@ var RP = (function () {
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
-    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是今天的大奖 🎉' : '手气不错，见者有份 🧧';
+    if (n) n.textContent = amount >= 8.8 ? '手气爆棚！这是大奖 🎉' : '手气不错，见者有份 🧧';
     if (h) h.textContent = title || '树上掉下个红包';
     if (c) c.textContent = last.code;
-    if (t) t.textContent = '生成时间 ' + last.ts;
+    if (t) t.textContent = '生成时间 ' + last.ts + ' · 四棵树各一个，已拆 ' + drawnCount() + '/' + TOTAL_TREES;
     if (!wrap) return;
     wrap.classList.add('on');
     requestAnimationFrame(function () { wrap.classList.add('in'); });
@@ -3039,10 +3054,10 @@ var RP = (function () {
     setTimeout(function () { wrap.classList.remove('on'); }, 280);
   }
 
-  function copyText(txt, done, fail) {
+  function copyText(txt, done2, fail) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(done, function () { legacy(); });
+        navigator.clipboard.writeText(txt).then(done2, function () { legacy(); });
         return;
       }
     } catch (e) {}
@@ -3054,7 +3069,7 @@ var RP = (function () {
         document.body.appendChild(ta); ta.select();
         document.execCommand('copy');
         document.body.removeChild(ta);
-        done();
+        done2();
       } catch (e) { if (fail) fail(); }
     }
   }
@@ -3073,7 +3088,7 @@ var RP = (function () {
     var url = 'https://github.com/xq1125/christmas-trees/issues/new' +
       '?title=' + encodeURIComponent('兑奖 ' + last.code) +
       '&body=' + encodeURIComponent('兑换码：' + last.code + '\n金额：' + last.amount.toFixed(1) +
-        ' 元\n生成时间：' + last.ts + '\n来源页面：' + location.pathname.split('/').pop() +
+        ' 元\n生成时间：' + last.ts + '\n来源页面：' + String(location.pathname || '').split('/').pop() +
         '\n\n（请把兑奖券截图拖进来作为凭证）');
     try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，兑换码是 ' + last.code); }
   });
@@ -3081,24 +3096,31 @@ var RP = (function () {
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
 
   return {
-    /* 页面在画红包之前先问一句还有没有额度 */
-    available: function () { return st.today < DAILY_MAX; },
-    left: function () { return Math.max(0, DAILY_MAX - st.today); },
-    used: function () { return st.today; },
-    max: DAILY_MAX,
-    total: function () { return st.all; },
+    /* ---- 本页（这棵树）的额度 ---- */
+    available: function () { return !done(TREE); },
+    left: function () { return done(TREE) ? 0 : 1; },
+    max: 1,
+    tree: TREE,
+    /* ---- 全站四棵树的总进度 ---- */
+    globalLeft: function () { return Math.max(0, TOTAL_TREES - drawnCount()); },
+    globalMax: TOTAL_TREES,
+    drawn: drawnCount,
+    /* 兼容旧调用 */
+    used: drawnCount,
+    total: drawnCount,
     isOpen: function () { return openFlag; },
     close: hide,
     toast: toast,
-    /* 真正的开奖。title 可自定义，例如「接住了一个红包」 */
+    /* 真正的开奖。title 每棵树自定义 */
     open: function (title) {
-      if (st.today >= DAILY_MAX) {
-        toast('今天的 ' + DAILY_MAX + ' 个红包拆完啦，明天再来 🎄');
+      if (done(TREE)) {
+        toast('这棵树的红包你已经拆过啦，去另外三棵看看 🎄');
         return false;
       }
       var amount = pick();
-      st.today++; st.all++; st.day = today(); save();
-      last = { amount: amount, code: code(amount), ts: stamp() };
+      set(K_DONE + TREE, '1');
+      set(K_ALL, drawnCount());
+      last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE };
       show(amount, title);
       return true;
     }

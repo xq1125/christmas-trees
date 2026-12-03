@@ -919,26 +919,28 @@
 </script>
 
 <script>
-/* 红包线索：读四棵树共用的那份每日额度，只显示数字，不解释是什么。
-   键名与 tools/rp-module.txt 里的 RP 模块保持一致。 */
+/* 红包线索：四棵树每棵一个、共 4 个，一台设备拆过就没了，不按天重置。
+   键名与各页 tools/rp-module-v2.js 里的 RP 模块保持一致，这里只读不写。 */
 (function () {
   'use strict';
-  var MAX = 3;
+  var TOTAL = 4;
   function get(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
-  function set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
-  var now = new Date();
-  var today = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate();
 
-  var day = get('xmas_rp_day', '');
-  var used = parseInt(get('xmas_rp_today', '0'), 10) || 0;
-  if (day !== today) { used = 0; set('xmas_rp_day', today); set('xmas_rp_today', 0); }
+  var drawn = 0;
+  for (var i = 1; i <= TOTAL; i++) {
+    if (get('xmas_rp_done_' + ('0' + i).slice(-2), '') === '1') drawn++;
+  }
+  var left = Math.max(0, TOTAL - drawn);
 
-  var left = Math.max(0, MAX - used);
   var el = document.getElementById('rpLeft');
   var chip = document.getElementById('rpChip');
   if (el) el.textContent = left;
-  if (chip && !left) {
-    chip.innerHTML = '<span class="dot" style="animation:none;opacity:.4"></span>🧧 今日红包已拆完，明天再来';
+  if (chip) {
+    if (!left) {
+      chip.innerHTML = '<span class="dot" style="animation:none;opacity:.4"></span>🧧 四棵树的红包你都拆完了';
+    } else if (drawn) {
+      chip.innerHTML = '<span class="dot"></span>🧧 还剩 <b id="rpLeft">' + left + '</b> / 4 · 已拆 ' + drawn + ' 棵';
+    }
   }
 })();
 </script>
