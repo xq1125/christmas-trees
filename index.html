@@ -143,6 +143,28 @@
   .card:hover .go { transform: translateX(6px); opacity: 1; }
   .card:hover .bauble { transform: rotate(-10deg) scale(1.1); }
 
+  /* 每棵树都写好了收件人：一张挂在预览图上的礼物牌 */
+  .to {
+    position: absolute; left: 12px; top: 12px; z-index: 2;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 4px 12px 4px 9px; border-radius: 4px 13px 13px 4px;
+    font-size: 12px; font-weight: 800; letter-spacing: .04em; color: #2a1704;
+    background: linear-gradient(180deg, #fff6d8, #f5c456);
+    box-shadow: 0 5px 14px -5px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.85);
+  }
+  /* 牌子上的打孔 */
+  .to::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    border: 1.5px solid rgba(120,70,10,.55); background: rgba(255,255,255,.55);
+  }
+  .card:hover .to { transform: rotate(-3deg) translateY(-2px); }
+  .to { transition: transform .3s cubic-bezier(.2,.9,.25,1); }
+  .wish {
+    margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+    color: color-mix(in srgb, var(--accent) 88%, #fff);
+  }
+  .wish::before { content: "✦ "; opacity: .7; }
+
   /* 每页一个实时小场景 */
   .mini-wrap {
     position: relative; z-index: 1; margin: 0 -20px 16px; height: 132px;
@@ -241,6 +263,14 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
   }
   .hint { margin-top: 8px; font-size: 12px; color: #6a86a8; }
+  /* 底部"发给谁"的小链接 */
+  .lnk {
+    display: inline-block; margin: 4px 5px 0; padding: 3px 11px; border-radius: 999px;
+    font-size: 12px; color: #cfe3ff; text-decoration: none;
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13);
+    transition: color .2s, border-color .2s, background .2s, transform .2s;
+  }
+  .lnk:hover { color: #2a1704; background: linear-gradient(180deg, #fff0bd, #f5c456); border-color: rgba(245,196,86,.8); transform: translateY(-2px); }
 
   @media (prefers-reduced-motion: reduce) {
     .card::before { animation: none; opacity: .8; }
@@ -286,46 +316,50 @@
     </div>
 
     <p class="sub">
-      四棵性格完全不同的圣诞树：一棵等你<b>亲手装饰</b>，一棵可以<b>抱在怀里摇</b>，<br>
-      一棵陪你<span class="em-r">玩一局游戏</span>，还有一棵<b>会发光</b>。<br>
-      纯前端手写，零依赖，点开就能玩。
+      四棵圣诞树，写给<b>四个人</b>：<br>
+      <b>gyff</b> 和 <b>ycx</b> 祝一定上岸，<b>hjy</b> 祝天天开心，<b>djl</b> 祝一路顺风、想去的地方都去成。<br>
+      每一棵里都藏了和 TA 喜好有关的小彩蛋，还有一个红包。纯前端手写，零依赖，点开就能玩。
     </p>
   </header>
 
   <main class="grid">
     <a class="card a" href="01-ornament-tree.html">
-      <div class="mini-wrap"><canvas class="mini" data-kind="ornament"></canvas></div>
+      <div class="mini-wrap"><canvas class="mini" data-kind="ornament"></canvas><span class="to">To gyff</span></div>
       <span class="bauble">01</span>
       <h2>装饰圣诞树</h2>
-      <p>点一下树身就挂上彩球，拖一拖绕出一串灯带，还能一把摇得满树亮片乱飞。装饰会自动存下来，下次接着挂。</p>
-      <div class="tags"><span class="tag">点击挂饰品</span><span class="tag">拖拽灯带</span><span class="tag">摇树</span></div>
+      <p class="wish">一定上岸</p>
+      <p>树顶那七颗小星，每一位都有自己的颜色。点一下挂上彩球，拖一拖绕出黄黑灯串，摇一摇还会掉出爆米花和锦鲤。</p>
+      <div class="tags"><span class="tag">七星环绕</span><span class="tag">爆米花桶</span><span class="tag">锦鲤上岸</span></div>
       <div class="go">去玩</div>
     </a>
 
     <a class="card b" href="02-snow-globe.html">
-      <div class="mini-wrap"><canvas class="mini" data-kind="globe"></canvas></div>
+      <div class="mini-wrap"><canvas class="mini" data-kind="globe"></canvas><span class="to">To ycx</span></div>
       <span class="bauble">02</span>
       <h2>雪花玻璃球</h2>
-      <p>握住它狠狠一甩，雪片被抛起来再慢慢落下、堆成积雪。写一句愿望，它会飘进球里挂在树上，陪你过冬。</p>
-      <div class="tags"><span class="tag">甩一甩</span><span class="tag">许愿卡</span><span class="tag">积雪</span></div>
+      <p class="wish">一定上岸</p>
+      <p>球里亮着六盏小灯，雪会慢慢连成一道"相连"的雪脊。第三档氛围是血月夜——摇一摇，小船和红包会一起从雪里露出来。</p>
+      <div class="tags"><span class="tag">六色小灯</span><span class="tag">连字符雪脊</span><span class="tag">血月夜</span></div>
       <div class="go">去玩</div>
     </a>
 
     <a class="card c" href="03-gift-catcher.html">
-      <div class="mini-wrap"><canvas class="mini" data-kind="catcher"></canvas></div>
+      <div class="mini-wrap"><canvas class="mini" data-kind="catcher"></canvas><span class="to">To hjy</span></div>
       <span class="bauble">03</span>
       <h2>接礼物大作战</h2>
-      <p>圣诞树下摆好雪橇，接住天上掉下来的礼物，躲开煤炭和冰锥。连击越高倍率越猛，还有磁铁、护盾和隐藏彩蛋。</p>
-      <div class="tags"><span class="tag">小游戏</span><span class="tag">连击</span><span class="tag">排行榜</span></div>
+      <p class="wish">天天开心</p>
+      <p>接住会亮七色的应援棒，头顶就会飘过一片应援灯海。偶尔飞过的小鹿，接住了会跟你说一句话。</p>
+      <div class="tags"><span class="tag">七色灯海</span><span class="tag">应援棒掉落</span><span class="tag">小鹿彩蛋</span></div>
       <div class="go">去玩</div>
     </a>
 
     <a class="card d" href="04-aurora-3d-tree.html">
-      <div class="mini-wrap"><canvas class="mini" data-kind="aurora"></canvas></div>
+      <div class="mini-wrap"><canvas class="mini" data-kind="aurora"></canvas><span class="to">To djl</span></div>
       <span class="bauble">04</span>
       <h2>3D 灯光树</h2>
-      <p>几千个光点手写的三维圣诞树，拖拽任意旋转，点一下就炸开再重新长回去。五种灯光秀模式，还能换配色主题。</p>
-      <div class="tags"><span class="tag">3D 旋转</span><span class="tag">灯光秀</span><span class="tag">粒子爆炸</span></div>
+      <p class="wish">一路顺风</p>
+      <p>写一张行李牌，填上你最想去的那个地方。树顶停着一只纸飞机，引爆重组时它可能会带着你飞到地球另一端。</p>
+      <div class="tags"><span class="tag">行李牌</span><span class="tag">纸飞机</span><span class="tag">护照印章</span></div>
       <div class="go">去玩</div>
     </a>
   </main>
@@ -333,8 +367,14 @@
   <footer>
     <div class="ribbon">❄&nbsp; MERRY CHRISTMAS &nbsp;❄</div>
     <div>按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 直接跳到对应那棵树 · 进了树里按 <kbd>Esc</kbd> 回到这里</div>
+    <div class="hint">四条链接分别发给四个人，各自独立、互不干扰：<br>
+      <a class="lnk" href="01-ornament-tree.html">给 gyff</a>
+      <a class="lnk" href="02-snow-globe.html">给 ycx</a>
+      <a class="lnk" href="03-gift-catcher.html">给 hjy</a>
+      <a class="lnk" href="04-aurora-3d-tree.html">给 djl</a>
+    </div>
     <div class="hint">全部页面均为单文件、无外部依赖，双击 HTML 也能离线打开。</div>
-    <div class="rpchip" id="rpChip" title="四棵树里都藏着红包"><span class="dot"></span>🧧 今日红包 <b id="rpLeft">3</b> / 3</div>
+    <div class="rpchip" id="rpChip" title="四棵树里都藏着红包"><span class="dot"></span>🧧 还剩 <b id="rpLeft">4</b> / 4 · 每棵树一个</div>
   </footer>
 </div>
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>装饰圣诞树 · 挂满你的小心意</title>
+<title>给 gyff 的装饰圣诞树 · 一定上岸</title>
 <style>
   /* ============ 全局配色：夜空 + 暖金 + 圣诞红 + 松绿 ============ */
   :root{
@@ -101,6 +101,14 @@
   .title-wrap p{
     margin:5px 0 0;font-size:11.5px;color:var(--ink-dim);letter-spacing:1.2px;
     text-shadow:0 1px 2px rgba(0,0,0,.6);
+  }
+  /* gyff 专属铭牌：与标题同款金色渐变字，略小一号，压在挂牌副标题上方 */
+  .gyff-tag{
+    margin:6px 0 0;font-size:13.5px;font-weight:800;letter-spacing:2.2px;white-space:nowrap;
+    background:linear-gradient(180deg,#fff8e2 0%,var(--gold-hi) 28%,var(--gold) 60%,var(--gold-deep) 100%);
+    -webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;color:transparent;
+    filter:drop-shadow(0 1px 0 rgba(46,24,2,.72)) drop-shadow(0 0 10px rgba(245,196,86,.42));
   }
   /* 纯 CSS 冬青枝：两三片叶 + 三颗红果，压在挂牌角上 */
   .sprig{position:absolute;width:32px;height:28px;pointer-events:none;opacity:.96;
@@ -297,6 +305,7 @@
     .title-wrap{top:46px;padding:8px 14px 8px 12px;border-radius:12px;}
     .title-wrap h1{font-size:15px;letter-spacing:2px;}
     .title-wrap p{display:none;}
+    .gyff-tag{font-size:11px;letter-spacing:1px;margin-top:4px;}
     .sprig{display:none;}
     .tool{width:44px;height:44px;}
     .tool span{display:none;}
@@ -352,6 +361,7 @@
     <div class="title-wrap">
       <span class="sprig sprig-l"><i></i><i></i><i></i></span>
       <h1>装饰圣诞树</h1>
+      <div class="gyff-tag">To gyff · 一定上岸 🎋</div>
       <p>点树挂饰品 · 按住拖出灯带 · 空格摇一摇</p>
       <span class="sprig sprig-r"><i></i><i></i><i></i></span>
     </div>
@@ -361,7 +371,7 @@
       </div>
       <div class="rp-quota" id="rpQuota" style="display:none">🧧 本树 1/1</div>
       <div class="keys">
-        <kbd>1</kbd>–<kbd>6</kbd> 选饰品 &nbsp;<kbd>空格</kbd> 摇树<br>
+        <kbd>1</kbd>–<kbd>7</kbd> 选饰品 &nbsp;<kbd>空格</kbd> 摇树<br>
         <kbd>D</kbd> 帮我装饰 &nbsp;<kbd>C</kbd> 清空 &nbsp;<kbd>U</kbd> 撤销<br>
         <kbd>S</kbd> 飘雪 &nbsp;<kbd>M</kbd> 音效 &nbsp;<kbd>Esc</kbd> 回总览<br>右键 / 长按 拆除饰品<br>
         <kbd>F</kbd> 星光烟花<br>
@@ -451,12 +461,15 @@ var ORNAMENT_TYPES = [
   { key:'snowman',name:'雪人',   draw:drawSnowman },
   { key:'cane',   name:'拐杖糖', draw:drawCane },
   { key:'bow',    name:'蝴蝶结', draw:drawBow },
-  { key:'candle', name:'蜡烛',   draw:drawCandle }
+  { key:'candle', name:'蜡烛',   draw:drawCandle },
+  { key:'popcorn',name:'爆米花', draw:drawPopcorn }
 ];
 
 // 彩球 / 蝴蝶结 / 灯串的配色池（金、红、白 + 少量冷色点缀）
 var PALETTE = ['#ff4d5e','#ffd166','#f7f4ea','#ff8fa3','#7ee0c0','#8ec5ff','#ffb84d','#e63946'];
 var STRING_COLORS = ['#ffd166','#ff5a6e','#f7f4ea','#7ee0c0','#8ec5ff','#ff9f1c'];
+// gyff：绕树灯带改用团应援色「黄 + 黑」——暖黄为主，间隔一颗深色（黑）灯泡
+var TNT_STRING_COLORS = ['#ffd166','#ffe9a8','#23262e','#f5c456','#fff3c4','#2c2f38'];
 var BLESSINGS = [
   'Merry Christmas！愿你的冬天有热可可和你',
   '铃儿响叮当，好运正沿着树枝滑下来',
@@ -465,7 +478,14 @@ var BLESSINGS = [
   '圣诞快乐！礼物会迟到，快乐不会',
   '星星在树顶替你许了个愿',
   '把烦恼挂在最低那根枝上，让风带走它',
-  '今夜所有的光，都朝你这棵树偏心眼'
+  '今夜所有的光，都朝你这棵树偏心眼',
+  '爆米花会为你炸开',
+  '少年美，你也美',
+  '全校通报：gyff 上岸',
+  '渐暖，也渐好',
+  '岸就在下一步',
+  '鲤鱼已跳过龙门',
+  'TNT 的少年光，陪你一路到岸'
 ];
 var MILESTONES = [10,20,30,45,60,80,100];
 var MAX_ORNAMENTS = 160;   // 饰品上限，防止卡顿
@@ -935,6 +955,11 @@ function shakeTree(){
   }
   audio.shake();
   toast(pick(['摇一摇，好运掉下来啦！','满树叮当响～','雪花都跟着跳舞了']));
+  // gyff 彩蛋：摇树有概率掉下一条金色小锦鲤（纯视觉，不影响任何数值）
+  if (Math.random() < 0.5) {
+    gyffKoiDrop();
+    toast('🎋 锦鲤来了，上岸！');
+  }
 }
 
 /* -------- 一键装饰 -------- */
@@ -1183,6 +1208,57 @@ function drawCandle(r, o){
   ctx.bezierCurveTo(r*0.16, -r*0.5, r*0.3, -r*0.05, 0, r*0.16);
   ctx.fillStyle = g; ctx.fill();
   ctx.restore();
+}
+
+// 爆米花桶（gyff 专属彩蛋：粉丝名「爆米花」+ 同名单曲的梗）
+// 红白竖条纹桶身 + 深色桶沿 + 桶口冒出的奶油色爆米花，随呼吸轻轻起伏
+function drawPopcorn(r, o){
+  var tw = r*1.12, bw = r*0.86, top = -r*0.42, bot = r*1.06;
+  // 桶身轮廓（上宽下窄的梯形）
+  ctx.beginPath();
+  ctx.moveTo(-tw, top); ctx.lineTo(tw, top);
+  ctx.lineTo(bw, bot); ctx.lineTo(-bw, bot);
+  ctx.closePath();
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = '#f7f4ea';
+  ctx.fillRect(-tw, top, tw*2, bot - top);
+  ctx.fillStyle = '#d8352b';
+  var bands = 7, bwid = tw*2/bands;
+  for (var i = 0; i < bands; i += 2){
+    ctx.fillRect(-tw + i*bwid, top, bwid, bot - top);
+  }
+  // 桶身圆面明暗：左暗右更暗，中间留亮
+  var sg = ctx.createLinearGradient(-tw, 0, tw, 0);
+  sg.addColorStop(0, 'rgba(0,0,0,.30)'); sg.addColorStop(0.34, 'rgba(0,0,0,0)');
+  sg.addColorStop(0.68, 'rgba(0,0,0,.04)'); sg.addColorStop(1, 'rgba(0,0,0,.36)');
+  ctx.fillStyle = sg; ctx.fillRect(-tw, top, tw*2, bot - top);
+  ctx.restore();
+  // 桶身描边
+  ctx.strokeStyle = 'rgba(96,22,16,.66)'; ctx.lineWidth = Math.max(0.8, r*0.08); ctx.stroke();
+  // 桶沿：深红厚边
+  ctx.beginPath();
+  ctx.moveTo(-tw*1.05, top); ctx.lineTo(tw*1.05, top);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#8f1f1c'; ctx.lineWidth = Math.max(1.4, r*0.18); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,233,168,.35)'; ctx.lineWidth = Math.max(0.6, r*0.06); ctx.stroke();
+  // 桶口冒出的爆米花：奶油小球，各自轻轻呼吸起伏
+  var puffs = [[-0.80,-0.78,0.34],[-0.30,-0.98,0.40],[0.22,-0.94,0.38],[0.72,-0.74,0.33],[0.00,-1.24,0.29]];
+  for (var k = 0; k < puffs.length; k++){
+    var bob = Math.sin(state.time*3 + o.phase + k*1.35) * r*0.05;
+    var px = puffs[k][0]*r, py = puffs[k][1]*r + bob, pr = puffs[k][2]*r;
+    var pg = ctx.createRadialGradient(px - pr*0.32, py - pr*0.36, pr*0.14, px, py, pr);
+    pg.addColorStop(0, '#fffdf2'); pg.addColorStop(0.62, '#ffedb8'); pg.addColorStop(1, '#e0ac52');
+    ctx.beginPath(); ctx.arc(px, py, pr, 0, TAU); ctx.fillStyle = pg; ctx.fill();
+    ctx.strokeStyle = 'rgba(150,96,20,.42)'; ctx.lineWidth = Math.max(0.5, r*0.05); ctx.stroke();
+  }
+  // 桶身中央一颗小金星（呼应团应援色）
+  var gx = 0, gy = top + (bot - top)*0.55, gr = r*0.20;
+  ctx.fillStyle = 'rgba(245,196,86,.92)';
+  ctx.beginPath();
+  ctx.moveTo(gx, gy - gr); ctx.lineTo(gx + gr*0.35, gy);
+  ctx.lineTo(gx, gy + gr); ctx.lineTo(gx - gr*0.35, gy);
+  ctx.closePath(); ctx.fill();
 }
 
 /* ---------------------------- 8.5 圣诞场景装饰 ---------------------------- */
@@ -2497,6 +2573,56 @@ function drawStar(){
   ctx.restore();
 }
 
+/* gyff 彩蛋：时代少年团 7 位成员的应援色，绕树顶大星环成一圈小七星。
+ * 画在树的摆动变换之内，随树一起晃；各自呼吸闪烁。纯视觉，不影响任何数值。 */
+var TNT_MEMBERS = [
+  { name:'马嘉祺', color:'#b7a8e6' },   // 月白星紫
+  { name:'丁程鑫', color:'#ffd257' },   // 金色
+  { name:'宋亚轩', color:'#a5d8f0' },   // 浅空天胧
+  { name:'刘耀文', color:'#e9eef7' },   // 耀月银白
+  { name:'张真源', color:'#ff9e6d' },   // 水玉暖炽
+  { name:'严浩翔', color:'#f4665a' },   // 珊瑚红
+  { name:'贺峻霖', color:'#8fe6cf' }    // 春海月明
+];
+
+function tntSevenStars(){
+  if (!P) return;
+  var R = P.starR*2.25, sr = P.starR*0.34;
+  for (var i = 0; i < TNT_MEMBERS.length; i++){
+    var a = -Math.PI/2 + i*TAU/7 + Math.sin(state.time*0.5)*0.07;
+    var x = Math.cos(a)*R, y = P.starY + Math.sin(a)*R*0.82;
+    var tw = 0.55 + 0.45*Math.sin(state.time*(1.5 + i*0.23) + i*1.7);
+    var col = TNT_MEMBERS[i].color;
+    var rr = sr*(0.78 + 0.28*tw);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a*0.5 + Math.sin(state.time*0.9 + i)*0.25);
+    // 成员色光晕
+    var g = ctx.createRadialGradient(0, 0, 0, 0, 0, rr*3.2);
+    g.addColorStop(0, rgba(col, 0.5*tw));
+    g.addColorStop(1, rgba(col, 0));
+    ctx.beginPath(); ctx.arc(0, 0, rr*3.2, 0, TAU); ctx.fillStyle = g; ctx.fill();
+    // 五角星本体
+    ctx.beginPath();
+    for (var k = 0; k < 10; k++){
+      var rad = (k % 2 === 0) ? rr : rr*0.44;
+      var ang = -Math.PI/2 + k*Math.PI/5;
+      var px = Math.cos(ang)*rad, py = Math.sin(ang)*rad;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(col, 0.55 + 0.4*tw);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,246,214,' + (0.4 + 0.45*tw).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(0.7, rr*0.14);
+    ctx.stroke();
+    // 中心小亮点
+    ctx.beginPath(); ctx.arc(-rr*0.16, -rr*0.2, rr*0.18, 0, TAU);
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.3 + 0.55*tw).toFixed(3) + ')'; ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawStrings(){
   for (var i = 0; i < strings.length; i++){
     var st = strings[i];
@@ -2513,7 +2639,8 @@ function drawStrings(){
       var bl = st.bulbs[b];
       var wave = Math.sin(state.time * st.speed - b * 0.62 + st.offset);
       var lit = 0.30 + 0.70 * Math.max(0, wave);
-      var col = STRING_COLORS[(b + st.colorBase) % STRING_COLORS.length];
+      var col = TNT_STRING_COLORS[(b + st.colorBase) % TNT_STRING_COLORS.length];
+      var tntDark = (col === '#23262e' || col === '#2c2f38');
       var rr0 = 4.0 * P.scale;
       var g = ctx.createRadialGradient(bl.x, bl.y, 0, bl.x, bl.y, rr0*4.6);
       g.addColorStop(0, rgba(col, 0.62*lit));
@@ -2535,6 +2662,11 @@ function drawStrings(){
       // 泡壳高光
       ctx.beginPath(); ctx.ellipse(bl.x - rr0*0.28, bl.y - rr0*0.34, rr0*0.20, rr0*0.30, -0.5, 0, TAU);
       ctx.fillStyle = 'rgba(255,255,255,' + (0.6*lit).toFixed(3) + ')'; ctx.fill();
+      // gyff：黄黑灯串里的「黑」灯泡补一圈深灰描边，保证在夜里也读得出轮廓
+      if (tntDark) {
+        ctx.beginPath(); ctx.ellipse(bl.x, bl.y, rr0*0.82, rr0*1.02, 0, 0, TAU);
+        ctx.strokeStyle = 'rgba(158,168,190,.6)'; ctx.lineWidth = Math.max(0.8, rr0*0.16); ctx.stroke();
+      }
     }
   }
 }
@@ -2718,6 +2850,8 @@ function update(dt){
   // 新增玩法：星光烟花计时 + 红包钟摆与撕开动画
   starworksUpdate(dt);
   rpUpdate(dt);
+  gyffKoiUpdate(dt);                        // gyff：锦鲤下落与落地闪光
+  gyffTntUpdate(dt);                        // gyff：烟花「TNT」拼字计时
 
   if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt*2.2);
 }
@@ -2741,11 +2875,14 @@ function render(){
   rpDraw();                                 // 树冠里的红包，与饰品同层
   drawSparks();
   drawStar();
+  tntSevenStars();                          // gyff 彩蛋：七星成员应援色环绕树顶
   starworksDraw();                          // 星星弹跳放大 + 亮度脉冲
+  gyffTntDraw();                            // gyff 彩蛋：烟花金色粒子短暂拼出「TNT」
   drawHalos();
   drawFloaters();
   ctx.restore();
 
+  gyffKoiDraw();                            // gyff：锦鲤落在雪地上（屏幕坐标）
   drawGifts(false);                         // 树前的礼物盒
   if (fgCanvas) ctx.drawImage(fgCanvas, 0, 0, W, H);   // 雪松枝压角
   drawEdgeLights();                         // 画面边缘灯串
@@ -3110,6 +3247,7 @@ function starworksBoom(){
   }
   // 浮现一句随机祝福（复用 BLESSINGS 池与 drawFloaters 样式）
   floaters.push({ text: pick(BLESSINGS), life: 3.8, max: 3.8 });
+  gyffTntSpawn();                       // gyff：一部分金色粒子短暂排成「TNT」再散开
   audio.fanfare();                        // 上行铃铛音阶，不新建 AudioContext
 }
 
@@ -3214,7 +3352,7 @@ function rpTap(pos){
     });
   }
   rpEnv.tear = 0;
-  if (RP.open('树上掉下个红包')) {
+  if (RP.open('gyff 的红包 · 上岸前的小运气')) {
     audio.fanfare();                        // 开奖铃（复用上行音阶）
   } else {
     rpEnv = null; rpSave();                 // 没额度：模块已自行提示，红包收掉
@@ -3366,6 +3504,159 @@ function rpDraw(){
   ctx.strokeStyle = 'rgba(245,196,86,.9)'; ctx.lineWidth = Math.max(1, w*0.04); ctx.stroke();
   ctx.restore();
 
+  ctx.restore();
+}
+
+/* ---------------------------- 15.6 gyff 专属彩蛋 ---------------------------- */
+/* 本节全部为新增：标识符一律 gyff / TNT 前缀，不改动上面任何既有逻辑。
+ *  1) 摇树有概率掉下一条金色小锦鲤，落到雪地闪一下再消失（纯视觉）；
+ *  2) 星光烟花触发时，一部分金色粒子在 0.8 秒内短暂排成「TNT」再散开
+ *     （固定点位表，不引入任何字体渲染依赖）。
+ * 两者都不计入饰品 / 灯串 / 里程碑 / 红包的任何数值。 */
+
+var gyffKoi = [];
+
+function gyffKoiDrop(){
+  if (!P) return;
+  var pt = randomTreePoint(8);
+  var sp = treeToScreen(pt.x, pt.y);
+  gyffKoi.push({
+    x: sp.x, y: sp.y,
+    vx: rand(-26, 26), vy: rand(-46, -12),
+    size: clamp(P.maxHalf*0.055, 9, 16),
+    ph: rand(0, TAU),
+    ground: scenery.hy + rand(14, 46),
+    mode: 'fall', t: 0, a: 1
+  });
+}
+
+function gyffKoiUpdate(dt){
+  for (var i = gyffKoi.length - 1; i >= 0; i--){
+    var k = gyffKoi[i];
+    if (k.mode === 'fall'){
+      k.vy += 320*dt;
+      k.x += (k.vx + Math.sin(state.time*6 + k.ph)*26) * dt;
+      k.y += k.vy * dt;
+      if (k.y >= k.ground) { k.y = k.ground; k.mode = 'glow'; k.t = 0; }
+    } else {
+      k.t += dt;
+      k.a = clamp(1.25 - k.t, 0, 1);
+      if (k.t > 1.25) gyffKoi.splice(i, 1);
+    }
+  }
+}
+
+function gyffKoiDraw(){
+  for (var i = 0; i < gyffKoi.length; i++){
+    var k = gyffKoi[i], s = k.size;
+    var tilt = 0;
+    if (k.mode === 'fall') tilt = clamp(k.vy*0.0016, -0.5, 0.9) + Math.sin(state.time*7 + k.ph)*0.12;
+    ctx.save();
+    ctx.translate(k.x, k.y);
+    ctx.rotate(tilt);
+    ctx.globalAlpha = k.a;
+    // 金色光晕
+    var gg = ctx.createRadialGradient(0, 0, 0, 0, 0, s*2.6);
+    gg.addColorStop(0, 'rgba(255,220,120,.5)');
+    gg.addColorStop(1, 'rgba(255,200,90,0)');
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, 0, s*2.6, 0, TAU); ctx.fill();
+    // 尾鳍
+    ctx.fillStyle = '#e8a63c';
+    ctx.beginPath();
+    ctx.moveTo(-s*0.7, 0); ctx.lineTo(-s*1.5, -s*0.55);
+    ctx.lineTo(-s*1.2, 0); ctx.lineTo(-s*1.5, s*0.55);
+    ctx.closePath(); ctx.fill();
+    // 身体
+    var bg = ctx.createLinearGradient(0, -s*0.6, 0, s*0.6);
+    bg.addColorStop(0, '#ffe9a8'); bg.addColorStop(0.55, '#f5c456'); bg.addColorStop(1, '#c98a1e');
+    ctx.beginPath(); ctx.ellipse(0, 0, s, s*0.58, 0, 0, TAU); ctx.fillStyle = bg; ctx.fill();
+    ctx.strokeStyle = 'rgba(120,66,8,.5)'; ctx.lineWidth = Math.max(0.6, s*0.07); ctx.stroke();
+    // 背鳍 + 眼睛
+    ctx.fillStyle = '#e8a63c';
+    ctx.beginPath();
+    ctx.moveTo(-s*0.1, -s*0.5);
+    ctx.quadraticCurveTo(s*0.15, -s*0.95, s*0.4, -s*0.45);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#3a2600';
+    ctx.beginPath(); ctx.arc(s*0.55, -s*0.08, s*0.11, 0, TAU); ctx.fill();
+    ctx.restore();
+    // 落地：扩散涟漪 + 十字星芒闪一下
+    if (k.mode === 'glow'){
+      var t = clamp(k.t/1.25, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = (1 - t)*0.9;
+      ctx.strokeStyle = 'rgba(255,233,168,.8)'; ctx.lineWidth = 1.4;
+      var rw = s*(1 + t*3.4);
+      ctx.beginPath(); ctx.ellipse(k.x, k.y + s*0.5, rw, rw*0.32, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,246,208,.9)';
+      var ray = s*(1.2 + t*1.8);
+      ctx.beginPath();
+      ctx.moveTo(k.x - ray, k.y); ctx.lineTo(k.x + ray, k.y);
+      ctx.moveTo(k.x, k.y - ray); ctx.lineTo(k.x, k.y + ray);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+/* 烟花拼字：「TNT」固定点位表（单位坐标，x -4..4，y -2..2） */
+var gyffTnt = [];
+var TNT_WORD = [
+  [-4,-2],[-3,-2],[-2,-2],[-3,-1],[-3,0],[-3,1],[-3,2],
+  [-1,-2],[-1,-1],[-1,0],[-1,1],[-1,2],[-0.5,-1],[0,0],[0.5,1],[1,-2],[1,-1],[1,0],[1,1],[1,2],
+  [2,-2],[3,-2],[4,-2],[3,-1],[3,0],[3,1],[3,2]
+];
+
+function gyffTntSpawn(){
+  if (!P) return;
+  var u = clamp(P.starR*0.5, 7, 15);
+  var cx = 0, cy = P.starY + P.starR*4.2;
+  for (var i = 0; i < TNT_WORD.length; i++){
+    var a = rand(0, TAU);
+    gyffTnt.push({
+      sx: cx + Math.cos(a)*P.starR*0.4, sy: P.starY + Math.sin(a)*P.starR*0.4,
+      x: cx, y: P.starY,
+      tx: cx + TNT_WORD[i][0]*u, ty: cy + TNT_WORD[i][1]*u,
+      vx: rand(-80, 80), vy: rand(-120, -20),
+      t: 0, a: 1,
+      r: rand(1.7, 2.7)*clamp(P.scale, 0.7, 1.2),
+      color: pick(['#ffd166','#ffe9a8','#fff6d8'])
+    });
+  }
+}
+
+function gyffTntUpdate(dt){
+  for (var i = gyffTnt.length - 1; i >= 0; i--){
+    var p = gyffTnt[i];
+    p.t += dt;
+    if (p.t >= 0.8){
+      if (p.t > 1.7) { gyffTnt.splice(i, 1); continue; }
+      p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 150*dt;
+      p.a = clamp(1 - (p.t - 0.8)/0.9, 0, 1);
+    } else {
+      var k = clamp(p.t/0.3, 0, 1);
+      var e = 1 - Math.pow(1 - k, 3);
+      var jit = k >= 1 ? 0.8 : 0;
+      p.x = lerp(p.sx, p.tx, e) + Math.sin(state.time*14 + p.tx)*jit;
+      p.y = lerp(p.sy, p.ty, e) + Math.cos(state.time*12 + p.ty)*jit;
+      p.a = 1;
+    }
+  }
+}
+
+function gyffTntDraw(){
+  if (!gyffTnt.length) return;
+  ctx.save();
+  for (var i = 0; i < gyffTnt.length; i++){
+    var p = gyffTnt[i];
+    ctx.globalAlpha = clamp(p.a, 0, 1);
+    var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r*4);
+    g.addColorStop(0, rgba(p.color, 0.85));
+    g.addColorStop(1, rgba(p.color, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r*4, 0, TAU); ctx.fill();
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+  }
   ctx.restore();
 }
 

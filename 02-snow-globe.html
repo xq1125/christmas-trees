@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>雪花玻璃球里的圣诞树 · 摇一摇，许个愿</title>
+<title>给 ycx 的雪花玻璃球 · ENGENE 一定上岸</title>
 <style>
   /* ===== 全局配色：统一圣诞夜色（墨蓝→松青）+ 暖金 + 圣诞红 + 松绿 ===== */
   :root{
@@ -79,6 +79,14 @@
   header p{
     margin:4px 0 0; font-size:clamp(11px,1.8vw,13px); color:rgba(201,220,240,.82); letter-spacing:.04em;
     text-shadow:0 1px 6px rgba(0,0,0,.5);
+  }
+  /* 专属铭牌：To ycx · 一定上岸（金色渐变字，与标题同款工艺） */
+  header .ycx-name{
+    margin:5px 0 0; font-size:clamp(13px,2.2vw,17px); font-weight:700; letter-spacing:.14em;
+    background:linear-gradient(180deg, #ffe9a8 8%, #f5c456 55%, #c98a2e 95%);
+    -webkit-background-clip:text; background-clip:text;
+    color:transparent;
+    filter:drop-shadow(0 2px 8px rgba(245,196,86,.35)) drop-shadow(0 1px 3px rgba(0,0,0,.6));
   }
   .holly{position:relative; display:inline-block; width:30px; height:18px; vertical-align:-3px; margin:0 8px;}
   .holly::before,.holly::after{
@@ -226,6 +234,7 @@
 
 <header>
   <h1><span class="holly" aria-hidden="true"><b></b></span>雪花玻璃球里的圣诞树<span class="holly" aria-hidden="true"><b></b></span></h1>
+  <p class="ycx-name">To ycx · 一定上岸</p>
   <p>握住玻璃球甩一甩，让雪落满整座山谷；再许个愿，把它挂在树上。</p>
 </header>
 
@@ -235,9 +244,10 @@
 <div class="panel">
   <div class="row">
     <form class="wish-form" id="wishForm" autocomplete="off">
-      <input type="text" id="wishInput" maxlength="28" placeholder="写下你的小心愿，比如：愿所念之人平安" aria-label="许愿内容">
+      <input type="text" id="wishInput" maxlength="28" placeholder="写下你的小心愿，比如：ycx 一定上岸" aria-label="许愿内容">
       <button type="submit" class="primary" id="wishBtn">许个愿</button>
     </form>
+    <button type="button" id="enhWishBtn" title="随机抽一条 ENGENE 愿望">🎴 抽一句愿望</button>
   </div>
   <div class="row">
     <button type="button" id="atmoBtn">🌌 夜晚</button>
@@ -346,10 +356,10 @@ function resize(){
 window.addEventListener('resize', resize);
 resize();
 
-/* ---------------------------- 氛围（夜晚/黄昏/极光） ---------------------------- */
+/* ---------------------------- 氛围（夜晚/黄昏/血月） ---------------------------- */
 
-var ATMO = ['night', 'dusk', 'aurora'];
-var ATMO_LABEL = { night:'🌌 夜晚', dusk:'🌇 黄昏', aurora:'🌠 极光' };
+var ATMO = ['night', 'dusk', 'blood'];
+var ATMO_LABEL = { night:'🌌 夜晚', dusk:'🌇 黄昏', blood:'🩸 血月' };
 var atmo = 'night';
 
 /* ---------------------------- 积雪高度图 ---------------------------- */
@@ -686,6 +696,7 @@ function react(obj){
     var h = houses[obj.idx];
     h.lit = !h.lit; h.pulse = 1;
     playNote(h.lit ? 880 : 392, 0, 0.7, 0.14);
+    if(h.lit) playNote(1567.98, 0.09, 0.22, 0.07);   // 新增：尖牙闪过的轻「叮」
   }
 }
 
@@ -832,7 +843,7 @@ var rpPacket = { active:false, state:'idle',        // idle | emerging | out | t
                  u:0, v:0, emerge:0, t:0, ph:rand(0, TAU) };
 var rpPtr = { down:false, moved:0, x:0, y:0, onPacket:false };
 var rpQuotaInit = false;
-var RP_TITLE = '雪里摇出来一个红包';
+var RP_TITLE = 'ycx 的红包 · 上岸前的小运气';
 
 function rpHasRP(){
   return typeof RP !== 'undefined' && RP && typeof RP.open === 'function';
@@ -1067,6 +1078,236 @@ canvas.addEventListener('pointerup', function(ev){
 });
 canvas.addEventListener('pointercancel', function(){ rpPtr.down = false; });
 
+/* ---------------------------- 新增：ENHYPEN × ycx 专属个性化 ---------------------------- */
+/* 本区块全部为新增（enh / ycx 前缀标识符），只添加新状态与新绘制，
+ * 不改动原有摇球物理 / 积雪高度图逻辑 / 氛围切换 / 红包流程。 */
+
+/* —— ① 连字符雪脊：给积雪高度图加一个平缓的中央隆起偏置 ——
+ * 实现方式：只「把雪往脊目标推高」，从不主动削雪。摇动时本区块把脊强度
+ * 降到 0（不再托举），原有 shake() 的震松扬雪 + smoothSnow 压实让脊自然塌掉；
+ * 静置后脊强度缓慢长回，配合落雪重新堆出「中间高、两边低」的连字符形。
+ * 呼应团名的连字符：少年们相连、一起成长。 */
+var enhRidgeK = 0.6;                     // 脊强度 0~1（初始半成形，之后随摇动/静置变化）
+var enhRidgeAmp = 0.20;                  // 脊峰值高度（归一化，仍低于 SNOW_MAX；需高过底座前缘才看得见）
+function enhRidgeProfile(u){
+  var a = Math.abs(u);
+  var plateau = 0.30, taper = 0.22;      // 中央平台 + 两侧平滑收坡
+  if(a <= plateau) return 1;
+  if(a >= plateau + taper) return 0;
+  var t = (a - plateau) / taper;
+  return 0.5 + 0.5 * Math.cos(t * Math.PI);
+}
+function enhUpdateRidge(dt){
+  // 只观察球体晃动速度（与能量条同款做法），不干预任何原有物理
+  var gv = Math.abs(globe.oxv) + Math.abs(globe.oyv) + Math.abs(globe.orotv) * 12;
+  if(gv > 6){
+    enhRidgeK = Math.max(0, enhRidgeK - dt * (0.6 + gv * 0.02));   // 摇动：脊被震松
+  }else{
+    enhRidgeK = Math.min(1, enhRidgeK + dt * 0.05);                // 静置：慢慢重新长回
+  }
+  for(var i = 0; i < COLS; i++){
+    var u = -FLOOR_U + (2 * FLOOR_U) * i / (COLS - 1);
+    var tgt = enhRidgeAmp * enhRidgeK * enhRidgeProfile(u);
+    if(snow[i] < tgt) snow[i] = Math.min(SNOW_MAX, snow[i] + (tgt - snow[i]) * Math.min(1, dt * 0.9) + 0.004 * dt);
+  }
+}
+function enhRidgeGloss(){
+  // 脊顶高光：一条贴脊的柔白带 + 三粒暖金闪点（随脊强度淡入淡出）
+  if(enhRidgeK < 0.08) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = (0.55 + 0.25 * Math.sin(time * 0.8)) * enhRidgeK;
+  ctx.strokeStyle = 'rgba(255,255,255,.9)';
+  ctx.lineWidth = Math.max(2, R * 0.016);
+  ctx.beginPath();
+  var pen = false;
+  for(var i = 0; i < COLS; i++){
+    var u = -FLOOR_U + (2 * FLOOR_U) * i / (COLS - 1);
+    if(enhRidgeProfile(u) < 0.3){ pen = false; continue; }
+    var x = cx + u * R, y = cy + (FLOOR_V - snow[i]) * R - 1.5;
+    if(!pen){ ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  for(var g0 = 0; g0 < 3; g0++){
+    var gu = -0.24 + g0 * 0.24;
+    var tw = Math.sin(time * 2.2 + g0 * 2.1);
+    if(tw <= 0.1) continue;
+    var gx = cx + gu * R, gy = cy + (FLOOR_V - snowAt(clamp(gu, -FLOOR_U, FLOOR_U))) * R - 2.5;
+    ctx.fillStyle = 'rgba(255,233,168,' + (0.75 * tw * enhRidgeK).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(gx, gy, Math.max(1, R * 0.008), 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* —— ② 血月夜（第三档氛围）：血红月亮 + 暗晕，吸血鬼概念 Bite Me —— */
+function enhDrawBloodMoon(){
+  var mx = W * 0.82, my = H * 0.16, mr = Math.min(W, H) * 0.05;
+  mr = clamp(mr, 22, 54);
+  var breathe = 0.85 + 0.15 * Math.sin(time * 0.6);
+  // 暗红大光晕
+  var halo = ctx.createRadialGradient(mx, my, mr * 0.4, mx, my, mr * 3.4);
+  halo.addColorStop(0, 'rgba(205,70,80,' + (0.24 * breathe).toFixed(3) + ')');
+  halo.addColorStop(0.5, 'rgba(140,30,55,.10)');
+  halo.addColorStop(1, 'rgba(90,16,40,0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(mx, my, mr * 3.4, 0, TAU); ctx.fill();
+  // 月面：深绯红渐变
+  var mg = ctx.createRadialGradient(mx - mr*0.25, my - mr*0.28, mr*0.15, mx, my, mr);
+  mg.addColorStop(0, '#c9556a'); mg.addColorStop(0.55, '#93243a'); mg.addColorStop(1, '#5c1024');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.fill();
+  // 暗色月海
+  ctx.fillStyle = 'rgba(46,6,20,.5)';
+  [[-0.3,0.12,0.17],[0.24,-0.22,0.12],[0.12,0.34,0.15],[-0.08,-0.36,0.09],[0.34,0.16,0.08]].forEach(function(c){
+    ctx.beginPath(); ctx.arc(mx + c[0]*mr, my + c[1]*mr, c[2]*mr, 0, TAU); ctx.fill();
+  });
+  // 边缘暗晕：吸血鬼月的一圈黑边
+  var rim = ctx.createRadialGradient(mx, my, mr * 0.62, mx, my, mr);
+  rim.addColorStop(0, 'rgba(16,2,10,0)');
+  rim.addColorStop(1, 'rgba(16,2,10,.55)');
+  ctx.fillStyle = rim;
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(225,90,100,' + (0.30 * breathe).toFixed(3) + ')';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(mx, my, mr + 1.5, 0, TAU); ctx.stroke();
+}
+
+/* Q 版小蝙蝠：大头圆翅小白眼，扇动翅膀缓慢飘过飘雪（可爱版，不恐怖） */
+var enhBats = [];
+for(var eb0 = 0; eb0 < 6; eb0++){
+  enhBats.push({
+    x: Math.random() * 1280, y: 0.08 + Math.random() * 0.4,
+    s: rand(7, 12), sp: rand(16, 36), dir: Math.random() < 0.5 ? -1 : 1,
+    ph: rand(0, TAU), fl: rand(2.4, 3.6), bob: rand(0.5, 1.1)
+  });
+}
+function enhDrawBats(dt){
+  for(var i = 0; i < enhBats.length; i++){
+    var b = enhBats[i];
+    b.x += b.dir * b.sp * dt;
+    if(b.x > W + 40) b.x = -40;
+    if(b.x < -40) b.x = W + 40;
+    var x = b.x, y = b.y * H + Math.sin(time * b.bob + b.ph) * 12;
+    var wy = Math.sin(time * b.fl * 2.2 + b.ph) * b.s * 0.55;   // 扇翅偏移
+    ctx.save();
+    ctx.translate(x, y);
+    // 一点暗红背辉，让剪影在血月夜空里可读
+    var eb = ctx.createRadialGradient(0, 0, 1, 0, 0, b.s * 2.4);
+    eb.addColorStop(0, 'rgba(200,60,80,.16)');
+    eb.addColorStop(1, 'rgba(200,60,80,0)');
+    ctx.fillStyle = eb;
+    ctx.beginPath(); ctx.arc(0, 0, b.s * 2.4, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = '#3a1430';
+    // 双翅
+    ctx.beginPath();
+    ctx.moveTo(-b.s * 0.3, 0);
+    ctx.quadraticCurveTo(-b.s * 1.1, -b.s * 0.5 + wy, -b.s * 1.7, -b.s * 0.15 + wy);
+    ctx.quadraticCurveTo(-b.s * 1.15, b.s * 0.25, -b.s * 0.3, b.s * 0.28);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(b.s * 0.3, 0);
+    ctx.quadraticCurveTo(b.s * 1.1, -b.s * 0.5 + wy, b.s * 1.7, -b.s * 0.15 + wy);
+    ctx.quadraticCurveTo(b.s * 1.15, b.s * 0.25, b.s * 0.3, b.s * 0.28);
+    ctx.closePath(); ctx.fill();
+    // 身体 + 大头 + 尖耳
+    ctx.beginPath(); ctx.ellipse(0, b.s * 0.18, b.s * 0.42, b.s * 0.5, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -b.s * 0.42, b.s * 0.4, 0, TAU); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-b.s * 0.3, -b.s * 0.62); ctx.lineTo(-b.s * 0.16, -b.s * 0.95); ctx.lineTo(-b.s * 0.05, -b.s * 0.66);
+    ctx.moveTo(b.s * 0.3, -b.s * 0.62); ctx.lineTo(b.s * 0.16, -b.s * 0.95); ctx.lineTo(b.s * 0.05, -b.s * 0.66);
+    ctx.closePath(); ctx.fill();
+    // 小白眼（Q 版点睛）
+    ctx.fillStyle = 'rgba(255,240,240,.9)';
+    ctx.beginPath(); ctx.arc(-b.s * 0.14, -b.s * 0.44, Math.max(0.7, b.s * 0.07), 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(b.s * 0.14, -b.s * 0.44, Math.max(0.7, b.s * 0.07), 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* —— ③ 上岸彩蛋：红包露出时，旁边浮出一只金色小纸船停在雪面轻轻起伏 —— */
+var enhBoat = { active:false, a:0, u:0, ph:0 };
+function enhUpdateBoat(dt){
+  var want = rpPacket.active && (rpPacket.state === 'emerging' || rpPacket.state === 'out');
+  if(want && !enhBoat.active){
+    enhBoat.active = true;
+    enhBoat.u = clamp(rpPacket.u + (rpPacket.u < 0 ? 0.20 : -0.20), -0.30, 0.30);  // 停在脊上、红包内侧，不被底座挡住
+    enhBoat.ph = rand(0, TAU);
+    try{
+      if(typeof RP !== 'undefined' && RP && RP.toast) RP.toast('⛵ 岸就在前面');
+    }catch(e){ /* 忽略 */ }
+  }
+  if(want){
+    enhBoat.a = Math.min(1, enhBoat.a + dt / 0.9);
+  }else{
+    enhBoat.a = Math.max(0, enhBoat.a - dt / 0.8);
+    if(enhBoat.a <= 0) enhBoat.active = false;
+  }
+}
+function enhDrawBoat(){
+  if(enhBoat.a <= 0.01) return;
+  var u = clamp(enhBoat.u, -FLOOR_U, FLOOR_U);
+  var surf = FLOOR_V - snowAt(u);
+  var bob = Math.sin(time * 1.6 + enhBoat.ph) * 0.012;          // 轻轻起伏
+  var x = cx + u * R, y = cy + (surf + bob) * R;
+  var w = R * 0.11;
+  ctx.save();
+  ctx.globalAlpha = enhBoat.a;
+  ctx.translate(x, y);
+  ctx.rotate(Math.sin(time * 1.1 + enhBoat.ph) * 0.05);
+  // 金色柔光
+  var gl = ctx.createRadialGradient(0, -w*0.25, 1, 0, -w*0.25, w*1.4);
+  gl.addColorStop(0, 'rgba(255,233,168,.35)');
+  gl.addColorStop(1, 'rgba(255,233,168,0)');
+  ctx.fillStyle = gl;
+  ctx.beginPath(); ctx.arc(0, -w*0.25, w*1.4, 0, TAU); ctx.fill();
+  // 纸船船身（折纸梯形，金色渐变）
+  var bg = ctx.createLinearGradient(-w/2, -w*0.35, w/2, 0);
+  bg.addColorStop(0, '#ffe9a8'); bg.addColorStop(0.5, '#f5c456'); bg.addColorStop(1, '#c98a2e');
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.moveTo(-w*0.55, -w*0.30); ctx.lineTo(w*0.55, -w*0.30);
+  ctx.lineTo(w*0.34, 0); ctx.lineTo(-w*0.34, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,72,24,.8)'; ctx.lineWidth = Math.max(0.8, R * 0.004);
+  ctx.stroke();
+  // 两只三角船帆（折痕感）
+  ctx.beginPath();
+  ctx.moveTo(0, -w*0.30); ctx.lineTo(0, -w*0.78); ctx.lineTo(w*0.30, -w*0.30);
+  ctx.closePath(); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, -w*0.30); ctx.lineTo(0, -w*0.70); ctx.lineTo(-w*0.24, -w*0.30);
+  ctx.closePath(); ctx.fillStyle = '#f5c456'; ctx.fill(); ctx.stroke();
+  // 船底一圈雪：像停在雪面上
+  ctx.fillStyle = 'rgba(240,248,255,.9)';
+  ctx.beginPath(); ctx.ellipse(0, 0, w*0.6, w*0.1, 0, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
+/* —— ④ 许愿卡文案池：ENGENE / 上岸 —— */
+var enhWISH_POOL = [
+  '你是我的引擎',
+  '相连的我们一定上岸',
+  'Future Perfect，Future You',
+  'Bite Me 之前先上岸',
+  'ENGENE 和你，一起成长',
+  '像连字符一样，连着你和我',
+  'Drunk-Dazed，也向着岸走',
+  '这一次，把录取通知书拿走',
+  'Sweet Venom，上岸最甜',
+  'ycx 一定上岸！'
+];
+var enhWishBtn = document.getElementById('enhWishBtn');
+if(enhWishBtn){
+  enhWishBtn.addEventListener('click', function(){
+    ensureAudio();
+    wishInput.value = enhWISH_POOL[(Math.random() * enhWISH_POOL.length) | 0];
+    wishInput.focus();
+    playChime([987.77, 1318.51], 0.08, 0.12);   // 抽卡轻音（复用音乐盒，不新建 AudioContext）
+  });
+}
+
 /* ---------------------------- 指针事件（鼠标 + 触摸统一） ---------------------------- */
 
 canvas.addEventListener('pointerdown', function(ev){
@@ -1157,7 +1398,7 @@ window.addEventListener('keydown', function(ev){
   }
   else if(k === '1'){ setAtmo('night'); }
   else if(k === '2'){ setAtmo('dusk'); }
-  else if(k === '3'){ setAtmo('aurora'); }
+  else if(k === '3'){ setAtmo('blood'); }
   else if(k === 's' || k === 'S'){ toggleAuto(); }
   else if(k === 'q' || k === 'Q'){ goQuiet(); }
   else if(k === 'm' || k === 'M'){ toggleSound(); }
@@ -1374,6 +1615,21 @@ for(var tl0 = 0; tl0 < 16; tl0++){
     col:tl0 % 4, ph:rand(0, TAU)
   });
 }
+/* ENHYPEN 六人印象色（粉丝从 2020 年服装定下的应援色）：
+ * 把树上 6 颗小彩灯换成成员色，各自节奏呼吸；其余 10 颗保持原样。 */
+var enhMEMBERS = [
+  { name:'Jungwon',  glass:'#ffd95e', glow:'rgba(255,217,94,'  },   // 祯元 · 黄
+  { name:'Jay',      glass:'#48e08a', glow:'rgba(72,224,138,'  },   // 综星 · 绿
+  { name:'Jake',     glass:'#ff9f45', glow:'rgba(255,159,69,'  },   // 载伦 · 橙
+  { name:'Sunghoon', glass:'#5aa8ff', glow:'rgba(90,168,255,'  },   // 成训 · 蓝
+  { name:'Sunoo',    glass:'#ff9ec3', glow:'rgba(255,158,195,' },   // 善禹 · 粉
+  { name:'Ni-ki',    glass:'#b58cff', glow:'rgba(181,140,255,' }    // 西村力 · 紫
+];
+for(var em0 = 0; em0 < enhMEMBERS.length; em0++){
+  var eml = treeLights[em0 * 2 + 1];
+  eml.enhCol = enhMEMBERS[em0];
+  eml.enhSp = 1.7 + em0 * 0.35;   // 每人呼吸频率略不同
+}
 /* 球外底座旁的礼物盒（dx=相对球心的横向偏移 / 尺寸 / 配色） */
 var gifts = [
   { dx:-1.30, w:0.30, h:0.24, box:'#c22e25', dk:'#7c1712', rib:'#f5c456', bow:true  },
@@ -1388,6 +1644,8 @@ function drawSky(){
     g.addColorStop(0, '#04101c'); g.addColorStop(0.55, '#0a2136'); g.addColorStop(1, '#123a4a');
   }else if(atmo === 'dusk'){
     g.addColorStop(0, '#0a1a2e'); g.addColorStop(0.45, '#33284a'); g.addColorStop(0.78, '#7c3f55'); g.addColorStop(1, '#c9714b');
+  }else if(atmo === 'blood'){
+    g.addColorStop(0, '#140610'); g.addColorStop(0.55, '#2b0c1e'); g.addColorStop(1, '#41152c');
   }else{
     g.addColorStop(0, '#04101c'); g.addColorStop(0.6, '#0a2136'); g.addColorStop(1, '#10333f');
   }
@@ -1443,7 +1701,9 @@ function drawSky(){
   ctx.globalAlpha = 1;
 
   if(atmo === 'aurora') drawAurora();
-  if(atmo !== 'dusk') drawMoon(); else drawLowSun();
+  if(atmo === 'blood') enhDrawBloodMoon();
+  else if(atmo !== 'dusk') drawMoon();
+  else drawLowSun();
   drawSleigh();
 
   drawStringLights(); // 画面顶部灯串
@@ -1964,6 +2224,7 @@ function drawSnowGround(){
     ctx.fillStyle = 'rgba(255,255,255,' + (0.9 * tw).toFixed(3) + ')';
     ctx.beginPath(); ctx.arc(sxx, syy, sr * 0.5, 0, TAU); ctx.fill();
   }
+  enhRidgeGloss();   // 新增：连字符雪脊的脊顶高光
 }
 
 function drawTree(){
@@ -2038,8 +2299,8 @@ function drawTree(){
     var lyy = -h * (0.1 + lt.t * 0.76);
     var halfW = w * 0.5 * (1 - lt.t * 0.62) * 0.82;
     var lxx = lt.side * halfW * lt.off;
-    var lc = bulbCols[lt.col];
-    var lb = 0.45 + 0.55 * Math.sin(time * 2.2 + lt.ph);
+    var lc = lt.enhCol || bulbCols[lt.col];
+    var lb = 0.45 + 0.55 * Math.sin(time * (lt.enhSp || 2.2) + lt.ph);
     var lr = h * 0.016;
     var lg = ctx.createRadialGradient(lxx, lyy, 0.5, lxx, lyy, lr * 4);
     lg.addColorStop(0, lc.glow + (0.55 * lb).toFixed(3) + ')');
@@ -2099,6 +2360,13 @@ function drawTree(){
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.9)';
   ctx.beginPath(); ctx.arc(0, sy, h * 0.02, 0, TAU); ctx.fill();
+  // 树顶星下方极小字：ENGENE（粉丝名，既是引擎也含基因之意）
+  ctx.font = '700 ' + Math.max(5, h * 0.038) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(10,30,20,.55)';
+  ctx.fillText('ENGENE', 0.5, sy + h * 0.145 + 0.5);
+  ctx.fillStyle = 'rgba(255,233,168,.85)';
+  ctx.fillText('ENGENE', 0, sy + h * 0.145);
   ctx.restore();
 }
 
@@ -2330,6 +2598,19 @@ function drawHouse(hs){
   ctx.moveTo(wx - winW/2, wy + winH/2); ctx.lineTo(wx + winW/2, wy + winH/2);
   ctx.lineWidth = Math.max(0.8, w*0.035);
   ctx.stroke();
+  // ENHYPEN 彩蛋：窗刚被点亮的瞬间，窗里闪过一对 Q 版小尖牙（Bite Me）
+  if(lit && hs.pulse > 0.3){
+    var enhFangA = clamp((hs.pulse - 0.3) / 0.7, 0, 1);
+    var efw = winW * 0.16, efh = winH * 0.34;
+    var efy = wy + winH * 0.16;
+    ctx.fillStyle = 'rgba(255,255,255,' + (0.92 * enhFangA).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(wx - efw * 1.15, efy); ctx.lineTo(wx - efw * 0.15, efy); ctx.lineTo(wx - efw * 0.65, efy + efh);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(wx + efw * 0.15, efy); ctx.lineTo(wx + efw * 1.15, efy); ctx.lineTo(wx + efw * 0.65, efy + efh);
+    ctx.closePath(); ctx.fill();
+  }
   // 窗台积雪
   ctx.fillStyle = '#eef6ff';
   ctx.fillRect(wx - winW/2 - w*0.04, wy + winH, winW + w*0.08, hh * 0.05);
@@ -2578,11 +2859,14 @@ function frame(ts){
   updateGlobeMotion(dt);
   updateWishes(dt);
   rpUpdate(dt);              // 新增：摇动能量 & 红包状态推进
+  enhUpdateRidge(dt);        // 新增：连字符雪脊偏置
+  enhUpdateBoat(dt);         // 新增：上岸小船状态
 
   // ---- 渲染 ----
   ctx.clearRect(0, 0, W, H);
   drawSky();
   drawOuterSnow(dt, false);   // 远景 + 中景雪（球后）
+  if(atmo === 'blood') enhDrawBats(dt);   // 新增：血月夜 Q 版小蝙蝠混在飘雪里
 
   // 球体整体（含晃动偏移）
   ctx.save();
@@ -2595,6 +2879,8 @@ function frame(ts){
   var ig = ctx.createLinearGradient(0, cy - R, 0, cy + R);
   if(atmo === 'dusk'){
     ig.addColorStop(0, '#3d2b55'); ig.addColorStop(0.6, '#54406b'); ig.addColorStop(1, '#6b5580');
+  }else if(atmo === 'blood'){
+    ig.addColorStop(0, '#200a18'); ig.addColorStop(0.6, '#2e1226'); ig.addColorStop(1, '#43203a');
   }else{
     ig.addColorStop(0, '#0a1e30'); ig.addColorStop(0.6, '#123248'); ig.addColorStop(1, '#1c4a60');
   }
@@ -2606,6 +2892,7 @@ function frame(ts){
   drawTree();
   drawSnowman();
   rpDrawPacket();            // 新增：雪里露出的红包（球内裁剪区，玻璃/底座之前）
+  enhDrawBoat();             // 新增：上岸金色小纸船（停在红包旁，纯视觉）
   drawWishCards();
   drawParticles();
   drawConfetti();   // 新增：亮片画在球内裁剪区里，天然不会画出球外

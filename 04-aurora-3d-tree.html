@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>极光 3D 粒子圣诞树 · 拖拽旋转 + 灯光秀</title>
+<title>给 djl 的 3D 灯光树 · 一路顺风</title>
 <style>
   /* ===== 全局：圣诞夜深蓝底 + 暖金 / 圣诞红 / 松绿 / 雪青 ===== */
   * { box-sizing: border-box; }
@@ -50,6 +50,69 @@
   .brand span {
     display: block; margin-top: 3px; font-size: 11.5px; letter-spacing: .14em;
     color: rgba(196,222,242,.66); text-shadow: 0 1px 6px rgba(4,16,28,.9);
+  }
+  /* ===== djl 专属铭牌：送给她的题字，沿用标题同款金色渐变 ===== */
+  .brand .djl-to {
+    display: block; margin-bottom: 5px; font-size: 13.5px; font-weight: 700; letter-spacing: .06em;
+    background: linear-gradient(180deg, #fff3cf 4%, #f5c456 50%, #cf8b2c 96%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: #f5c456;
+    filter: drop-shadow(0 2px 9px rgba(4,16,28,.92));
+  }
+  /* 纸飞机 emoji 不吃渐变，单独给它暖金色，保证图标可见 */
+  .brand .djl-to i {
+    font-style: normal; -webkit-text-fill-color: initial; color: #ffd970;
+    margin-left: 3px; letter-spacing: 0;
+  }
+
+  /* ===== djl 行李牌 / 登机牌：挂在控制面板旁，值机信息实时更新 ===== */
+  .djl-tag {
+    position: fixed; right: 302px; top: 56px; z-index: 24;
+    width: 188px; pointer-events: none;
+    transform: rotate(-2.6deg); transform-origin: 50% -24px;
+  }
+  .djl-tag .djl-tag-str {                 /* 挂绳：从牌顶打孔一路系到画面上沿 */
+    position: absolute; left: 50%; top: -30px; width: 2px; height: 32px; margin-left: -1px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, rgba(245,196,86,.12), rgba(245,196,86,.78));
+  }
+  .djl-tag .djl-tag-card {
+    position: relative; padding: 19px 11px 9px; border-radius: 13px; text-align: center;
+    color: #43290c;
+    background:
+      repeating-linear-gradient(90deg, rgba(120,84,26,.05) 0 3px, rgba(255,255,255,0) 3px 7px),
+      linear-gradient(180deg, rgba(255,248,228,.95), rgba(242,224,188,.93) 56%, rgba(224,200,156,.93));
+    border: 2px solid rgba(245,196,86,.9);
+    box-shadow:
+      0 12px 28px rgba(0,0,0,.55), 0 0 24px rgba(245,196,86,.2),
+      inset 0 1px 0 rgba(255,255,255,.75), inset 0 -12px 20px rgba(150,110,50,.16);
+    backdrop-filter: blur(3px);
+  }
+  .djl-tag .djl-tag-hole {                /* 打孔 */
+    position: absolute; left: 50%; top: 7px; width: 9px; height: 9px; margin-left: -5.5px;
+    border-radius: 50%; background: #071522;
+    box-shadow: inset 0 0 0 1.6px rgba(120,84,26,.7), 0 1px 0 rgba(255,255,255,.6);
+  }
+  .djl-tag .djl-tag-hd {
+    font-size: 8.6px; font-weight: 700; letter-spacing: .2em; color: rgba(96,62,20,.72);
+  }
+  .djl-tag .djl-tag-to {
+    margin-top: 5px; font-size: 13px; font-weight: 800; line-height: 1.3; letter-spacing: .01em;
+    color: #33200a; max-height: 42px; overflow: hidden; word-break: break-all;
+  }
+  .djl-tag .djl-tag-to b {
+    font-weight: 800; letter-spacing: .16em; color: #8a5a12; margin-right: 4px;
+  }
+  .djl-tag .djl-tag-bar {                 /* 条码：纯 CSS 斜纹，零绘制开销 */
+    margin: 8px 0 6px; height: 13px; border-radius: 2px;
+    background: repeating-linear-gradient(90deg,
+      rgba(58,36,8,.82) 0 2px, rgba(58,36,8,0) 2px 4px,
+      rgba(58,36,8,.82) 4px 7px, rgba(58,36,8,0) 7px 9px,
+      rgba(58,36,8,.82) 9px 10px, rgba(58,36,8,0) 10px 14px,
+      rgba(58,36,8,.82) 14px 16px, rgba(58,36,8,0) 16px 19px);
+  }
+  .djl-tag .djl-tag-ft {
+    font-size: 8.8px; letter-spacing: .14em; color: rgba(96,62,20,.8);
   }
 
   /* ===== 控制面板：木质挂牌 + 顶部灯串缎带压边 ===== */
@@ -148,6 +211,22 @@
     background: radial-gradient(circle at 34% 28%, #fff8dc, #f5c456 56%, #a8642a);
     box-shadow: 0 0 11px rgba(245,196,86,.9);
   }
+  /* djl 目的地输入框：和面板里其它控件同一套木质暖金质感 */
+  input[type=text].djl-dest {
+    width: 100%; padding: 7px 10px; margin: 0; border-radius: 9px;
+    font: inherit; font-size: 12.5px; letter-spacing: .04em; color: #ffe9a8;
+    background: linear-gradient(180deg, rgba(0,0,0,.44), rgba(96,64,32,.24));
+    border: 1px solid rgba(245,196,86,.42);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.62), 0 0 10px rgba(245,196,86,.1);
+    outline: none; caret-color: #ffd970;
+  }
+  input[type=text].djl-dest:focus {
+    border-color: #ffe9a8; color: #fff8dc;
+    background: linear-gradient(180deg, rgba(0,0,0,.3), rgba(140,92,36,.3));
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.55), 0 0 16px rgba(245,196,86,.42);
+  }
+  input[type=text].djl-dest::placeholder { color: rgba(226,203,168,.44); }
+
   .row { display: flex; gap: 7px; }
   .btn {
     flex: 1; padding: 8px 0; border-radius: 10px; cursor: pointer; font-size: 12.5px;
@@ -205,6 +284,7 @@
   @media (max-width: 640px) {
     .panel { width: calc(100vw - 24px); max-height: 56vh; }
     .brand b { font-size: 16px; }
+    .djl-tag { right: auto; left: 12px; top: 44px; width: 158px; }
   }
 
   /* ======================================================================
@@ -256,8 +336,21 @@
 <a class="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
 
 <div class="brand">
+  <div class="djl-to">To djl · 一路顺风<i>✈️</i></div>
   <b>极光 · 3D 粒子圣诞树</b>
   <span>手写透视投影 / 无第三方库 / 灯光秀</span>
+</div>
+
+<!-- djl 专属：挂在控制面板旁的行李牌，目的地随输入框实时更新 -->
+<div class="djl-tag" id="djlTag" aria-hidden="true">
+  <div class="djl-tag-str"></div>
+  <div class="djl-tag-card">
+    <div class="djl-tag-hole"></div>
+    <div class="djl-tag-hd">BOARDING · 行李牌</div>
+    <div class="djl-tag-to"><b>TO:</b><span id="djlTagDest">你想去的任何地方</span></div>
+    <div class="djl-tag-bar"></div>
+    <div class="djl-tag-ft">djl · 一路顺风 · GATE ✈</div>
+  </div>
 </div>
 
 <div id="panelToggle" title="显示 / 隐藏控制面板">☰</div>
@@ -284,6 +377,12 @@
       <div class="chip gold" data-theme="2">赛博霓虹</div>
       <div class="chip gold" data-theme="3">复古暖棕</div>
     </div>
+  </div>
+
+  <div class="grp">
+    <label>目的地<span class="val">行李牌</span></label>
+    <input type="text" class="djl-dest" id="djlDest" maxlength="24"
+           autocomplete="off" spellcheck="false" placeholder="你想去的任何地方">
   </div>
 
   <div class="grp">
@@ -334,6 +433,9 @@
     按住 <kbd>Shift</kbd> = 指针引力拖尾<br>
     <kbd>空格</kbd> 自转 · <kbd>1-5</kbd> 模式 · <kbd>T</kbd> 主题 · <kbd>M</kbd> 静音 · <kbd>E</kbd> 引爆 · <kbd>Esc</kbd> 总览
     <div class="rp-tip">引爆重组有概率聚出红包 🧧 本树 <b id="rpQuotaN">1</b>/1 · 全站 <b id="rpGlobalN">0</b>/4</div>
+    <div class="rp-tip">重组还可能聚出纸飞机 ✈️ 或地球 🌍 —— 点它是「值机」，不开奖。<br>
+      双击画面除了换主题，还会盖下一个护照印章 🛂<br>
+      行李牌写哪儿，飞机就飞哪儿：签证秒过 · 行李不超重 · 转机不赶 · 落地记得报平安。</div>
   </div>
 </div>
 
@@ -1790,19 +1892,33 @@ function rpDraw(dt, brightK) {
   rpHY0 = ay - h * 0.5 - 10; rpHY1 = ay + h * 0.5 + 10;
 }
 
-/* 重组完成的一刻：还有额度 && 手上没有未拆的红包 && 命中概率 */
+/* 重组完成的一刻：还有额度 && 手上没有未拆的红包 && 命中概率
+   —— djl 版：命中之后三选一，红包概率最高（62%），其余是纸飞机与地球 */
 function rpMaybeSpawn() {
   if (rpLive) return;
-  if (typeof RP === 'undefined' || !RP.available || !RP.available()) return;
-  if (RP.isOpen && RP.isOpen()) return;
+  const rpOk = (typeof RP !== 'undefined' && RP.available && RP.available()) &&
+               !(RP.isOpen && RP.isOpen());
+  if (rpOk) {
+    if (Math.random() >= RP_CHANCE) return;
+    const r = Math.random();
+    if (r < 0.62) {
+      rpBuildSprites();
+      rpLive = 1; rpAge = 0; rpPh = Math.random() * 6.2832;
+      rpTapGuard = 0;
+      rpSpawnFormation();
+      rpChimeSoft();
+      rpSyncQuota();
+      toast('树顶聚出了一个红包 🧧 点它拆！');
+      return;
+    }
+    if (djlFLive) return;
+    djlSpawn(r < 0.81 ? 1 : 2);
+    return;
+  }
+  /* 红包额度已用完：纸飞机 / 地球仍以同样的概率聚出，彩蛋不打烊 */
+  if (djlFLive) return;
   if (Math.random() >= RP_CHANCE) return;
-  rpBuildSprites();
-  rpLive = 1; rpAge = 0; rpPh = Math.random() * 6.2832;
-  rpTapGuard = 0;
-  rpSpawnFormation();
-  rpChimeSoft();
-  rpSyncQuota();
-  toast('树顶聚出了一个红包 🧧 点它拆！');
+  djlSpawn(Math.random() < 0.5 ? 1 : 2);
 }
 
 /* 命中判定：优先于点击引爆 */
@@ -1815,7 +1931,7 @@ function rpOpenPacket() {
   if (!rpLive) return;
   const ax = rpAX, ay = rpAY;
   rpLive = 0; rpFLive = 0; rpAge = 0;
-  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('粒子聚成了一个红包') : false;
+  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('djl 的红包 · 一路顺风') : false;
   rpBurst(ax, ay, ok ? 1 : 0.55);                    // 失败分支：红包同样消散
   if (ok) rpChime();
   rpSyncQuota();
@@ -1854,6 +1970,462 @@ function rpChimeSoft() {
   const b = document.getElementById('rpClose');
   if (b) b.addEventListener('click', rpSyncQuota);
 })();
+
+/* ==========================================================================
+   djl 专属层 —— 目的地行李牌 / 树顶纸飞机 / 凝聚彩蛋（纸飞机 · 地球）/ 护照印章
+   本段全部为新增，标识符一律 djl / plane / passport 前缀。
+   性能：纸飞机 sprite 与两套造型点表都在启动时一次算完；轨迹、凝聚、迸散
+   全部是定长 Float32Array 池，每帧零对象、零数组、零渐变新建；
+   不活跃时（没有凝聚彩蛋 / 没有印章）只做一次布尔比较就返回，零遍历。
+   ========================================================================== */
+
+/* ---------------- 1) 目的地：输入框 ⇄ 行李牌 ⇄ localStorage ---------------- */
+const DJL_DEST_KEY = 'xmas_djl_dest';
+const DJL_DEST_DEF = '你想去的任何地方';
+const DJL_DEST_MAX = 24;
+let djlDest = DJL_DEST_DEF;
+
+function djlReadDest() {
+  let v = '';
+  try { v = localStorage.getItem(DJL_DEST_KEY); } catch (e) { v = ''; }
+  v = String(v === null || v === undefined ? '' : v).trim();
+  if (!v) return DJL_DEST_DEF;
+  return v.length > DJL_DEST_MAX ? v.slice(0, DJL_DEST_MAX) : v;
+}
+function djlWriteDest(v) {
+  try { localStorage.setItem(DJL_DEST_KEY, v); } catch (e) { /* 无痕模式下静默失败 */ }
+}
+function djlApplyDest(v) {
+  djlDest = v;
+  const t = document.getElementById('djlTagDest');
+  if (t) t.textContent = v;
+}
+/* 焦点在输入框 / 文本域里时，页面级快捷键一律让路（方向键、空格、1-5、T/G/M/E/R 都不抢） */
+function djlTyping(e) {
+  const t = (e && e.target) || document.activeElement;
+  if (!t || typeof t !== 'object') return false;
+  const tag = t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return t.isContentEditable === true;
+}
+function djlBindDest() {
+  const inp = document.getElementById('djlDest');
+  const v = djlReadDest();
+  djlApplyDest(v);
+  if (!inp) return;
+  inp.value = v === DJL_DEST_DEF ? '' : v;
+  inp.addEventListener('input', function () {
+    const raw = String(inp.value).slice(0, DJL_DEST_MAX);
+    const s = raw.trim();
+    djlApplyDest(s ? raw : DJL_DEST_DEF);
+    djlWriteDest(s);
+  });
+  inp.addEventListener('keydown', function (e) {
+    e.stopPropagation();                       // 双保险：事件根本到不了 window 的快捷键
+    if (e.key === 'Enter') { inp.blur(); toast('🛫 行李牌已写好 · 目的地：' + djlDest); }
+    else if (e.key === 'Escape') inp.blur();
+  });
+}
+
+/* ---------------- 2) 祝福语池 ---------------- */
+const DJL_WISHES = ['签证秒过', '行李不超重', '转机不赶', '落地记得报平安',
+                    '想去的地方都在脚下', '值机完成'];
+function djlWish() { return DJL_WISHES[(Math.random() * DJL_WISHES.length) | 0]; }
+
+/* ---------------- 3) 树顶纸飞机：离屏 sprite + 30 秒一圈的盘旋 + 淡金轨迹 ---------------- */
+const DJL_ORBIT = 30;                 // 约 30 秒沿树轴飞一圈回到原位
+const DJL_TRAIL = 26;                 // 轨迹环形缓冲长度（定长，永不新建）
+const DJL_TRAIL_STEP = 0.026;         // 每隔约 1.5° 轨道角采一个轨迹点（与帧率无关）
+const djlTrX = f32(DJL_TRAIL), djlTrY = f32(DJL_TRAIL), djlTrS = f32(DJL_TRAIL);
+let djlTrHead = 0, djlTrN = 0, djlTrLast = 0, djlAng = 0;
+let planeSpr = null;
+
+function makePlane() {
+  const s = 96, c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  const h = s / 2;
+  const rg = g.createRadialGradient(h, h, 0, h, h, h);
+  rg.addColorStop(0, 'rgba(255,246,214,0.40)');
+  rg.addColorStop(0.34, 'rgba(245,196,86,0.15)');
+  rg.addColorStop(1, 'rgba(245,196,86,0)');
+  g.fillStyle = rg; g.fillRect(0, 0, s, s);
+  /* 机头朝 +X 的纸飞机：上翼亮、下翼暗、中间一道折痕 */
+  const nx = 78, ny = h, b1x = 18, b1y = 24, mk = 44, b2x = 22, b2y = 74;
+  g.lineJoin = 'round';
+  const up = g.createLinearGradient(0, b1y, 0, h);
+  up.addColorStop(0, '#fffaf0'); up.addColorStop(0.55, '#ffeec2'); up.addColorStop(1, '#e9c375');
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(b1x, b1y); g.lineTo(mk, ny); g.closePath();
+  g.fillStyle = up; g.fill();
+  const dn = g.createLinearGradient(0, h, 0, b2y);
+  dn.addColorStop(0, '#f2d79c'); dn.addColorStop(1, '#b98a3c');
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(mk, ny); g.lineTo(b2x, b2y); g.closePath();
+  g.fillStyle = dn; g.fill();
+  g.strokeStyle = 'rgba(255,252,232,0.92)'; g.lineWidth = 1.7;
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(b1x, b1y); g.lineTo(mk, ny);
+  g.lineTo(b2x, b2y); g.closePath(); g.stroke();
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(mk, ny);
+  g.strokeStyle = 'rgba(140,94,32,0.8)'; g.lineWidth = 1.3; g.stroke();
+  return c;
+}
+
+function djlTrailDraw(brightK) {
+  if (!djlTrN) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < djlTrN; i++) {
+    const idx = (djlTrHead - 1 - i + DJL_TRAIL * 2) % DJL_TRAIL;   // 0 = 最新
+    const k = 1 - i / DJL_TRAIL;
+    const a = k * k * 0.42 * brightK;
+    if (a < 0.02) continue;
+    const s = djlTrS[idx] * (0.2 + 0.8 * k);
+    ctx.globalAlpha = a > 1 ? 1 : a;
+    ctx.drawImage(SPR[0][4], djlTrX[idx] - s, djlTrY[idx] - s, s * 2, s * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+function djlPlaneDraw(dt, brightK, th, gy) {
+  const starY = th + gy + th * 0.085;
+  const pr = th * 0.20;
+  const pa = (T / DJL_ORBIT) * 6.2832;
+  const p = projectPoint(Math.sin(pa) * pr, starY + Math.sin(pa * 2) * th * 0.03 + bob,
+                         Math.cos(pa) * pr);
+  if (!p.ok) { djlTrN = 0; return; }
+  const sx = p.x, sy = p.y, sc = p.sc;
+
+  /* 机头朝向 = 轨道切线投影到屏幕后的方向，再做角度平滑，避免抖动 */
+  const pb = pa + 0.03;
+  const q = projectPoint(Math.sin(pb) * pr, starY + Math.sin(pb * 2) * th * 0.03 + bob,
+                         Math.cos(pb) * pr);
+  const want = Math.atan2(q.y - sy, q.x - sx);
+  let diff = want - djlAng;
+  while (diff > Math.PI) diff -= 6.2832;
+  while (diff < -Math.PI) diff += 6.2832;
+  djlAng += diff * Math.min(1, dt * 8);
+
+  /* 轨迹按轨道角采样：一圈 30 秒拖出约 39° 的淡金弧，且与帧率无关 */
+  if (pa - djlTrLast >= DJL_TRAIL_STEP) {
+    djlTrLast = pa;
+    djlTrX[djlTrHead] = sx; djlTrY[djlTrHead] = sy; djlTrS[djlTrHead] = th * 0.026 * sc;
+    djlTrHead = (djlTrHead + 1) % DJL_TRAIL;
+    if (djlTrN < DJL_TRAIL) djlTrN++;
+  }
+  djlTrailDraw(brightK);
+
+  /* 原来长在树顶的星芒呼吸，现在跟着飞机走 */
+  const beat = 0.78 + 0.22 * Math.sin(T * 2.2) + pulse * 0.4;
+  const fs = th * 0.21 * sc * beat;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = clamp(0.48 * brightK * beat, 0, 1);
+  ctx.drawImage(flare, sx - fs, sy - fs, fs * 2, fs * 2);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  const ps = Math.max(8, th * 0.085 * sc);
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(djlAng);
+  ctx.drawImage(planeSpr, -ps, -ps, ps * 2, ps * 2);
+  ctx.restore();
+}
+
+/* ---------------- 4) 凝聚彩蛋造型点表（启动时一次算完，运行期只读） ---------------- */
+const DJL_PSN = 128;                  // 纸飞机造型点数
+const djlPsX = f32(DJL_PSN), djlPsY = f32(DJL_PSN), djlPsZ = f32(DJL_PSN);
+const DJL_GSN = 176;                  // 地球造型点数（经纬线）
+const djlGsX = f32(DJL_GSN), djlGsY = f32(DJL_GSN), djlGsZ = f32(DJL_GSN);
+
+function djlBuildShapes() {
+  const TAU = Math.PI * 2;
+  /* --- 纸飞机：轮廓 + 折痕，按段均匀采样 --- */
+  let i = 0;
+  function seg(ax, ay, bx, by, cnt) {
+    for (let k = 0; k < cnt && i < DJL_PSN; k++) {
+      const t = cnt > 1 ? k / (cnt - 1) : 0;
+      djlPsX[i] = ax + (bx - ax) * t;
+      djlPsY[i] = ay + (by - ay) * t;
+      djlPsZ[i] = 0;
+      i++;
+    }
+  }
+  const nx = 0.70, ny = 0.00, b1x = -0.62, b1y = 0.34, mkx = -0.26, b2x = -0.52, b2y = -0.30;
+  seg(nx, ny, b1x, b1y, 34);
+  seg(b1x, b1y, mkx, 0, 22);
+  seg(mkx, 0, b2x, b2y, 20);
+  seg(b2x, b2y, nx, ny, 32);
+  seg(nx, ny, mkx, 0, 20);            // 折痕
+
+  /* --- 地球：5 条纬线 + 4 条经线，整体压一个地轴倾角 --- */
+  let j = 0;
+  const TL = -0.32, tc = Math.cos(TL), ts = Math.sin(TL);
+  function push(x, y, z) {
+    if (j >= DJL_GSN) return;
+    djlGsX[j] = x * tc - y * ts;
+    djlGsY[j] = x * ts + y * tc;
+    djlGsZ[j] = z;
+    j++;
+  }
+  function latCircle(latDeg, cnt) {
+    const la = latDeg * Math.PI / 180, r = Math.cos(la), y = Math.sin(la);
+    for (let k = 0; k < cnt; k++) {
+      const a = (k / cnt) * TAU;
+      push(Math.cos(a) * r, y, Math.sin(a) * r);
+    }
+  }
+  function lonCircle(lonDeg, cnt) {
+    const lo = lonDeg * Math.PI / 180, cl = Math.cos(lo), sl = Math.sin(lo);
+    for (let k = 0; k < cnt; k++) {
+      const a = (k / cnt) * TAU;
+      push(Math.cos(a) * cl, Math.sin(a), Math.cos(a) * sl);
+    }
+  }
+  latCircle(-58, 20); latCircle(-29, 26); latCircle(0, 30); latCircle(29, 26); latCircle(58, 20);
+  lonCircle(0, 14); lonCircle(45, 14); lonCircle(90, 14); lonCircle(135, 12);
+}
+
+/* ---------------- 5) 凝聚 / 迸散粒子池（定长，与红包池同一套写法） ---------------- */
+const DJLF = DJL_GSN;
+const DJL_FORM = 0.95;                // 成形时长（秒）
+const djlTX = f32(DJLF), djlTY = f32(DJLF), djlTZ = f32(DJLF);
+const djlSX = f32(DJLF), djlSY = f32(DJLF), djlSD = f32(DJLF), djlSS = f32(DJLF);
+const djlSH = new Uint8Array(DJLF);
+let djlFN = 0, djlFLive = 0, djlFAge = 0, djlFKind = 0, djlFPh = 0;
+let djlAX = 0, djlAY = 0, djlAS = 0, djlTapGuard = 0;
+
+const DJLB = 96;
+const djlBX = f32(DJLB), djlBY = f32(DJLB), djlBvx = f32(DJLB), djlBvy = f32(DJLB);
+const djlBL = f32(DJLB), djlBL0 = f32(DJLB), djlBS = f32(DJLB);
+const djlBH = new Uint8Array(DJLB);
+let djlBLive = 0;
+
+function djlSpawn(kind) {
+  const globe = (kind === 2);
+  const n = globe ? DJL_GSN : DJL_PSN;
+  const GX = globe ? djlGsX : djlPsX, GY = globe ? djlGsY : djlPsY, GZ = globe ? djlGsZ : djlPsZ;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.2832;
+    const d = 130 + Math.random() * 230;
+    djlTX[i] = GX[i]; djlTY[i] = GY[i]; djlTZ[i] = GZ[i];
+    djlSX[i] = Math.cos(a) * d;
+    djlSY[i] = Math.sin(a) * d * 0.8;
+    djlSD[i] = Math.random() * 0.22;
+    djlSS[i] = 4 + Math.random() * 7;
+    djlSH[i] = globe ? (17 + ((Math.random() * 4) | 0)) : (3 + ((Math.random() * 4) | 0));
+  }
+  djlFN = n; djlFLive = 1; djlFAge = 0; djlFKind = kind;
+  djlFPh = Math.random() * 6.2832; djlTapGuard = 0;
+  djlChimeSoft();
+  toast(globe ? '🌍 聚出了一个地球 · ' + djlWish() + ' —— 点它值机'
+              : '✈️ 聚出了一架纸飞机 · ' + djlWish() + ' —— 点它值机');
+}
+
+function djlFormDraw(dt, brightK) {
+  if (!djlFLive) return;
+  djlFAge += dt;
+  const th = S.treeH, gy = -th * 0.45;
+  const oa = T * 0.42 + djlFPh;
+  const orbR = th * 0.09;
+  const p = projectPoint(Math.sin(oa) * orbR,
+                         th + gy + th * 0.085 - th * 0.34 + bob,
+                         Math.cos(oa) * orbR);
+  if (!p.ok) return;
+  const sc = p.sc;
+  const ax = p.x + Math.sin(T * 0.8 + djlFPh) * 3.2 * sc, ay = p.y;
+  let sz = th * 0.30 * sc;
+  if (sz < 54) sz = 54; else if (sz > 230) sz = 230;
+  djlAX = ax; djlAY = ay; djlAS = sz;
+
+  const appear = djlFAge < 0.3 ? djlFAge / 0.3 : 1;
+  const br = 0.74 + 0.26 * Math.sin(T * 2.0 + djlFPh);
+  const globe = djlFKind === 2;
+  const ra = globe ? T * 0.5 : 0;
+  const rc = Math.cos(ra), rs = Math.sin(ra);
+  const span = DJL_FORM - 0.22;
+  const szk = 0.5 + sz / 300;
+
+  /* 背后一团主题色光池，让造型像挂在树上的发光体 */
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = clamp(0.22 * brightK * br * appear, 0, 1);
+  const gw = sz * 2.9;
+  ctx.drawImage(poolSpr[S.theme], ax - gw / 2, ay - gw / 2, gw, gw);
+
+  for (let i = 0; i < djlFN; i++) {
+    let gx2 = djlTX[i], gz2 = djlTZ[i];
+    if (globe) { const nx2 = gx2 * rc - gz2 * rs; gz2 = gx2 * rs + gz2 * rc; gx2 = nx2; }
+    const q = (djlFAge - djlSD[i]) / span;
+    if (q <= 0) continue;
+    const tX = gx2 * sz, tY = -djlTY[i] * sz;
+    let ox, oy, dk;
+    if (q >= 1) { ox = tX; oy = tY; }
+    else {
+      const e = 1 - (1 - q) * (1 - q) * (1 - q);
+      ox = tX * e + djlSX[i] * (1 - e);
+      oy = tY * e + djlSY[i] * (1 - e);
+    }
+    dk = globe ? (0.42 + 0.58 * (gz2 * 0.5 + 0.5)) : 1;
+    const a = 0.62 * dk * brightK * br * appear;
+    const s = djlSS[i] * (0.6 + 0.4 * dk) * szk;
+    ctx.globalAlpha = a > 1 ? 1 : a;
+    ctx.drawImage(SPR[0][djlSH[i]], ax + ox - s, ay + oy - s, s * 2, s * 2);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+function djlBurst(x, y, globe) {
+  for (let i = 0; i < DJLB; i++) {
+    const a = Math.random() * 6.2832;
+    const sp = 110 + Math.random() * 430;
+    djlBX[i] = x + Math.cos(a) * 8;
+    djlBY[i] = y + Math.sin(a) * 8;
+    djlBvx[i] = Math.cos(a) * sp;
+    djlBvy[i] = Math.sin(a) * sp - 90;
+    djlBL0[i] = 0.6 + Math.random() * 0.6;
+    djlBL[i] = djlBL0[i];
+    djlBS[i] = 4 + Math.random() * 10;
+    djlBH[i] = globe ? (17 + ((Math.random() * 4) | 0)) : (3 + ((Math.random() * 4) | 0));
+  }
+  djlBLive = DJLB;
+}
+
+function djlBurstDraw(dt, brightK) {
+  if (!djlBLive) return;
+  ctx.globalCompositeOperation = 'lighter';
+  let n = 0;
+  for (let i = 0; i < djlBLive; i++) {
+    const l = djlBL[i] - dt;
+    if (l <= 0) continue;
+    const dmp = 1 - dt * 1.6;
+    const nvx = djlBvx[i] * dmp, nvy = djlBvy[i] * dmp + 480 * dt;
+    const x = djlBX[i] + nvx * dt, y = djlBY[i] + nvy * dt;
+    const k = l / djlBL0[i];
+    const a = k * k * brightK * 1.05;
+    if (a > 0.02) {
+      const s = djlBS[i] * (0.4 + 0.6 * k);
+      ctx.globalAlpha = a > 1 ? 1 : a;
+      ctx.drawImage(SPR[0][djlBH[i]], x - s, y - s, s * 2, s * 2);
+    }
+    if (n !== i) {                              // 原地压缩，零新建
+      djlBX[n] = x; djlBY[n] = y; djlBvx[n] = nvx; djlBvy[n] = nvy;
+      djlBL0[n] = djlBL0[i]; djlBS[n] = djlBS[i]; djlBH[n] = djlBH[i];
+    }
+    djlBL[n] = l;
+    n++;
+  }
+  djlBLive = n;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+/* 命中判定：点飞机 / 地球 = 值机，不开奖 */
+function djlHit(mx, my) {
+  if (!djlFLive || djlFAge < 0.5) return false;
+  const r = djlAS * 0.74 + 16;
+  const dx = mx - djlAX, dy = my - djlAY;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function djlTapShape() {
+  if (!djlFLive) return;
+  const ax = djlAX, ay = djlAY, globe = djlFKind === 2;
+  djlFLive = 0; djlFN = 0; djlFAge = 0;
+  djlBurst(ax, ay, globe);
+  djlChimeUp();
+  djlTapGuard = performance.now();
+  toast('🛫 已值机 · 目的地：' + djlDest);
+}
+
+/* ---------------- 6) 护照印章彩蛋：双击换主题后，涟漪之后盖一个章 ---------------- */
+const PP_TEXTS = ['VISA ✓', 'APPROVED', '落地报平安'];
+const PP_IN = 0.7, PP_HOLD = 0.5, PP_OUT = 0.7;
+let ppLive = 0, ppAge = 0, ppDelay = 0;
+let ppX = 0, ppY = 0, ppR = 0;
+let ppText = '', ppSub = '', ppFont = '', ppFontSm = '', ppInk = '', ppInk2 = '', ppInk3 = '';
+
+function passportStamp(theme) {
+  ppLive = 1; ppAge = 0; ppDelay = 0.55;
+  ppText = PP_TEXTS[(Math.random() * PP_TEXTS.length) | 0];
+  const d = djlDest.length > 14 ? djlDest.slice(0, 14) + '…' : djlDest;
+  ppSub = 'DEST · ' + d;
+  ppX = W * 0.5; ppY = H * 0.44;
+  ppR = Math.max(76, Math.min(W, H) * 0.155);
+  const hue = theme.hues[0];
+  /* 颜色字符串在触发时一次算好，每帧只改 globalAlpha，不拼字符串 */
+  ppInk = 'hsl(' + hue + ',86%,70%)';
+  ppInk2 = 'hsl(' + hue + ',94%,88%)';
+  ppInk3 = 'hsl(' + hue + ',68%,52%)';
+  ppFont = '800 ' + Math.round(ppR * 0.30) + 'px system-ui, "Microsoft YaHei", sans-serif';
+  ppFontSm = '700 ' + Math.round(ppR * 0.10) + 'px system-ui, "Microsoft YaHei", sans-serif';
+}
+
+function passportDraw(dt) {
+  if (!ppLive) return;
+  if (ppDelay > 0) { ppDelay -= dt; return; }
+  ppAge += dt;
+  if (ppAge >= PP_IN + PP_HOLD + PP_OUT) { ppLive = 0; return; }
+  let a;
+  if (ppAge < PP_IN) { const q = ppAge / PP_IN; a = q * q * (3 - 2 * q); }
+  else if (ppAge < PP_IN + PP_HOLD) a = 1;
+  else a = 1 - (ppAge - PP_IN - PP_HOLD) / PP_OUT;
+  const pop = ppAge < 0.2 ? 1.3 - 0.3 * (ppAge / 0.2) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = clamp(a, 0, 1);
+  ctx.translate(ppX, ppY);
+  ctx.rotate(-0.24);
+  ctx.scale(pop, pop);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = ppInk;
+  ctx.lineWidth = Math.max(2.4, ppR * 0.055);
+  ctx.beginPath(); ctx.arc(0, 0, ppR, 0, 6.2832); ctx.stroke();
+  ctx.lineWidth = Math.max(1.2, ppR * 0.022);
+  ctx.beginPath(); ctx.arc(0, 0, ppR * 0.845, 0, 6.2832); ctx.stroke();
+  ctx.lineWidth = Math.max(1, ppR * 0.018);
+  ctx.beginPath();
+  for (let i = 0; i < 36; i++) {
+    const ang = i / 36 * 6.2832, r0 = ppR * 0.90, r1 = ppR * 0.955;
+    ctx.moveTo(Math.cos(ang) * r0, Math.sin(ang) * r0);
+    ctx.lineTo(Math.cos(ang) * r1, Math.sin(ang) * r1);
+  }
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1.4, ppR * 0.03);
+  ctx.beginPath();
+  ctx.moveTo(-ppR * 0.62, -ppR * 0.30); ctx.lineTo(ppR * 0.62, -ppR * 0.30);
+  ctx.moveTo(-ppR * 0.62, ppR * 0.34); ctx.lineTo(ppR * 0.62, ppR * 0.34);
+  ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = ppInk2; ctx.font = ppFont;
+  ctx.fillText(ppText, 0, -ppR * 0.02);
+  ctx.fillStyle = ppInk3; ctx.font = ppFontSm;
+  ctx.fillText(ppSub, 0, ppR * 0.52);
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+/* ---------------- 7) 音效：一律复用页面已有的合成器，不新建 AudioContext ---------------- */
+function djlChimeSoft() {
+  if (!actx || audioBroken || !S.audioOn) return;
+  try {
+    const t0 = actx.currentTime + 0.02;
+    pluck(t0, midiFreq(72), 0.05);
+    pluck(t0 + 0.10, midiFreq(79), 0.045);
+  } catch (e) { /* 音频异常不影响画面 */ }
+}
+/* 值机上行音：一路往上的琶音 */
+function djlChimeUp() {
+  if (!actx || audioBroken || !S.audioOn) return;
+  try {
+    const t0 = actx.currentTime + 0.02;
+    pluck(t0, midiFreq(60), 0.06);
+    pluck(t0 + 0.07, midiFreq(64), 0.06);
+    pluck(t0 + 0.14, midiFreq(67), 0.06);
+    pluck(t0 + 0.21, midiFreq(72), 0.07);
+    bell(t0 + 0.28, midiFreq(79), 0.16);
+    bell(t0 + 0.42, midiFreq(86), 0.15);
+  } catch (e) { /* 同上 */ }
+}
 
 /* ==========================================================================
    指针交互：拖拽旋转 / 滚轮缩放 / 双指捏合 / 点击引爆 / Shift 引力
@@ -1928,12 +2500,18 @@ function endPointer(e) {
     const dt = performance.now() - downT;
     if (dt < 380 && moved < 12) {
       /* 红包命中优先于引爆：点在红包上就是拆红包，同时取消排队的引爆；
-         紧随其后的第二下（双击红包的第二下）一并吞掉，避免连切两次主题 / 误引爆 */
+         紧随其后的第二下（双击红包的第二下）一并吞掉，避免连切两次主题 / 误引爆。
+         djl 版新增：点在纸飞机 / 地球上 = 值机，同样优先于引爆并吞掉第二下 */
       if (rpHitPacket(e.clientX, e.clientY)) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
         rpTapGuard = performance.now();
         rpOpenPacket();
+      } else if (djlHit(e.clientX, e.clientY)) {
+        if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
+        djlTapShape();
       } else if (rpTapGuard && performance.now() - rpTapGuard < 260) {
+        if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
+      } else if (djlTapGuard && performance.now() - djlTapGuard < 260) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
       } else {
         queueBoom(e.clientX, e.clientY);
@@ -1978,6 +2556,7 @@ canvas.addEventListener('pointerdown', function (e) {
       const t = (S.theme + 1) % THEMES.length;
       setTheme(t);                                  // 已有函数：切主题并 toast 主题名
       spawnRipple(e.clientX, e.clientY, THEMES[t]); // 新主题主色的色彩涟漪
+      passportStamp(THEMES[t]);                     // djl 彩蛋：涟漪散去之后盖一个护照印章
       return;
     }
   }
@@ -1990,6 +2569,7 @@ canvas.addEventListener('wheel', function (e) {
 }, { passive: false });
 
 window.addEventListener('keydown', function (e) {
+  if (djlTyping(e)) return;   // 焦点在输入框里 = 只在打字，方向键 / 空格 / 1-5 / T G M E R 一律不抢
   if (e.key === 'Shift') { shiftHeld = true; return; }
   const k = e.key.toLowerCase();
   if (k === 'arrowleft') { cam.yaw -= 0.12; e.preventDefault(); }
@@ -2658,24 +3238,29 @@ function draw(dt) {
     }
   }
 
-  /* ---------- 树顶星芒（收敛尺寸与亮度，不再压过标题） ---------- */
+  /* ---------- 树顶金光核（星芒呼吸已搬到下面那只盘旋的纸飞机上） ---------- */
   const sp = projectPoint(0, th + gy + th * 0.085 + bob, 0);
   if (sp.ok) {
-    const beat = 0.78 + 0.22 * Math.sin(T * 2.2) + pulse * 0.4;
-    const s = th * 0.21 * sp.sc * beat;
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = clamp(0.48 * brightK * beat, 0, 1);
-    ctx.drawImage(flare, sp.x - s, sp.y - s, s * 2, s * 2);
     ctx.globalAlpha = clamp(0.85 * brightK, 0, 1);
     const cs = th * 0.042 * sp.sc;
     ctx.drawImage(SPR[0][4], sp.x - cs, sp.y - cs, cs * 2, cs * 2);
   }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  /* ---------- 树顶纸飞机：约 30 秒沿树轴盘旋一圈，拖一条淡金色轨迹 ---------- */
+  djlPlaneDraw(dt, brightK, th, gy);
 
   /* ---------- 树顶红包：引爆重组的产物（没有红包时零遍历，直接返回） ---------- */
   rpDraw(dt, brightK);
 
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
+
+  /* ---------- djl 凝聚彩蛋（纸飞机 / 地球）：没聚出时一次布尔比较就返回 ---------- */
+  djlFormDraw(dt, brightK);
+  djlBurstDraw(dt, brightK);
 
   /* ---------- 前景：边缘灯串 → 飘雪 → 标题旁冬青 ---------- */
   drawLights();
@@ -2687,6 +3272,9 @@ function draw(dt) {
 
   /* 双击涟漪（屏幕空间叠加层，不存活时直接返回） */
   drawRipple(dt, brightK);
+
+  /* djl 彩蛋：护照印章 —— 涟漪散去之后在画面中央盖一个章，不触发时一次比较就返回 */
+  passportDraw(dt);
 
   bboxX0 = mnx; bboxX1 = mxx; bboxY0 = mny; bboxY1 = mxy;
 }
@@ -2930,6 +3518,8 @@ function frame(now) {
 buildSprites();
 flare = makeFlare();
 buildDecor();
+planeSpr = makePlane();          // djl：树顶纸飞机 sprite，离屏预渲染一次
+djlBuildShapes();                // djl：纸飞机 / 地球两套造型点表，启动时算完
 resize();
 buildTree();
 buildGifts();
@@ -2938,6 +3528,7 @@ setMode(0);
 setTheme(0);
 setToggle('tReflect', true);
 document.getElementById('tAuto').classList.add('on');
+djlBindDest();                   // djl：目的地输入框 ⇄ 行李牌 ⇄ localStorage
 
 /* 首次任意手势再创建 / 恢复 AudioContext（浏览器策略） */
 ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
@@ -2950,6 +3541,11 @@ document.getElementById('tAuto').classList.add('on');
 setTimeout(function () {
   toast('拖拽旋转 · 点击树身引爆 · 按 1-5 切换灯光秀 · Esc 回总览');
 }, 700);
+
+/* djl：开场题字 + 一条随机出国祝福 */
+setTimeout(function () {
+  toast('🎄 djl，圣诞快乐 —— 把最想去的地方写进「目的地」，' + djlWish() + ' ✈️');
+}, 4200);
 
 requestAnimationFrame(frame);
 </script>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>圣诞接礼物 · 四棵圣诞树 · 第 3 棵</title>
+<title>给 hjy 的接礼物大作战 · 天天开心</title>
 <style>
   /* ===== 页面基础：深色夜空底色，画布铺满全屏 ===== */
   html, body {
@@ -534,7 +534,7 @@ const Snd = {
     [523, 523, 523, 698].forEach((f, i) => this.tone(f, 0.16, 'square', 0.1, i * 0.1));
     this.tone(784, 0.4, 'triangle', 0.16, 0.42);
   },
-  // 驯鹿彩蛋：华丽滑音
+  // 小鹿彩蛋（李羲承（Heeseung）的象征）：华丽滑音
   reindeer() {
     if (!this.ctx || !this.enabled) return;
     try {
@@ -657,6 +657,8 @@ const GIFT_COLORS = [
 function spawnItem() {
   // ---- 彩蛋掉落物：圣诞红包（独立类型，稀有，本局最多 1 个；命中判定即替换本次生成）----
   if (rpShouldSpawn()) { game.items.push(rpMakeItem()); return; }
+  // ---- hjy 彩蛋掉落物：应援棒（独立类型，第 2 关起，本局最多 2 个；命中判定即替换本次生成）----
+  if (penlightShouldSpawn()) { game.items.push(penlightMakeItem()); return; }
   const lv = game.level;
   const badChance = Math.min(0.36, 0.10 + lv * 0.022);
   const roll = Math.random();
@@ -691,7 +693,7 @@ function spawnItem() {
     const k = keys[randInt(0, keys.length - 1)];
     it = { kind: 'power', type: k, x: baseX(), y: -26, r: 17, vy: 0, rot: 0, vrot: 0 };
   } else if (lv >= 2 && Math.random() < 0.012) {
-    // ---- 极低概率：会飞的驯鹿彩蛋（贴着可接住的高度横穿屏幕） ----
+    // ---- 极低概率：会飞的小鹿彩蛋（贴着可接住的高度横穿屏幕） ----
     const fromLeft = Math.random() < 0.5;
     it = {
       kind: 'deer', type: 'deer',
@@ -875,7 +877,7 @@ function rpOnCatch(it) {
   }
   Snd.power();   // 已有庆祝音效
   if (typeof RP !== 'undefined' && RP && RP.open) {
-    const opened = RP.open('接住了一个红包！');
+    const opened = RP.open('hjy 的红包 · 天天开心');
     if (opened) {
       rpGotThisGame += 1;
       rpAwaitTicket = true;
@@ -991,6 +993,232 @@ function rpDrawFx() {
       ctx.globalAlpha = k < 0.15 ? k / 0.15 : (1 - k);
       ctx.translate(f.x, f.y + k * 40);
       ctx.fillStyle = '#ffd76a';
+      ctx.font = 'bold 16px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(90,44,10,0.7)'; ctx.lineWidth = 3;
+      ctx.strokeText(f.text, 0, 0);
+      ctx.fillText(f.text, 0, 0);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ============================================================
+ *  hjy 专属彩蛋 A：应援棒 Penlight Hyphen —— 稀有掉落物（独立类型 penlight）
+ *  只在第 2 关及以后、场上无同类、本局最多 2 个时，
+ *  每次 spawn 约 3% 概率替换成应援棒。
+ *  接住走独立分支：不加分 / 不扣命 / 不清连击，只点亮「七色应援灯海」。
+ *  特效走独立数组 penlightFx / hjySeaFx，绝不碰 score / lives / combo 的任何计算。
+ * ============================================================ */
+// 七色（含 ENHYPEN 成员印象色 + 水色）：绿 橙 蓝 粉 黄 紫 水
+const PENLIGHT_HEX = ['#3ecf8e', '#ff9f43', '#4aa3ff', '#ff8fb8', '#ffd76a', '#a97bff', '#8fe9ff'];
+const PENLIGHT_RGB = ['62,207,142', '255,159,67', '74,163,255', '255,143,184', '255,215,106', '169,123,255', '143,233,255'];
+let penlightSpawnedThisGame = 0;   // 本局已生成的应援棒数（最多 2 个）
+const penlightFx = [];             // 应援棒特效（预告文字 / 七色亮片），独立数组
+
+function penlightShouldSpawn() {
+  if (game.level < 2) return false;
+  if (penlightSpawnedThisGame >= 2) return false;
+  for (const it of game.items) { if (it.kind === 'penlight') return false; }   // 场上已有同类则不重复
+  if (Math.random() >= 0.03) return false;
+  penlightSpawnedThisGame += 1;
+  return true;
+}
+
+// 生成应援棒掉落物：与红包同一速度公式 × 0.8（慢一点，接得到）+ 一声清脆提示
+function penlightMakeItem() {
+  const lv = game.level;
+  const it = {
+    kind: 'penlight', type: 'penlight',
+    x: rand(44, W - 44), y: -36, r: 20,
+    vy: (140 + lv * 24) * rand(0.85, 1.15) * 0.8,
+    rot: 0, vrot: 0, sway: rand(0, 6.28), trail: [], alpha: 1
+  };
+  penlightFx.push({ kind: 'announce', text: '应援棒掉下来了！接住点亮灯海', x: clamp(it.x, 130, W - 130), y: 100, t: 0, life: 1.7 });
+  Snd.tone(1319, 0.10, 'sine', 0.11);          // 复用 Snd.tone，不新建 AudioContext
+  Snd.tone(1760, 0.12, 'sine', 0.08, 0.08);
+  return it;
+}
+
+// 接住应援棒：纯视觉庆祝 + 灯海（不改分数、不改命、不改连击）
+function penlightOnCatch(it) {
+  hjySeaStart();
+  game.banner = { text: '💛 七色应援灯海！', t: 0, dur: 1.8 };
+  popText(clamp(player.x, 200, W - 200), groundY - 176, 'ENGENE 与你相连 · hjy 天天开心', '#ffe9a8');
+  for (let k = 0; k < 22; k++) {
+    const a = rand(0, Math.PI * 2), sp = rand(60, 210);
+    penlightFx.push({
+      kind: 'spark', x: player.x, y: groundY - 46,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 70,
+      rot: rand(0, 6.28), vrot: rand(-7, 7), size: rand(2, 4.5),
+      color: PENLIGHT_HEX[Math.floor(Math.random() * PENLIGHT_HEX.length)],
+      t: 0, life: rand(0.55, 0.95)
+    });
+  }
+  Snd.power();   // 已有庆祝音效
+}
+
+/* ---------------- hjy 专属彩蛋 B：七色应援灯海（纯视觉） ---------------- */
+const hjySeaFx = [];
+const HJY_SEA_DUR = 2.5;
+function hjySeaStart() {
+  for (let i = 0; i < 96; i++) {
+    const ci = i % 7;
+    hjySeaFx.push({
+      x: rand(-W * 0.08, W * 1.08),
+      y: rand(H * 0.05, H * 0.30),
+      r: rand(1.6, 3.6),
+      vx: rand(26, 76),
+      bob: rand(0, 6.28),
+      bs: rand(1.2, 2.6),
+      rgb: PENLIGHT_RGB[ci],
+      t: 0, life: HJY_SEA_DUR * rand(0.72, 1.0)
+    });
+  }
+  // 上行音阶 do re mi fa sol la si（复用 Snd.tone，不新建 AudioContext）
+  [523, 587, 659, 698, 784, 880, 988].forEach((f, i) => Snd.tone(f, 0.16, 'triangle', 0.12, i * 0.075));
+}
+function hjySeaUpdate(dt) {
+  for (let i = hjySeaFx.length - 1; i >= 0; i--) {
+    const p = hjySeaFx[i];
+    p.t += dt;
+    if (p.t > p.life) { hjySeaFx.splice(i, 1); continue; }
+    p.x += p.vx * dt;
+    p.y += Math.sin(p.bob + p.t * p.bs) * 12 * dt;
+    if (p.x > W + 24) p.x = -24;
+  }
+}
+function hjySeaDraw() {
+  if (!hjySeaFx.length) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of hjySeaFx) {
+    const k = clamp(p.t / p.life, 0, 1);
+    const env = k < 0.18 ? k / 0.18 : (1 - k) / 0.82;
+    const a = clamp(env, 0, 1) * (0.5 + 0.5 * Math.abs(Math.sin(game.clock * 5 + p.bob)));
+    if (a <= 0.01) continue;
+    glowAt(p.rgb, p.x, p.y, 24, a * 0.7);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(' + p.rgb + ',1)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/* ---------------- hjy 祝福语池（纯文案，不含任何数值） ---------------- */
+const HJY_CHEERS = ['天天开心！', 'ENGENE 与你相连', 'Future Perfect！', '小鹿在为你加油 🦌', 'Merry Christmas · hjy', '一起成长，一直相连'];
+function hjyCheer() { return HJY_CHEERS[Math.floor(Math.random() * HJY_CHEERS.length)]; }
+
+// 枫叶路径（小鹿身后飘的叶子，纯美术）
+function deerMaplePath(r) {
+  ctx.beginPath();
+  ctx.moveTo(0, r * 1.15);
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+    const a2 = a + Math.PI / 5;
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    ctx.lineTo(Math.cos(a2) * r * 0.44, Math.sin(a2) * r * 0.44);
+  }
+  ctx.closePath();
+}
+
+// hjy 专属铭牌：金色渐变一行字 + 两侧小光点（与标题同一 goldText 风格）
+function hjyNameplate(cx, y, px) {
+  const tw = px * 5.2;
+  const sp = 0.5 + 0.5 * Math.sin(game.clock * 2.4);
+  glowAt('255,233,168', cx - tw / 2 - 14, y, 12, 0.28 + sp * 0.3);
+  glowAt('255,233,168', cx + tw / 2 + 14, y, 12, 0.28 + (1 - sp) * 0.3);
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,233,168,' + (0.55 + sp * 0.35).toFixed(3) + ')';
+  ctx.beginPath(); ctx.arc(cx - tw / 2 - 14, y, 1.6, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + tw / 2 + 14, y, 1.6, 0, 7); ctx.fill();
+  ctx.restore();
+  goldText('To hjy · 天天开心', cx, y, px, 'bold');
+}
+
+// 应援棒本体绘制：深色手柄 + 连字符「-」造型棒头，循环亮 7 色（含水色），身后淡色光晕拖尾
+function penlightDrawStick(it) {
+  const a = it.alpha == null ? 1 : it.alpha;
+  if (it.trail && it.trail.length) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < it.trail.length; i++) {
+      const tp = it.trail[i];
+      const ta = Math.max(0, tp.a) * (i / it.trail.length) * 0.4 * a;
+      if (ta <= 0.01) continue;
+      ctx.globalAlpha = ta;
+      ctx.fillStyle = 'rgba(' + PENLIGHT_RGB[tp.c % 7] + ',1)';
+      ctx.beginPath(); ctx.arc(tp.x, tp.y, 3 + 5 * (i / it.trail.length), 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  const ci = Math.floor(game.clock * 2.2) % 7;
+  const rgb = PENLIGHT_RGB[ci], hex = PENLIGHT_HEX[ci];
+  const pulse = 0.62 + 0.38 * Math.sin(game.clock * 7);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(it.x, it.y);
+  ctx.rotate(Math.sin(it.sway || 0) * 0.22);
+  glowAt(rgb, 0, -13, 48, 0.28 + 0.42 * pulse);
+  // 手柄
+  const hg = ctx.createLinearGradient(-5.5, 0, 5.5, 0);
+  hg.addColorStop(0, '#232a3c'); hg.addColorStop(0.42, '#5b6579'); hg.addColorStop(1, '#161c29');
+  ctx.fillStyle = hg;
+  rr(-5.5, -3, 11, 25, 4.5); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,233,168,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = 'rgba(245,196,86,0.85)';
+  ctx.fillRect(-5.5, 0, 11, 2.2);
+  ctx.fillStyle = 'rgba(255,255,255,0.26)';
+  ctx.fillRect(-3.6, -1.5, 1.6, 20);
+  // 连字符「-」造型棒头
+  const hw = 32, hh = 12;
+  const bg = ctx.createLinearGradient(0, -17, 0, -5);
+  bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.45, hex); bg.addColorStop(1, shade(hex, -46));
+  ctx.fillStyle = bg;
+  rr(-hw / 2, -17, hw, hh, hh / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.78)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.32 + 0.36 * pulse).toFixed(3) + ')';
+  rr(-hw / 2 + 4, -15.4, hw - 8, 3.4, 1.7); ctx.fill();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function penlightUpdateFx(dt) {
+  for (let i = penlightFx.length - 1; i >= 0; i--) {
+    const f = penlightFx[i];
+    f.t += dt;
+    if (f.t > f.life) { penlightFx.splice(i, 1); continue; }
+    if (f.kind === 'spark') {
+      f.vx -= f.vx * Math.min(1, 1.4 * dt);
+      f.vy += 300 * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt;
+      f.rot += f.vrot * dt;
+    }
+  }
+}
+
+function penlightDrawFx() {
+  if (!penlightFx.length) return;
+  for (const f of penlightFx) {
+    const k = clamp(f.t / f.life, 0, 1);
+    if (f.kind === 'spark') {
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.rot);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = f.color;
+      const s = f.size * (1 - k * 0.4);
+      ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8);
+      ctx.restore();
+    } else if (f.kind === 'announce') {
+      ctx.save();
+      ctx.globalAlpha = k < 0.15 ? k / 0.15 : (1 - k);
+      ctx.translate(f.x, f.y + k * 40);
+      ctx.fillStyle = '#ffe9a8';
       ctx.font = 'bold 16px "PingFang SC", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.strokeStyle = 'rgba(90,44,10,0.7)'; ctx.lineWidth = 3;
@@ -1397,6 +1625,7 @@ function startGame() {
   game.items.length = 0; game.particles.length = 0; game.pops.length = 0;
   rpSpawnedThisGame = false; rpGotThisGame = 0; rpAwaitTicket = false;
   rpFx.length = 0; heartPopFx.length = 0;
+  penlightSpawnedThisGame = 0; penlightFx.length = 0; hjySeaFx.length = 0;   // hjy 彩蛋：应援棒 / 灯海复位
   game.banner = { text: '第 1 关！', t: 0, dur: 1.6 };
   game.speedMul = 1; game.speedTarget = 1;
   powers.magnet = 0; powers.speed = 0; powers.shield = 0; powers.dbl = 0;
@@ -1435,6 +1664,8 @@ function update(dt) {
 
   heartPopUpdate(dt);   // 彩蛋粒子：菜单 / 暂停时也在走
   rpUpdateFx(dt);       // 红包特效（撕开 / 亮片 / 预告）：暂停时也在走
+  penlightUpdateFx(dt);      // hjy 彩蛋：应援棒特效（预告 / 七色亮片）
+  hjySeaUpdate(dt);     // hjy 彩蛋：七色应援灯海
   if (rpAwaitTicket && (typeof RP === 'undefined' || !RP.isOpen || !RP.isOpen())) {
     rpAwaitTicket = false;
     if (game.state === 'paused') game.state = 'playing';   // 玩家关掉兑奖券后自动继续
@@ -1451,6 +1682,7 @@ function update(dt) {
     game.speedTarget = 1;   // 目标速度在下面按关卡重算，这里先做短暂“顿挫”
     game.speedMul = Math.min(game.speedMul + 0.35, 1 + (newLv - 1) * 0.16 + 0.35); // 瞬间推一把，制造加速感
     Snd.levelUp();
+    popText(clamp(player.x, 190, W - 190), groundY - 200, hjyCheer(), '#ffe9a8');   // hjy 祝福语池（纯跳字）
   }
   game.speedTarget = 1 + (game.level - 1) * 0.16;
   game.speedMul = lerp(game.speedMul, game.speedTarget, Math.min(1, dt * 2));
@@ -1528,8 +1760,30 @@ function update(dt) {
       continue;
     }
 
+    // ---- hjy 彩蛋：应援棒独立运动（慢落 + 摆动 + 七色光晕拖尾），走自己的碰撞判定后 continue，绝不进主逻辑 ----
+    if (it.kind === 'penlight') {
+      it.y += it.vy * game.speedMul * dt;
+      it.sway += dt * 2.2;
+      it.x = clamp(it.x + Math.sin(it.sway) * 28 * dt, 26, W - 26);
+      it.trail.push({ x: it.x, y: it.y, a: 1, c: Math.floor(game.clock * 2.2) % 7 });
+      if (it.trail.length > 14) it.trail.shift();
+      for (const tp of it.trail) tp.a -= dt * 1.6;
+      if (it.y > groundY + 42) {
+        it.alpha -= dt * 1.8;
+        if (it.alpha <= 0) { game.items.splice(i, 1); continue; }
+      }
+      if (it.y > H + 40) { game.items.splice(i, 1); continue; }
+      const pnx = clamp(it.x, catchL, catchR);
+      const pny = clamp(it.y, catchT, catchB);
+      if ((it.x - pnx) * (it.x - pnx) + (it.y - pny) * (it.y - pny) <= it.r * it.r) {
+        game.items.splice(i, 1);
+        handleCatch(it);
+      }
+      continue;
+    }
+
     if (it.kind === 'deer') {
-      // 驯鹿横穿，带上下浮动
+      // 小鹿横穿，带上下浮动
       it.x += it.vx * dt;
       it.y += Math.sin(game.time * 3 + it.flap) * 26 * dt;
       it.flap += dt * 8;
@@ -1589,6 +1843,8 @@ function update(dt) {
 
 // 接住东西的结算
 function handleCatch(it) {
+  // hjy 彩蛋：应援棒独立结算分支 —— 不加分、不扣命、不清连击，只点亮灯海
+  if (it.kind === 'penlight') { penlightOnCatch(it); return; }
   if (it.kind === 'good') {
     game.combo += 1;
     game.maxCombo = Math.max(game.maxCombo, game.combo);
@@ -1603,6 +1859,7 @@ function handleCatch(it) {
       popText(player.x, groundY - 110, 'COMBO x' + comboMul() + '!', '#ff8fa3', true);
       Snd.comboUp();
       game.comboPop = 1;   // 触发倍率数字跳动
+      if (game.combo === 12) hjySeaStart();   // hjy 彩蛋：连击 12 也点亮七色应援灯海
     }
     // 彩蛋：连击 20 → 圣诞极速模式
     if (game.combo >= 20 && !game.turboArmed) {
@@ -1610,6 +1867,7 @@ function handleCatch(it) {
       game.turboT = 8;
       game.comboPop = 1;
       game.banner = { text: '🎅 圣诞极速模式！', t: 0, dur: 1.8 };
+      popText(clamp(player.x, 190, W - 190), groundY - 200, hjyCheer(), '#ffe9a8');   // hjy 祝福语池（纯跳字）
       Snd.comboUp();
       for (let s = 0; s < 14; s++) {
         game.streaks.push({ x: rand(0, W), y: rand(0, H), len: rand(60, 160), sp: rand(500, 900), hue: randInt(0, 2) });
@@ -1619,7 +1877,8 @@ function handleCatch(it) {
     game.score += 300;
     game.combo += 5;
     game.maxCombo = Math.max(game.maxCombo, game.combo);
-    popText(player.x, groundY - 130, '🦌 驯鹿驾到 +300！', '#ffd76a', true);
+    popText(player.x, groundY - 130, '🦌 小鹿驾到 +300！', '#ffd76a', true);
+    popText(clamp(player.x, 210, W - 210), groundY - 176, '李羲承（Heeseung）也在为你加油 · 天天开心', '#ffe9a8');
     burst(it.x, it.y, '#ffd76a', 26, 220);
     Snd.reindeer();
   } else if (it.kind === 'power') {
@@ -2402,6 +2661,7 @@ function drawCoalItem(r) {
 /* --- 各类掉落物的绘制 --- */
 function drawItem(it) {
   if (it.kind === 'redpacket') { rpDrawEnvelope(it); return; }   // 红包独立绘制（含拖尾），其余类型逐字照旧
+  if (it.kind === 'penlight') { penlightDrawStick(it); return; }      // hjy 彩蛋：应援棒独立绘制（含七色光晕拖尾）
   ctx.save();
   ctx.translate(it.x, it.y);
   if (it.kind !== 'deer') ctx.rotate(it.rot);
@@ -2533,7 +2793,7 @@ function drawItem(it) {
   }
   ctx.restore();
 
-  // 驯鹿单独绘制（不旋转，带方向）
+  // 小鹿单独绘制（不旋转，带方向）
   if (it.kind === 'deer') {
     ctx.save();
     ctx.translate(it.x, it.y);
@@ -2549,11 +2809,22 @@ function drawItem(it) {
     // 头
     ctx.fillStyle = '#a06a3a';
     ctx.beginPath(); ctx.ellipse(22, -12, 9, 7, 0.4, 0, 7); ctx.fill(); ctx.stroke();
-    // 鹿角
+    // 小鹿角：更圆润的分叉弧线（ hjy 专属外观改造，判定与分值不变）
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(22, -18); ctx.lineTo(18, -30); ctx.moveTo(18, -26); ctx.lineTo(13, -30);
-    ctx.moveTo(25, -19); ctx.lineTo(28, -31); ctx.moveTo(27, -27); ctx.lineTo(33, -30);
+    ctx.moveTo(21, -18); ctx.quadraticCurveTo(15, -25, 15, -32);
+    ctx.moveTo(17, -24); ctx.quadraticCurveTo(12, -27, 10, -31);
+    ctx.moveTo(16, -28); ctx.quadraticCurveTo(11, -32, 9, -35);
+    ctx.moveTo(25, -19); ctx.quadraticCurveTo(30, -25, 31, -32);
+    ctx.moveTo(29, -24); ctx.quadraticCurveTo(34, -26, 37, -29);
+    ctx.moveTo(30, -28); ctx.quadraticCurveTo(34, -32, 35, -35);
     ctx.stroke();
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    // 角尖的小圆头，让轮廓更柔和
+    ctx.fillStyle = 'rgba(255,233,168,0.85)';
+    for (const tp of [[15, -32], [10, -31], [9, -35], [31, -32], [37, -29], [35, -35]]) {
+      ctx.beginPath(); ctx.arc(tp[0], tp[1], 1.5, 0, 7); ctx.fill();
+    }
     // 腿（奔跑姿态，随 flap 摆动）
     const lg = Math.sin(it.flap) * 6;
     ctx.beginPath();
@@ -2570,6 +2841,28 @@ function drawItem(it) {
     ctx.beginPath(); ctx.arc(30, -12, 3, 0, 7); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.beginPath(); ctx.arc(29, -13, 1, 0, 7); ctx.fill();
+    // 颈上一圈暖黄光（ hjy 专属：小鹿的柔和项圈光）
+    const hjyNeckP = 0.55 + 0.45 * Math.sin(game.clock * 3.4);
+    glowAt('255,214,106', 16, -8, 24, 0.22 + hjyNeckP * 0.34);
+    ctx.strokeStyle = 'rgba(255,214,106,' + (0.30 + hjyNeckP * 0.34).toFixed(3) + ')';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.ellipse(16, -8, 7.6, 5.2, 0.5, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.ellipse(16, -8, 9.4, 6.6, 0.5, 0, 7); ctx.stroke();
+    // 身后飘几片枫叶
+    const hjyLeafCol = ['#e8763a', '#d8352b', '#f5c456'];
+    for (let li = 0; li < 3; li++) {
+      const lph = game.clock * 1.7 + li * 2.1;
+      ctx.save();
+      ctx.translate(-32 - li * 12 + Math.sin(lph) * 3, -2 + Math.sin(lph * 1.25 + li) * 9);
+      ctx.rotate(Math.sin(lph) * 0.7);
+      ctx.globalAlpha = 0.92;
+      deerMaplePath(5.4 - li * 0.5);
+      ctx.fillStyle = hjyLeafCol[li]; ctx.fill();
+      ctx.strokeStyle = 'rgba(120,40,10,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
   }
 }
@@ -3065,18 +3358,22 @@ function menuLayout() {
   const statsH = clamp(H * 0.024, 15, 20);
   const headH = clamp(H * 0.05, 30, 44);
   const padV = clamp(H * 0.026, 14, 24);
+  // hjy 专属排版占位（纯视觉：铭牌行 / 面板顶部条 / 结算卡片底部小字）
+  const hjyNameH = clamp(H * 0.030, 18, 26);
+  const hjyBand = clamp(H * 0.028, 16, 24);
+  const hjyFoot = clamp(H * 0.026, 16, 24);
   const g1 = 10, g2 = 16, g3 = 20, g4 = 20;   // 标题→副标→卡片→按钮→战绩
-  const rows = 6;
+  const rows = 7;
   const cardW = clamp(Math.min(W * 0.44, 560), Math.min(300, W * 0.88), 560);
   // 卡片右下角不能压到大圣诞树：按树形宽度反推允许的最底位置
   const slack = Math.max(0, S.tx - (cx + cardW / 2) - 14);
   const treeLimit = S.top + S.th * Math.min(1, slack / S.halfW);
   const bottomLimit = clamp(Math.max(treeLimit, topPad + 210), topPad + 210, H * 0.78);
-  const fixed = titlePx + subH + headH + padV + btnH + statsH + g1 + g2 + g3 + g4 + 26;
+  const fixed = titlePx + subH + headH + padV + btnH + statsH + g1 + g2 + g3 + g4 + 26 + hjyNameH + 8 + hjyBand;
   const rowH = clamp((bottomLimit - topPad - fixed) / rows, 15, 30);
-  const cardH = headH + padV + rows * rowH;
+  const cardH = headH + padV + rows * rowH + hjyBand;
   const titleY = topPad + titlePx * 0.55;
-  const subY = titleY + titlePx * 0.55 + g1 + subH * 0.5;
+  const subY = titleY + titlePx * 0.55 + g1 + hjyNameH + 8 + subH * 0.5;
   const cardY = subY + subH * 0.5 + g2;
   const btnY = cardY + cardH + g3;
   const statsY = btnY + btnH + g4 + statsH * 0.5;
@@ -3087,7 +3384,7 @@ function menuLayout() {
   const goPadT = clamp(H * 0.035, 24, 38);
   const goPadB = clamp(H * 0.03, 20, 32);
   const goRecH = clamp(H * 0.032, 22, 30);
-  const goCardH = goPadT + goTitlePx * 1.5 + 16 + goRecH + 14 + 3 * goRowH + goPadB;
+  const goCardH = goPadT + goTitlePx * 1.5 + 16 + goRecH + 14 + 3 * goRowH + goPadB + hjyFoot;
   const goCardY = clamp(H * 0.20, 96, H * 0.26);
   const goBtnY = goCardY + goCardH + 22;
 
@@ -3097,6 +3394,11 @@ function menuLayout() {
     goCardX: cx - cardW / 2 - 10, goCardW: cardW + 20, goCardY, goCardH, goBtnY,
     goTitlePx, goRowH, goPadT, goPadB, goRecH
   };
+  // hjy 专属：铭牌行 / 面板顶部条 / 结算底部小字的位置（追加字段，不改上方原有字段）
+  _menuCache.hjyNameH = hjyNameH;
+  _menuCache.hjyBand = hjyBand;
+  _menuCache.hjyFoot = hjyFoot;
+  _menuCache.hjyNameY = titleY + titlePx * 0.55 + (g1 + hjyNameH + 8) * 0.5;
   _menuCacheKey = key;
   return _menuCache;
 }
@@ -3216,6 +3518,16 @@ function menuIcon(kind, x, y, s) {
     ctx.moveTo(2, -10); ctx.lineTo(-6, 2); ctx.lineTo(-1, 2); ctx.lineTo(-3, 10);
     ctx.lineTo(6, -3); ctx.lineTo(1, -3);
     ctx.closePath(); ctx.fill();
+  } else if (kind === 'penlight') {
+    // hjy 应援棒小图标：深色手柄 + 连字符「-」棒头
+    ctx.fillStyle = '#5b6579';
+    rr(-2, -1, 4, 11, 2); ctx.fill();
+    ctx.fillStyle = 'rgba(245,196,86,0.8)';
+    ctx.fillRect(-2, 1.6, 4, 1.4);
+    glowAt('255,215,106', 0, -6, 12, 0.55);
+    ctx.fillStyle = '#ffd76a';
+    rr(-7.5, -9, 15, 5.6, 2.8); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 0.9; ctx.stroke();
   } else if (kind === 'pause') {
     ctx.fillStyle = PAL.ice;
     rr(-6, -8, 4, 16, 2); ctx.fill();
@@ -3250,6 +3562,9 @@ function drawMenu() {
   drawSnowflakeCut(L.cx - hx - 46, L.titleY - 6, 13, flakeA, game.clock * 0.2);
   drawSnowflakeCut(L.cx + hx + 46, L.titleY - 6, 13, flakeA, -game.clock * 0.2);
 
+  // hjy 专属铭牌：标题下方一行金色渐变字，和标题同一风格
+  hjyNameplate(L.cx, L.hjyNameY, clamp(L.hjyNameH * 0.72, 13, 19));
+
   // 副标题：压在一条小缎带上
   const subTxt = '四棵圣诞树 · 第 3 棵 · 雪橇越跑越快，礼物越掉越多';
   ctx.save();
@@ -3282,13 +3597,21 @@ function drawMenu() {
   ctx.stroke();
   ctx.fillStyle = PAL.gold;
   ctx.beginPath(); ctx.arc(L.cx, L.cardY + L.headH * 0.92, 2.4, 0, 7); ctx.fill();
+  // hjy 专属铭牌：「怎么玩」面板顶部再来一行（深红底衬 + 金色渐变字）
+  ctx.save();
+  ctx.fillStyle = 'rgba(143,31,28,0.34)';
+  rr(px + 18, L.cardY + L.headH + 3, L.cardW - 36, L.hjyBand - 5, 8); ctx.fill();
+  ctx.strokeStyle = 'rgba(245,196,86,0.30)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.restore();
+  hjyNameplate(L.cx, L.cardY + L.headH + L.hjyBand * 0.5, clamp(L.hjyBand * 0.60, 12, 16));
 
   const lines = [
     { ic: 'keys', t: '← → / A D 或 移动鼠标、按住拖动 控制雪橇' },
     { ic: 'gift', t: '接住 礼物盒 · 星星 · 糖果 · 热可可 得分，连击倍率最高 x5' },
     { ic: 'coal', t: '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹（3 条命，小心！）' },
     { ic: 'power', t: '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数' },
-    { ic: 'bolt', t: '连击 20 触发「圣诞极速模式」，驯鹿彩蛋 +300' },
+    { ic: 'bolt', t: '连击 20 触发「圣诞极速模式」，小鹿彩蛋 +300' },
+    { ic: 'penlight', t: '接住应援棒 Penlight Hyphen，点亮七色应援灯海' },
     { ic: 'pause', t: '空格 暂停 / 继续，回车 开始，Esc 回四棵树总览' }
   ];
   const rowPx0 = clamp(L.rowH * 0.52, 10, 15);
@@ -3304,7 +3627,7 @@ function drawMenu() {
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.font = rowPx + 'px "PingFang SC", sans-serif';
   for (let i = 0; i < lines.length; i++) {
-    const ry = L.cardY + L.headH + L.rowH * (i + 0.5);
+    const ry = L.cardY + L.headH + L.hjyBand + L.rowH * (i + 0.5);
     // 斑马底纹
     if (i % 2 === 0) {
       ctx.fillStyle = 'rgba(255,233,168,0.045)';
@@ -3459,6 +3782,14 @@ function drawGameOver() {
     ctx.restore();
   }
 
+  // hjy 专属：结算卡片底部固定一行小字（纯展示，不影响任何成绩）
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = clamp(L.hjyFoot * 0.52, 10, 13) + 'px "PingFang SC", sans-serif';
+  ctx.fillStyle = 'rgba(255,233,168,0.52)';
+  ctx.fillText('🦌 小鹿园永远开着灯 · hjy 天天开心', L.cx, cardY + cardH - L.hjyFoot * 0.5 - 2);
+  ctx.restore();
+
   drawButton('再来一局');
   ctx.save();
   const b = buttonRect();
@@ -3597,6 +3928,7 @@ function render(now) {
     drawPops();
   }
   drawSnow(game.snow, 0.8);
+  hjySeaDraw();   // hjy 彩蛋：七色应援灯海（纯视觉，画在场景之上、HUD 之下）
 
   if (game.state === 'playing' || game.state === 'paused') drawHUD();
   drawBanner();
@@ -3617,6 +3949,7 @@ function render(now) {
 
   heartPopDraw();   // 彩蛋爱心粒子画在最上层，暂停蒙层下也看得见
   rpDrawFx();       // 红包特效（预告 / 撕开 / 亮片）画在最上层
+  penlightDrawFx();      // hjy 彩蛋：应援棒特效（预告 / 七色亮片）画在最上层
 
   drawGarland();     // 灯串永远挂在最前面，任何界面都有“挂在树上的游戏”氛围
 
