@@ -107,7 +107,7 @@
 .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body>
+<body data-rp-tree="03">
 <a class="corner" id="back" href="index.html" title="回到四棵树总览（Esc）" aria-label="回到四棵树总览"><span class="bk-a">←</span><span class="bk-t">四棵树</span></a>
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
@@ -3996,7 +3996,11 @@ var RP = (function () {
   /* 当前是哪棵树：从文件名里取前两位数字，取不到就当 '00' */
   var TREE = (function () {
     try {
-      var m = String(location.pathname || '').match(/(\d{2})-[a-z][a-z-]*\.html/i);
+      /* 优先读页面上显式声明的编号：文件改名、换域名、本地双击都不会认错树 */
+      var b = document.body;
+      var d = b && b.getAttribute && b.getAttribute('data-rp-tree');
+      if (d && /^\d{2}$/.test(d)) return d;
+      var m = String(location.pathname || '').match(/(\d{2})[a-z-]*\.html/i);
       if (m) return m[1];
     } catch (e) {}
     return '00';

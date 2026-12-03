@@ -10,10 +10,10 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 
 const MAP = [
-  { file: '01-ornament-tree.html', tree: '01', to: 'gyff' },
-  { file: '02-snow-globe.html',    tree: '02', to: 'ycx'  },
-  { file: '03-gift-catcher.html',  tree: '03', to: 'hjy'  },
-  { file: '04-aurora-3d-tree.html',tree: '04', to: 'djl'  },
+  { file: 'gyff.html', tree: '01', to: 'gyff' },
+  { file: 'ycx.html',  tree: '02', to: 'ycx'  },
+  { file: 'hjy.html',  tree: '03', to: 'hjy'  },
+  { file: 'djl.html',  tree: '04', to: 'djl'  },
 ];
 
 const OLD_TREE = `  var TREE = (function () {
@@ -37,10 +37,15 @@ const NEW_TREE = `  var TREE = (function () {
   })();`;
 
 function replaceExact(html, oldStr, newStr, label, file) {
-  const first = html.indexOf(oldStr);
-  if (first < 0) throw new Error(`${file}: 找不到「${label}」的精确原文，中止`);
-  if (html.indexOf(oldStr, first + 1) >= 0) throw new Error(`${file}: 「${label}」匹配到多处，中止`);
-  return html.slice(0, first) + newStr + html.slice(first + oldStr.length);
+  /* 先按 LF 找，找不到再按 CRLF 找 —— 仓库里两种行尾都有 */
+  for (const variant of [[oldStr, newStr], [oldStr.replace(/\n/g, '\r\n'), newStr.replace(/\n/g, '\r\n')]]) {
+    const [o, n] = variant;
+    const first = html.indexOf(o);
+    if (first < 0) continue;
+    if (html.indexOf(o, first + 1) >= 0) throw new Error(`${file}: 「${label}」匹配到多处，中止`);
+    return html.slice(0, first) + n + html.slice(first + o.length);
+  }
+  throw new Error(`${file}: 找不到「${label}」的精确原文，中止`);
 }
 
 let fail = 0;

@@ -7,10 +7,10 @@ const { execFileSync } = require('child_process');
 const dir = path.join(__dirname, '..');   // 页面都在仓库根目录
 const files = [
   'index.html',
-  '01-ornament-tree.html',
-  '02-snow-globe.html',
-  '03-gift-catcher.html',
-  '04-aurora-3d-tree.html',
+  'gyff.html',   // 01 装饰圣诞树 · 时代少年团 · 上岸
+  'ycx.html',    // 02 雪花玻璃球 · ENHYPEN · 上岸
+  'hjy.html',    // 03 接礼物大作战 · ENHYPEN + 李羲承 · 天天开心
+  'djl.html',    // 04 3D 灯光树 · 出国 · 一路顺风
 ];
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xmas-check-'));
