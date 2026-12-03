@@ -62,7 +62,7 @@
         <li>发给创作者 <b>@xq1125</b>：开个 Issue 或私信都行</li>
         <li>核对兑换码无误后，礼物按金额发放</li>
       </ol>
-      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。奖池里的 0.52 / 18.8 / 66.6 / 88 是氛围展示，实际到手为 6.6 或 8.8 元。</div>
+      <div class="shot">📸 截图即凭证 —— 一次一码，重复提交同一码只兑一次。</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
@@ -92,7 +92,7 @@ var RP = (function () {
   'use strict';
 
   var DAILY_MAX = 3;                 // 四棵树加起来每天最多拆 3 个
-  var REAL = [6.6, 8.8];             // 实际只会中这两个
+  var REAL = [6.6, 8.8];             // 档位配置
   var REAL_W = [0.62, 0.38];
   var K = { day: 'xmas_rp_day', today: 'xmas_rp_today', all: 'xmas_rp_all' };
 
