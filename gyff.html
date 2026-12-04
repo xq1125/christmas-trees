@@ -102,14 +102,6 @@
     margin:5px 0 0;font-size:11.5px;color:var(--ink-dim);letter-spacing:1.2px;
     text-shadow:0 1px 2px rgba(0,0,0,.6);
   }
-  /* gyff 专属铭牌：与标题同款金色渐变字，略小一号，压在挂牌副标题上方 */
-  .gyff-tag{
-    margin:6px 0 0;font-size:13.5px;font-weight:800;letter-spacing:2.2px;white-space:nowrap;
-    background:linear-gradient(180deg,#fff8e2 0%,var(--gold-hi) 28%,var(--gold) 60%,var(--gold-deep) 100%);
-    -webkit-background-clip:text;background-clip:text;
-    -webkit-text-fill-color:transparent;color:transparent;
-    filter:drop-shadow(0 1px 0 rgba(46,24,2,.72)) drop-shadow(0 0 10px rgba(245,196,86,.42));
-  }
   /* 纯 CSS 冬青枝：两三片叶 + 三颗红果，压在挂牌角上 */
   .sprig{position:absolute;width:32px;height:28px;pointer-events:none;opacity:.96;
          filter:drop-shadow(0 2px 3px rgba(0,0,0,.5));}
@@ -311,7 +303,6 @@
     .title-wrap{top:46px;padding:8px 14px 8px 12px;border-radius:12px;}
     .title-wrap h1{font-size:15px;letter-spacing:2px;}
     .title-wrap p{display:none;}
-    .gyff-tag{font-size:11px;letter-spacing:1px;margin-top:4px;}
     .sprig{display:none;}
     .tool{width:44px;height:44px;}
     .tool span{display:none;}
@@ -367,7 +358,6 @@
     <div class="title-wrap">
       <span class="sprig sprig-l"><i></i><i></i><i></i></span>
       <h1>装饰圣诞树</h1>
-      <div class="gyff-tag">To gyff · 一定上岸 🎋</div>
       <p>点树挂饰品 · 按住拖出灯带 · 空格摇一摇</p>
       <span class="sprig sprig-r"><i></i><i></i><i></i></span>
     </div>
@@ -2981,6 +2971,7 @@ function update(dt){
   rpUpdate(dt);
   gyffKoiUpdate(dt);                        // gyff：锦鲤下落与落地闪光
   gyffTntUpdate(dt);                        // gyff：烟花「TNT」拼字计时
+  wishfwUpdate(dt);                         // gyff 新增：拆礼盒祝福烟花「一定上岸」（不播放时首行 return）
 
   if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt*2.2);
 }
@@ -3018,6 +3009,7 @@ function render(){
   drawEdgeLights();                         // 画面边缘灯串
   if (state.snowOn) drawSnowNear();         // 近景大雪：在一切之上，做出景深
   if (vigCanvas) ctx.drawImage(vigCanvas, 0, 0, W, H); // 暗角
+  wishfwDraw();                           // gyff 新增：拆礼盒祝福烟花「一定上岸」（屏幕坐标夜空叠加，放完即净）
   drawReject();
 }
 
@@ -3352,6 +3344,7 @@ function resize(){
   makeScenery();
   buildBackdrop();
   snownameBuild();                        // gyff：雪坑名牌跟着新画布尺寸重生成（只在 resize 做）
+  wishfwInvalidate();                     // gyff 新增：祝福烟花的采样点缓存按 W×H 缓存，尺寸变了就作废（下次触发重算）
   makeSnow();
   makeBgStars();
   render();
@@ -3543,12 +3536,21 @@ function rpTap(pos){
     });
   }
   rpEnv.tear = 0;
-  if (RP.open('gyff 的礼盒 · 上岸前的小运气')) {
-    audio.fanfare();                        // 开奖铃（复用上行音阶）
-  } else {
-    rpEnv = null; rpSave();                 // 没额度：模块已自行提示，礼盒收掉
-  }
-  rpUpdateQuota();
+  /* 新增（wishfw）：撕开这一刻先在夜空放一发「一定上岸」祝福烟花，浮层等字形保持完再出现。
+   * 只延后 showPicker 的显示时机：RP.open 的返回值只由 done(TREE) 决定，延后调用不改变它，
+   * 所以「有额度就开奖、没额度就收盒 + rpSave」这两条分支和额度扣减（发生在 choose 里）
+   * 的语义都原样保留；没额度时 wishfwStart 返回 0，直接走同步分支，和改动前完全一致。 */
+  var wishfwDelay = wishfwStart(P.x + rpEnv.x, P.y + rpEnv.y);
+  var wishfwOpen = function(){
+    if (RP.open('gyff 的礼盒 · 上岸前的小运气')) {
+      audio.fanfare();                        // 开奖铃（复用上行音阶）
+    } else {
+      rpEnv = null; rpSave();                 // 没额度：模块已自行提示，礼盒收掉
+    }
+    rpUpdateQuota();
+  };
+  if (wishfwDelay > 0) setTimeout(wishfwOpen, wishfwDelay);
+  else wishfwOpen();
   return true;
 }
 
@@ -4126,6 +4128,426 @@ function snownameNow(){
     if (window.performance && window.performance.now) return window.performance.now()/1000;
   } catch (e) { /* 退到 Date.now */ }
   return Date.now()/1000;
+}
+
+/* ---------------------------- 15.10 拆礼盒祝福烟花「一定上岸」（wishfw） ---------------------------- */
+/* 本节全部为新增：标识符一律 wishfw 前缀，不改动任何既有逻辑。
+ * 左上角木质挂牌里那行「To gyff · 一定上岸 🎋」删掉了 —— 祝福不该是贴在角落的静态说明，
+ * 而是她拆开礼盒那一刻的奖励。时序：撕开动画 → 夜空烟花拼出「一定上岸」→ 选红包浮层。
+ *   1) 字形来自真实字体：离屏画布用 800 字重的系统字体横排画「一定上岸」，
+ *      getImageData 按 CELL 网格扫 alpha，格内墨迹覆盖率超过阈值才落一个目标点。
+ *      目标点只在第一次触发时算一次并按 W×H 缓存，resize 时作废重算（wishfwInvalidate）。
+ *   2) 时间轴（走 wishfw.t 自己的计时，不依赖 state.time）：
+ *        0.00 ~ 0.46   两发升空弹从树附近升起，拖着金色尾迹
+ *        0.46 / 0.62   在夜空高点炸开（光环 + 一圈溢出的金色火星）
+ *        0.46 ~ 1.34   炸出的粒子沿弧线飞向采样点，汇聚成「一定上岸」
+ *        1.34 ~ 2.29   字形保持，粒子轻微呼吸闪烁，像烟花余辉
+ *        2.29 ~ 2.67   缓缓下坠淡出，池子全部归零，画面干净
+ *      选红包浮层在 2.29s（字形保持完）才出现，接入点见 rpTap。
+ *   3) 粒子全部走定长数组池：播放时每帧只改数值，零对象新建、零渐变新建
+ *      （发光颜色在第一次播放前一次性拼成 rgba 字符串表，逐帧只 arc/fill，不新建渐变、不新建对象）；
+ *      不播放时第一行直接 return。
+ *   4) 采样全程 try/catch；getImageData 返回的宽高 / 长度明显不对（tools/smoke.js 的 Canvas
+ *      桩只给 4 字节数组）就静默放弃并返回 0 延迟，浮层照旧立刻出现，开奖流程完全不受影响。
+ *   5) 与树顶星星的 TNT 星光烟花互不干扰：那套走 gyffTnt / starworks / sparks / halos，
+ *      画在树体摆动变换里；这套是独立的 wishfw 池，用屏幕坐标、画在主渲染最末尾，
+ *      两边零共享数组、零共享计时，同时放也只是各画各的。 */
+var WFW_TEXT = '一定上岸';
+var WFW_COLORS = ['#ffe9a8', '#f5c456', '#fff6d8', '#ff6b5e', '#8fd8ff'];
+var WFW_WEIGHT = [0.42, 0.33, 0.12, 0.07, 0.06];   // 暖金为主，圣诞红与冰蓝少量点缀
+var WFW_ALPHAS = ['0.30', '0.40', '0.52', '0.64', '0.76', '0.86', '0.92', '0.97'];  // 核心亮度 8 档
+var WFW_PART_MAX = 900;      // 拼字粒子池容量
+var WFW_EMBER_MAX = 340;     // 溢出火星 / 升空尾迹池容量
+var WFW_SHELL_MAX = 3;       // 升空弹池容量
+var WFW_RING_MAX = 4;        // 炸开光环池容量
+var WFW_T_BURST = [0.46, 0.62];   // 两发升空弹的炸开时刻（秒）
+var WFW_CONVERGE = 0.62;     // 粒子从炸开点飞到采样点的时长
+var WFW_STAGGER = 0.10;      // 粒子起飞的错帧上限
+var WFW_HOLD = 0.95;         // 字形保持时长
+var WFW_FALL = 0.38;         // 下坠淡出时长
+var WFW_GRAV = 340;          // 升空弹的上升减速度
+
+var wishfw = {
+  on: false, t: 0,
+  tForm: 0, tFall: 0, tEnd: 0,
+  parts: null, embers: null, shells: null, rings: null,
+  eCur: 0, rCur: 0, nPart: 0,
+  core: null, halo: null,
+  pts: null, cacheKey: '', spacing: 6,
+  cx: 0, cy: 0, ww: 0, wh: 0,
+  sndForm: false
+};
+
+// 按权重抽一个配色下标（暖金占大头）
+function wishfwColor(){
+  var r = Math.random(), acc = 0, i;
+  for (i = 0; i < WFW_WEIGHT.length; i++){ acc += WFW_WEIGHT[i]; if (r <= acc) return i; }
+  return 0;
+}
+
+// 配色 → 预拼好的 rgba 字符串表：核心 8 档亮度 + 一层固定淡光晕。
+// 逐帧只从表里取现成字符串，零字符串拼接、零渐变新建、零对象新建。
+function wishfwBuildStyles(){
+  if (wishfw.core) return;
+  var core = [], halo = [], i, n, r, g, b, pre, k, row;
+  try {
+    for (i = 0; i < WFW_COLORS.length; i++){
+      n = parseInt(WFW_COLORS[i].replace('#', ''), 16);
+      if (isNaN(n)) return;
+      r = (n >> 16) & 255; g = (n >> 8) & 255; b = n & 255;
+      pre = r + ',' + g + ',' + b + ',';
+      row = [];
+      for (k = 0; k < WFW_ALPHAS.length; k++) row.push('rgba(' + pre + WFW_ALPHAS[k] + ')');
+      core.push(row);
+      halo.push('rgba(' + pre + '0.09)');
+    }
+    wishfw.core = core; wishfw.halo = halo;
+  } catch (e) { wishfw.core = null; wishfw.halo = null; }
+}
+
+// 定长数组池：只在第一次触发时建一次对象，之后每帧只写数值
+function wishfwEnsurePools(){
+  if (wishfw.parts) return;
+  var i;
+  wishfw.parts = new Array(WFW_PART_MAX);
+  for (i = 0; i < WFW_PART_MAX; i++) wishfw.parts[i] =
+    { on:0, x:0, y:0, sx:0, sy:0, tx:0, ty:0, bx:0, by:0, vx:0, vy:0, a:0, r:0, ci:0, ph:0, t0:0, t1:0, f:0 };
+  wishfw.embers = new Array(WFW_EMBER_MAX);
+  for (i = 0; i < WFW_EMBER_MAX; i++) wishfw.embers[i] =
+    { on:0, x:0, y:0, vx:0, vy:0, g:0, life:0, max:0, a:0, r:0, ci:0 };
+  wishfw.shells = new Array(WFW_SHELL_MAX);
+  for (i = 0; i < WFW_SHELL_MAX; i++) wishfw.shells[i] =
+    { on:0, x:0, y:0, vx:0, vy:0, t0:0, tb:0, tr:0, r:0 };
+  wishfw.rings = new Array(WFW_RING_MAX);
+  for (i = 0; i < WFW_RING_MAX; i++) wishfw.rings[i] =
+    { on:0, x:0, y:0, t:0, dur:0, r0:0, r1:0, ci:0 };
+}
+
+// 环形取用火星槽位：池满就覆盖最老的一只，永远不新建对象
+function wishfwEmit(x, y, vx, vy, life, ci, r, g){
+  var e = wishfw.embers[wishfw.eCur];
+  wishfw.eCur = (wishfw.eCur + 1) % WFW_EMBER_MAX;
+  e.on = 1; e.x = x; e.y = y; e.vx = vx; e.vy = vy; e.g = g;
+  e.life = life; e.max = life; e.a = 1; e.ci = ci; e.r = r;
+}
+function wishfwRing(x, y, r1, dur, ci){
+  var q = wishfw.rings[wishfw.rCur];
+  wishfw.rCur = (wishfw.rCur + 1) % WFW_RING_MAX;
+  q.on = 1; q.x = x; q.y = y; q.t = 0; q.dur = dur; q.r0 = r1*0.06; q.r1 = r1; q.ci = ci;
+}
+
+// 字体采样：把「一定上岸」画到离屏画布，按网格扫出墨迹格子的中心与包围盒
+function wishfwSample(){
+  var SW = 760, SH = 280, FS = 150, CELL = 7, OX = 20, OY = 210;
+  var sc = null, sx = null, img = null;
+  try {
+    sc = document.createElement('canvas');
+    sc.width = SW; sc.height = SH;
+    sx = sc.getContext('2d');
+    if (!sx || !sx.fillText || !sx.getImageData) return null;
+    sx.clearRect(0, 0, SW, SH);
+    sx.fillStyle = '#ffffff';
+    sx.textBaseline = 'alphabetic';
+    sx.font = '800 ' + FS + 'px "PingFang SC","Microsoft YaHei","Heiti SC","SimHei",sans-serif';
+    sx.fillText(WFW_TEXT, OX, OY);
+    img = sx.getImageData(0, 0, SW, SH);
+  } catch (e) { return null; }
+  // 桩环境 / 异常环境下 getImageData 只返回 1x1 小数组：宽高或长度不对就静默放弃
+  if (!img || !img.data || img.width !== SW || img.height !== SH ||
+      img.data.length < SW*SH*4) return null;
+  var cells = [], minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  var gx, gy, px, py, ink, tot, row, cxm, cym;
+  for (gy = 0; gy < SH; gy += CELL){
+    for (gx = 0; gx < SW; gx += CELL){
+      ink = 0; tot = 0;
+      for (py = gy; py < gy + CELL && py < SH; py++){
+        row = py*SW*4;
+        for (px = gx; px < gx + CELL && px < SW; px++){
+          tot++;
+          if (img.data[row + px*4 + 3] > 110) ink++;
+        }
+      }
+      if (tot > 0 && ink/tot > 0.30){
+        cxm = gx + CELL/2; cym = gy + CELL/2;
+        cells.push({ x: cxm, y: cym });
+        if (cxm < minX) minX = cxm;
+        if (cxm > maxX) maxX = cxm;
+        if (cym < minY) minY = cym;
+        if (cym > maxY) maxY = cym;
+      }
+    }
+  }
+  if (cells.length < 60 || maxX <= minX || maxY <= minY) return null;
+  return { cells: cells, cell: CELL, minX: minX, minY: minY,
+           inkW: maxX - minX, inkH: maxY - minY };
+}
+
+// 落位：夜空里横向居中偏上，让开左上挂牌 / 右上键位面板 / 树顶星与七星 / 月亮 / 底部控制台
+function wishfwLayout(){
+  if (!P) return false;
+  var key = W + 'x' + H;
+  if (wishfw.cacheKey === key && wishfw.pts) return true;
+  var smp = wishfwSample();
+  wishfw.cacheKey = key;
+  if (!smp){ wishfw.pts = null; return false; }
+
+  var consoleGuess = (W < 640) ? 176 : 152;
+  var ww = clamp(W * 0.40, 220, 520);
+  var wh = ww * smp.inkH / smp.inkW;
+  var panelBottom = (W < 640) ? 142 : 178;                       // 挂牌与键位面板的下缘
+  var starBottom = P.y + P.starY + P.starR*2.25*0.82 + P.starR*1.3;  // 星星 + 七星应援圈的下缘
+  var top = Math.max(panelBottom, starBottom) + 6;
+  var cy = top + wh/2;
+  var maxCy = H - consoleGuess - 16 - wh/2;
+  if (cy > maxCy) cy = maxCy;
+  if (cy - wh/2 < 56) cy = 56 + wh/2;
+
+  // 万一和月亮撞上，就整块往下挪到月亮下面
+  var m = scenery.moon, mg = 12;
+  if (m && m.r &&
+      W*0.5 + ww/2 + mg > m.x - m.r && W*0.5 - ww/2 - mg < m.x + m.r &&
+      cy + wh/2 + mg > m.y - m.r && cy - wh/2 - mg < m.y + m.r){
+    var nc = m.y + m.r + mg + wh/2;
+    if (nc + wh/2 <= H - consoleGuess - 16) cy = nc;
+  }
+
+  var k = ww / smp.inkW;
+  wishfw.cx = W * 0.5; wishfw.cy = cy; wishfw.ww = ww; wishfw.wh = wh;
+  wishfw.spacing = smp.cell * k;
+  var ox = wishfw.cx - ww/2, oy = cy - wh/2;
+  var step = Math.ceil(smp.cells.length / WFW_PART_MAX), pts = [], i;
+  for (i = 0; i < smp.cells.length; i += step){
+    pts.push({ x: ox + (smp.cells[i].x - smp.minX)*k, y: oy + (smp.cells[i].y - smp.minY)*k });
+  }
+  wishfw.pts = pts;
+  return true;
+}
+
+/* 放一次祝福烟花。ox/oy 是撕开那一刻礼盒的屏幕坐标（升空弹从那儿起飞）。
+ * 返回「选红包浮层应该等多久」（毫秒）；采样不可用就返回 0，流程退回原样。 */
+function wishfwStart(ox, oy){
+  if (wishfw.on) return 0;
+  if (!P) return 0;
+  if (!wishfwLayout() || !wishfw.pts || wishfw.pts.length < 60) return 0;
+  wishfwEnsurePools();
+  wishfwBuildStyles();
+  if (!wishfw.core) return 0;
+
+  var pts = wishfw.pts, n = pts.length, i, p, s, b, ang, mag, rise;
+  // 起点：礼盒撕开的位置；拿不到就退回树冠中部
+  var x0 = (typeof ox === 'number' && isFinite(ox)) ? ox : P.x;
+  var y0 = (typeof oy === 'number' && isFinite(oy)) ? oy : P.y + P.topY * 0.55;
+
+  // 两发炸开点落在字形左右两侧偏内一点，粒子飞过去的距离短，汇聚起来更像被吸进字里
+  var bx = [wishfw.cx - wishfw.ww*0.24, wishfw.cx + wishfw.ww*0.24];
+  var by = [wishfw.cy + wishfw.wh*0.10, wishfw.cy - wishfw.wh*0.06];
+  // 升空至少要有两成屏高的行程，不然不像「放上去的」
+  var minRise = H * 0.20;
+  if (y0 - by[0] < minRise) y0 = by[0] + minRise;
+  var floorY = H - ((W < 640) ? 176 : 152) - 12;
+  if (y0 > floorY) y0 = floorY;
+
+  wishfw.t = 0; wishfw.sndForm = false;
+  wishfw.tForm = WFW_T_BURST[WFW_T_BURST.length - 1] + WFW_STAGGER + WFW_CONVERGE;
+  wishfw.tFall = wishfw.tForm + WFW_HOLD;
+  wishfw.tEnd = wishfw.tFall + WFW_FALL;
+
+  for (i = 0; i < WFW_SHELL_MAX; i++) wishfw.shells[i].on = 0;
+  for (i = 0; i < WFW_T_BURST.length; i++){
+    s = wishfw.shells[i];
+    s.on = 1; s.t0 = 0; s.tb = WFW_T_BURST[i];
+    s.x = x0 + rand(-16, 16) + i * wishfw.ww * 0.10;
+    s.y = y0 + rand(-6, 10);
+    rise = s.tb - 0.05;
+    s.vy = (by[i] - s.y - 0.5 * WFW_GRAV * rise * rise) / rise;   // 匀减速上升，正好在 tb 到位
+    s.vx = (bx[i] - s.x) / rise;
+    s.tr = 0; s.r = rand(2.0, 2.8) * clamp(P.scale, 0.75, 1.2);
+  }
+
+  for (i = 0; i < n; i++){
+    p = wishfw.parts[i];
+    b = (i % 2 === 0) ? 0 : 1;
+    p.on = 1;
+    p.tx = pts[i].x; p.ty = pts[i].y;
+    p.sx = bx[b] + rand(-9, 9); p.sy = by[b] + rand(-9, 9);
+    p.t0 = WFW_T_BURST[b] + rand(0, WFW_STAGGER);
+    p.t1 = p.t0 + WFW_CONVERGE;
+    ang = rand(0, TAU); mag = rand(24, 92);                       // 弧线外扩，像炸开后被吸进字形
+    p.bx = Math.cos(ang)*mag; p.by = Math.sin(ang)*mag*0.7;
+    p.a = 0; p.f = 0; p.vx = 0; p.vy = 0;
+    p.r = wishfw.spacing * rand(0.95, 1.20);
+    p.ci = wishfwColor();
+    p.ph = rand(0, TAU);
+  }
+  for (i = n; i < WFW_PART_MAX; i++) wishfw.parts[i].on = 0;
+  wishfw.nPart = n;
+  for (i = 0; i < WFW_EMBER_MAX; i++) wishfw.embers[i].on = 0;
+  for (i = 0; i < WFW_RING_MAX; i++) wishfw.rings[i].on = 0;
+  wishfw.eCur = 0; wishfw.rCur = 0;
+
+  wishfw.on = true;
+  wishfwSoundLaunch();
+  return Math.round(wishfw.tFall * 1000);
+}
+
+// 炸开：两圈光环 + 一圈溢出的金色火星 + 一声闷响（音效全部复用页面已有的 audio）
+function wishfwBurst(i){
+  var s = wishfw.shells[i], j, a, sp;
+  wishfwRing(s.x, s.y, wishfw.ww*0.30, 0.52, 0);
+  wishfwRing(s.x, s.y, wishfw.ww*0.17, 0.40, 2);
+  for (j = 0; j < 72; j++){
+    a = rand(0, TAU); sp = rand(40, 215);
+    wishfwEmit(s.x, s.y, Math.cos(a)*sp, Math.sin(a)*sp*0.8 - rand(0, 40),
+               rand(0.35, 0.95), wishfwColor(), rand(1.6, 3.4), 130);
+  }
+  wishfwSoundBoom();
+}
+
+function wishfwUpdate(dt){
+  if (!wishfw.on) return;                    // 不播放时零遍历直接返回
+  wishfw.t += dt;
+  var t = wishfw.t, i, p, u, e;
+
+  for (i = 0; i < WFW_SHELL_MAX; i++){
+    p = wishfw.shells[i];
+    if (!p.on) continue;
+    if (t >= p.tb){ wishfwBurst(i); p.on = 0; continue; }
+    p.vy += WFW_GRAV * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.tr -= dt;
+    if (p.tr <= 0){
+      p.tr = 0.02;
+      wishfwEmit(p.x + rand(-1.6, 1.6), p.y + rand(1, 6), rand(-26, 26), rand(20, 62),
+                 rand(0.18, 0.40), 2, rand(1.3, 2.3), 40);
+    }
+  }
+
+  for (i = 0; i < wishfw.nPart; i++){
+    p = wishfw.parts[i];
+    if (!p.on) continue;
+    if (t < p.t0){ p.a = 0; continue; }
+    if (t < p.t1){
+      u = (t - p.t0) / WFW_CONVERGE;
+      e = 1 - (1 - u) * (1 - u) * (1 - u);
+      p.x = p.sx + (p.tx - p.sx) * e + p.bx * Math.sin(Math.PI * u);
+      p.y = p.sy + (p.ty - p.sy) * e + p.by * Math.sin(Math.PI * u);
+      p.a = 0.30 + 0.62 * u;
+    } else if (t < wishfw.tFall){
+      p.x = p.tx + Math.sin(state.time * 7.3 + p.ph) * 0.9;
+      p.y = p.ty + Math.cos(state.time * 6.1 + p.ph * 1.7) * 0.9;
+      p.a = 0.78 + 0.22 * Math.sin(state.time * 10.5 + p.ph * 2.3);
+      p.f = 0;
+    } else {
+      if (!p.f){ p.f = 1; p.vx = rand(-18, 18); p.vy = rand(-10, 12); }
+      p.vy += 130 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      u = (t - wishfw.tFall) / WFW_FALL;
+      p.a = clamp(1 - u, 0, 1) * 0.85;
+    }
+  }
+
+  for (i = 0; i < WFW_EMBER_MAX; i++){
+    p = wishfw.embers[i];
+    if (!p.on) continue;
+    p.life -= dt;
+    if (p.life <= 0){ p.on = 0; continue; }
+    p.vy += p.g * dt;
+    p.vx *= (1 - 1.0 * dt);
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.a = clamp(p.life / p.max, 0, 1);
+  }
+
+  for (i = 0; i < WFW_RING_MAX; i++){
+    p = wishfw.rings[i];
+    if (!p.on) continue;
+    p.t += dt;
+    if (p.t >= p.dur) p.on = 0;
+  }
+
+  if (!wishfw.sndForm && t >= wishfw.tForm){ wishfw.sndForm = true; wishfwSoundForm(); }
+  if (t >= wishfw.tEnd) wishfwStop();
+}
+
+// 干净收场：所有池子归零，不留残粒
+function wishfwStop(){
+  wishfw.on = false; wishfw.t = 0; wishfw.nPart = 0; wishfw.sndForm = false;
+  var i;
+  if (wishfw.parts) for (i = 0; i < wishfw.parts.length; i++) wishfw.parts[i].on = 0;
+  if (wishfw.embers) for (i = 0; i < wishfw.embers.length; i++) wishfw.embers[i].on = 0;
+  if (wishfw.shells) for (i = 0; i < wishfw.shells.length; i++) wishfw.shells[i].on = 0;
+  if (wishfw.rings) for (i = 0; i < wishfw.rings.length; i++) wishfw.rings[i].on = 0;
+}
+
+// resize：只作废采样缓存（下次触发按新尺寸重算）。
+// ⚠️ 不要在这里停掉正在播放的烟花：headless Chrome 在页面加载后会补发一次 resize，
+//    真机上转屏/拖窗口也一样——一停就前功尽弃，粒子凭空消失。让它自己按时间轴放完即可。
+function wishfwInvalidate(){
+  wishfw.pts = null; wishfw.cacheKey = '';
+}
+
+function wishfwDraw(){
+  if (!wishfw.on || !wishfw.core) return;
+  var i, p, k, u;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 1;
+  for (i = 0; i < WFW_RING_MAX; i++){
+    p = wishfw.rings[i];
+    if (!p.on) continue;
+    u = p.t / p.dur;
+    ctx.strokeStyle = wishfw.core[p.ci][clamp(Math.round((1 - u) * 7), 0, 7)];
+    ctx.lineWidth = Math.max(0.8, 3.4 * (1 - u));
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r0 + (p.r1 - p.r0) * (1 - (1 - u) * (1 - u)), 0, TAU);
+    ctx.stroke();
+  }
+  // 溢出火星与升空尾迹：外圈淡光晕 + 内圈亮核，两次 arc/fill，颜色全从预拼表里取
+  for (i = 0; i < WFW_EMBER_MAX; i++){
+    p = wishfw.embers[i];
+    if (!p.on || p.a <= 0) continue;
+    k = clamp(Math.round(p.a * 7), 0, 7);
+    ctx.fillStyle = wishfw.halo[p.ci];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 2.3, 0, TAU); ctx.fill();
+    ctx.fillStyle = wishfw.core[p.ci][k];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.72, 0, TAU); ctx.fill();
+  }
+  for (i = 0; i < WFW_SHELL_MAX; i++){
+    p = wishfw.shells[i];
+    if (!p.on || wishfw.t < p.t0) continue;
+    ctx.fillStyle = wishfw.halo[2];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 3.0, 0, TAU); ctx.fill();
+    ctx.fillStyle = wishfw.core[2][7];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.9, 0, TAU); ctx.fill();
+  }
+  // 拼字粒子：光晕略大于汇聚间距把笔画连起来，亮核收到间距的八成以下，
+  // 让每一颗都还看得出是独立的光点，不至于糊成一整片白。
+  for (i = 0; i < wishfw.nPart; i++){
+    p = wishfw.parts[i];
+    if (!p.on || p.a <= 0) continue;
+    k = clamp(Math.round(p.a * 7), 0, 7);
+    ctx.fillStyle = wishfw.halo[p.ci];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 1.12, 0, TAU); ctx.fill();
+    ctx.fillStyle = wishfw.core[p.ci][k];
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 0.46, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* 音效：全部走页面已有的 audio（首次手势才出声），绝不新建 AudioContext */
+function wishfwSoundLaunch(){
+  audio.tone(640, 0, 0.16, 0.040, 'sine', 0);
+  audio.tone(1010, 0.13, 0.20, 0.036, 'sine', 0);
+  audio.noise(0.24, 0.028);
+}
+function wishfwSoundBoom(){
+  audio.bell(rand(250, 330), 0, 0.22, 0.55);
+  audio.tone(120, 0, 0.24, 0.055, 'triangle', 0);
+  audio.noise(0.42, 0.062);
+}
+function wishfwSoundForm(){
+  audio.bell(1760, 0, 0.11, 0.50);
+  audio.bell(2093, 0.08, 0.11, 0.45);
+  audio.bell(2637, 0.16, 0.13, 0.42);
 }
 
 /* ---------------------------- 16. 启动 ---------------------------- */
