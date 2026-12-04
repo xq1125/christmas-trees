@@ -1904,6 +1904,7 @@ function namestarBuild(){
     namestar.stars = list;
     namestar.links = links;
     namestar.n = list.length;
+    namestarAllocFx(list, sp);   // 新增：交互状态数组 + 名字包围盒（星数不变，只多几列定长数组）
   } catch(e){
     namestar.stars = []; namestar.links = []; namestar.n = 0;
   }
@@ -1913,47 +1914,329 @@ function namestarBuild(){
 function namestarDraw(){
   var list = namestar.stars, n = list.length;
   if(!n) return;
+  var fx = namestarFx;
+  var useFx = !!(fx.dx && fx.dy && fx.awake && n <= fx.cap);   // 桩环境兜底：没分配成功就按原样画
   var dim = atmo === 'dusk' ? 0.72 : 1;
+  var glow = useFx ? fx.glow : 0;
+  var cv = useFx ? fx.curve : 0;
   ctx.save();
   ctx.lineCap = 'round';
   var links = namestar.links;
-  if(links.length){
+  if(links.length && cv <= 0.02){
     ctx.strokeStyle = 'rgba(255,233,168,' + (0.09 * dim).toFixed(3) + ')';
     ctx.lineWidth = 0.7;
     ctx.beginPath();
     for(var i = 0; i < links.length; i += 2){
-      var a = list[links[i]], b = list[links[i + 1]];
-      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      var ia = links[i], ib = links[i + 1];
+      var ax = useFx ? fx.dx[ia] : list[ia].x, ay = useFx ? fx.dy[ia] : list[ia].y;
+      var bx = useFx ? fx.dx[ib] : list[ib].x, by = useFx ? fx.dy[ib] : list[ib].y;
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
     }
     ctx.stroke();
   }
   for(var j = 0; j < n; j++){
     var st = list[j];
-    var br = 0.5 + 0.5 * Math.sin(time * st.sp + st.ph);
+    var aw = useFx ? fx.awake[j] : 0;                 // 0~1 唤醒度：亮、大、闪得快
+    var X = useFx ? fx.dx[j] : st.x, Y = useFx ? fx.dy[j] : st.y;
+    var br = 0.5 + 0.5 * Math.sin(time * st.sp + st.ph + (useFx ? fx.ap[j] : 0));
+    var boost = 1 + 1.00 * aw + 0.30 * glow;
     var col = st.ice ? '#8fd8ff' : '#ffe9a8';
-    var L = st.ray * (0.80 + 0.34 * br);
+    var L = st.ray * (0.80 + 0.34 * br) * (1 + 0.85 * aw + 0.18 * glow);
     ctx.strokeStyle = col; ctx.fillStyle = col;
     // 四角星芒：每颗星都有，末端星最长最亮
-    ctx.lineWidth = st.lit > 0.7 ? 0.95 : 0.7;
-    ctx.globalAlpha = (0.20 + 0.42 * br) * dim * st.lit;
+    ctx.lineWidth = (st.lit > 0.7 ? 0.95 : 0.7) * (1 + 0.6 * aw);
+    var A1 = (0.20 + 0.42 * br) * dim * st.lit * boost;
+    ctx.globalAlpha = A1 > 1 ? 1 : A1;
     ctx.beginPath();
-    ctx.moveTo(st.x - L, st.y); ctx.lineTo(st.x + L, st.y);
-    ctx.moveTo(st.x, st.y - L); ctx.lineTo(st.x, st.y + L);
+    ctx.moveTo(X - L, Y); ctx.lineTo(X + L, Y);
+    ctx.moveTo(X, Y - L); ctx.lineTo(X, Y + L);
     ctx.stroke();
     if(st.big){
       var q = L * 0.52;                                   // 少数末端星再加一对斜芒
-      ctx.globalAlpha = (0.12 + 0.26 * br) * dim;
+      var A2 = (0.12 + 0.26 * br) * dim * boost;
+      ctx.globalAlpha = A2 > 1 ? 1 : A2;
       ctx.beginPath();
-      ctx.moveTo(st.x - q, st.y - q); ctx.lineTo(st.x + q, st.y + q);
-      ctx.moveTo(st.x + q, st.y - q); ctx.lineTo(st.x - q, st.y + q);
+      ctx.moveTo(X - q, Y - q); ctx.lineTo(X + q, Y + q);
+      ctx.moveTo(X + q, Y - q); ctx.lineTo(X - q, Y + q);
       ctx.stroke();
     }
     // 中心亮点
-    ctx.globalAlpha = (0.30 + 0.66 * br) * dim * (0.42 + 0.58 * st.lit);
-    ctx.beginPath(); ctx.arc(st.x, st.y, st.r * (0.82 + 0.30 * br), 0, TAU); ctx.fill();
+    var A3 = (0.30 + 0.66 * br) * dim * (0.42 + 0.58 * st.lit) * boost;
+    ctx.globalAlpha = A3 > 1 ? 1 : A3;
+    ctx.beginPath(); ctx.arc(X, Y, st.r * (0.82 + 0.30 * br) * (1 + 0.70 * aw + 0.20 * glow), 0, TAU); ctx.fill();
   }
   ctx.restore();
 }
+
+/* ---------------- 新增：星星的三层交互（唤醒 / 轻推 / 点击炸开重聚 + 祝福浮字） ----------------
+ * 全部为新增代码，标识符一律 namestar 前缀的新名字；星群数量、采样、配色、字形都不动。
+ * 性能：交互状态放在按容量分配的定长 Float32Array 里（awake / 偏移 / 速度 / 闪烁相位 /
+ *       炸开方向与距离 / 最终绘制坐标），每帧只读写这些数组 —— 零对象新建、零渐变新建；
+ *       光标离名字包围盒还有一整个半径时直接跳过逐星距离计算；名字没生成（n=0）整段 return。
+ * 手感：① 靠近唤醒用「非对称缓动」（亮得快、暗得慢），离开平滑回落；
+ *       ② 推开不直接改坐标，而是算一个「目标位移」再让星用弹簧追它，光标一走就自己
+ *          弹回采样点；位移上限锁死在 ~1.2 倍星间距（≤7px），字形绝不散；
+ *       ③ 点击名字 → 同一批星沿预存方向炸开再平滑收拢回采样点，不新建粒子池。
+ * 点击：只在名字包围盒（外扩一点）内生效，命中就复用既有 tapGuardUntil 守卫期，
+ *       让同一次 pointerup 在 endPointer 里跳过「甩出摇球」与「点选物件」；
+ *       球外空白夜空点了不触发，避免误触。 */
+
+var namestarFXCFG = {
+  radK: 13, radMin: 70, radMax: 96,      // 唤醒/推开半径 = 星间距 × radK（夹在 70~96px，光晕够集中）
+  offK: 1.0, offMax: 6,                   // 最大推开像素：宁可轻，别把字推散（约 1 倍星间距）
+  springK: 120, springD: 15,             // 回位弹簧：ω≈11rad/s、阻尼比≈0.64，轻微过冲
+  rise: 11, fall: 3.4,                   // awake 缓动速率（靠近快亮、离开慢暗）
+  flickerBoost: 7.5,                     // 醒着时闪烁相位累加速率
+  bDur: 1.42, bOut: 0.30,                // 炸开→重聚总时长 / 其中「炸开」占的比例
+  blessIn: 0.36, blessHold: 2.0, blessOut: 0.6,
+  chimeUp:    [659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98],
+  chimeBless: [1046.50, 1318.51, 1567.98]
+};
+var namestarFx = {
+  cap: 0, awake: null, ox: null, oy: null, ovx: null, ovy: null, ap: null,
+  dx: null, dy: null, bdx: null, bdy: null, bdd: null,
+  x0: 0, y0: 0, bw: 0, bh: 0, bcx: 0, bcy: 0,
+  px: -1e9, py: -1e9, has: false, near: false,
+  rad: 90, maxOff: 6, curve: 0, glow: 0, seed: 1,
+  burst: -1, bless: -1, btext: '', bgrad: null, bfs: 18,
+  btextW: 160, btx: 0, bty: 0
+};
+
+/* 交互状态数组：容量够就复用不重分配；重新生成星位时清零并算出名字包围盒 */
+function namestarAllocFx(list, sp){
+  var fx = namestarFx, n = list.length, i;
+  if(n > fx.cap){
+    var c = Math.max(192, n + 64);
+    fx.awake = new Float32Array(c); fx.ox  = new Float32Array(c); fx.oy  = new Float32Array(c);
+    fx.ovx   = new Float32Array(c); fx.ovy = new Float32Array(c); fx.ap  = new Float32Array(c);
+    fx.dx    = new Float32Array(c); fx.dy  = new Float32Array(c);
+    fx.bdx   = new Float32Array(c); fx.bdy = new Float32Array(c); fx.bdd = new Float32Array(c);
+    fx.cap = c;
+  }
+  var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for(i = 0; i < n; i++){
+    var st = list[i];
+    fx.awake[i] = 0; fx.ox[i] = 0; fx.oy[i] = 0;
+    fx.ovx[i] = 0;   fx.ovy[i] = 0; fx.ap[i] = 0;
+    fx.dx[i] = st.x; fx.dy[i] = st.y;    // 默认就画在采样点上：没跑过 step 也不会错位
+    if(st.x < x0) x0 = st.x;
+    if(st.x > x1) x1 = st.x;
+    if(st.y < y0) y0 = st.y;
+    if(st.y > y1) y1 = st.y;
+  }
+  if(n){ fx.x0 = x0; fx.y0 = y0; fx.bw = x1 - x0; fx.bh = y1 - y0; }
+  else { fx.x0 = 0; fx.y0 = 0; fx.bw = 0; fx.bh = 0; }
+  fx.bcx = fx.x0 + fx.bw * 0.5;
+  fx.bcy = fx.y0 + fx.bh * 0.5;
+  fx.rad    = clamp(sp * namestarFXCFG.radK, namestarFXCFG.radMin, namestarFXCFG.radMax);
+  fx.maxOff = Math.min(namestarFXCFG.offMax, sp * namestarFXCFG.offK);
+  fx.curve = 0; fx.glow = 0; fx.near = false;
+  fx.burst = -1; fx.bless = -1; fx.bgrad = null; fx.btext = '';
+}
+
+/* 每帧推进：炸开曲线 → 唤醒缓动 → 推开目标位移 → 弹簧回位 → 祝福计时 */
+function namestarStepFx(dt){
+  var fx = namestarFx, n = namestar.n;
+  if(!n) return;                       // 名字不在画面（没生成）→ 一点不算
+  var list = namestar.stars, i;
+
+  if(fx.burst >= 0){
+    fx.burst += dt;
+    var p = fx.burst;
+    if(p >= 1){
+      fx.burst = -1; fx.curve = 0;      // 重聚完成，回到采样点
+      namestarStartBless();
+    }else if(p < namestarFXCFG.bOut){
+      var u1 = p / namestarFXCFG.bOut, k1 = 1 - u1;
+      fx.curve = 1 - k1 * k1 * k1;      // 前段：三次缓出，猛地散开
+    }else{
+      var u2 = (p - namestarFXCFG.bOut) / (1 - namestarFXCFG.bOut);
+      fx.curve = 1 - u2 * u2 * (3 - 2 * u2);   // 后段：平滑收拢，绝不突变
+    }
+    fx.glow = 0.35 + 0.65 * fx.curve;
+  }else if(fx.glow > 0){
+    fx.glow = Math.max(0, fx.glow - dt * 1.8);
+  }
+  if(fx.bless >= 0){
+    fx.bless += dt;
+    // 淡出结束就在推进里收干净（即使某一帧没画到浮字，也不会永远卡在计时上）
+    if(fx.bless >= namestarFXCFG.blessIn + namestarFXCFG.blessHold + namestarFXCFG.blessOut){
+      fx.bless = -1; fx.bgrad = null;
+    }
+  }
+
+  // 粗筛：光标在「包围盒外扩一个半径」之外，就完全不做逐星距离计算
+  var rad = fx.rad;
+  fx.near = fx.has && fx.burst < 0 &&
+            fx.px > fx.x0 - rad && fx.px < fx.x0 + fx.bw + rad &&
+            fx.py > fx.y0 - rad && fx.py < fx.y0 + fx.bh + rad;
+
+  var cv = fx.curve, px = fx.px, py = fx.py;
+  var inv = 1 / rad, rad2 = rad * rad, maxOff = fx.maxOff, lim = maxOff * 1.15;
+  var sk = namestarFXCFG.springK, sd = namestarFXCFG.springD;
+  var rise = namestarFXCFG.rise, fall = namestarFXCFG.fall, fb = namestarFXCFG.flickerBoost;
+
+  for(i = 0; i < n; i++){
+    var st = list[i];
+    var tw = 0, tox = 0, toy = 0;
+    if(fx.near){
+      var ddx = st.x - px, ddy = st.y - py;
+      var d2 = ddx * ddx + ddy * ddy;
+      if(d2 < rad2){
+        var d = Math.sqrt(d2);
+        if(d < 0.0001) d = 0.0001;
+        var f = 1 - d * inv;
+        tw = f * f * (3 - 2 * f);            // smoothstep：越近越明显，边缘不硬切
+        var push = maxOff * tw;
+        tox = ddx / d * push; toy = ddy / d * push;
+      }
+    }
+    // ① 唤醒：非对称缓动，靠近逐渐亮起来，离开逐渐暗回去
+    var a = fx.awake[i];
+    var m = (tw > a ? rise : fall) * dt;
+    if(m > 1) m = 1;
+    a += (tw - a) * m;
+    fx.awake[i] = a;
+    fx.ap[i] += a * fb * dt;                 // 闪烁相位累加：醒着的时候闪得更快
+    // ② 推开：朝目标位移做弹簧，光标一走就自己弹回采样点
+    var ox = fx.ox[i], oy = fx.oy[i], vx = fx.ovx[i], vy = fx.ovy[i];
+    vx += ((tox - ox) * sk - vx * sd) * dt;
+    vy += ((toy - oy) * sk - vy * sd) * dt;
+    ox += vx * dt; oy += vy * dt;
+    var om = ox * ox + oy * oy;              // 位移硬上限：字形始终可辨认
+    if(om > lim * lim){
+      var s = lim / Math.sqrt(om);
+      ox *= s; oy *= s; vx *= 0.4; vy *= 0.4;
+    }
+    fx.ox[i] = ox; fx.oy[i] = oy; fx.ovx[i] = vx; fx.ovy[i] = vy;
+    // ③ 最终绘制坐标 = 采样点 + 推开偏移 + 炸开位移（仍是同一批星）
+    fx.dx[i] = st.x + ox + (cv > 0 ? fx.bdx[i] * fx.bdd[i] * cv : 0);
+    fx.dy[i] = st.y + oy + (cv > 0 ? fx.bdy[i] * fx.bdd[i] * cv : 0);
+  }
+}
+
+/* ③ 点击名字：整片星群炸开再重聚。只改同一批星的位置/亮度，不新建粒子池 */
+function namestarFireBurst(){
+  var fx = namestarFx, n = namestar.n;
+  if(!n) return;
+  fx.seed++;
+  var spread = clamp(Math.min(fx.bw, fx.bh) * 0.6 + 24, 40, 90);   // 散开半径控制在夜空区内，别飞到球后面
+  for(var i = 0; i < n; i++){
+    var a = namestarRnd(i * 7.13 + fx.seed * 2.71 + 2.7) * TAU;
+    var wob = 0.5 + 0.95 * namestarRnd(i * 3.71 + fx.seed * 5.19 + 11.3);
+    fx.bdx[i] = Math.cos(a) * wob;
+    fx.bdy[i] = Math.sin(a) * wob * 0.7;      // 纵向收一点，重聚更快
+    fx.bdd[i] = spread * (0.35 + 0.95 * namestarRnd(i * 5.29 + fx.seed * 1.37 + 31.7));
+    fx.ap[i] = 0;
+  }
+  fx.burst = 0; fx.glow = 0.35;
+  fx.bless = -1; fx.bgrad = null; fx.btext = '';
+}
+
+/* 重聚完成后在名字下方浮现一句祝福：文案取自页面已有的 ENGENE / 上岸 愿望池 */
+function namestarStartBless(){
+  var fx = namestarFx;
+  if(!namestar.n || typeof enhWISH_POOL === 'undefined' || !enhWISH_POOL.length) return;
+  var t = enhWISH_POOL[(Math.random() * enhWISH_POOL.length) | 0];
+  fx.btext = t; fx.bless = 0; fx.bgrad = null;
+  var fs = clamp(Math.min(fx.bw * 0.10, 24), 13, 24);
+  fx.bfs = fs;
+  var w = 160;
+  try{
+    ctx.save();
+    ctx.font = '800 ' + fs.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    if(ctx.measureText){ var mw = ctx.measureText(t).width; if(mw > 0) w = mw; }
+    ctx.restore();
+  }catch(e){ try{ ctx.restore(); }catch(e2){} }
+  fx.btextW = w;
+  fx.btx = clamp(fx.bcx, w * 0.5 + 12, Math.max(w * 0.5 + 12, W - w * 0.5 - 12));
+  fx.bty = Math.min(fx.y0 + fx.bh + 30, H * 0.66);
+  // 金色渐变只在这里建一次，之后每帧复用（每帧零渐变新建）
+  try{
+    var g = ctx.createLinearGradient(fx.btx - w * 0.6, 0, fx.btx + w * 0.6, 0);
+    g.addColorStop(0, '#fff6d0'); g.addColorStop(0.38, '#ffd873');
+    g.addColorStop(0.7, '#f5c456'); g.addColorStop(1, '#ffe9a8');
+    fx.bgrad = g;
+  }catch(e){ fx.bgrad = null; }
+  playChime(namestarFXCFG.chimeBless, 0.09, 0.10);   // 复用音乐盒，不新建 AudioContext
+}
+
+/* 祝福浮字：淡入 → 停留 → 淡出，同时缓缓上浮（画在最上层，不被球体挡住） */
+function namestarDrawBless(){
+  var fx = namestarFx;
+  if(fx.bless < 0 || !fx.btext) return;
+  var C = namestarFXCFG, total = C.blessIn + C.blessHold + C.blessOut, t = fx.bless;
+  if(t >= total){ fx.bless = -1; fx.bgrad = null; return; }
+  var al = t < C.blessIn ? t / C.blessIn
+         : (t > C.blessIn + C.blessHold ? (total - t) / C.blessOut : 1);
+  al = clamp(al, 0, 1); al = al * al * (3 - 2 * al);
+  var lift = -16 * (t / total) - 6 * (1 - al);
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '800 ' + fx.bfs.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = al * 0.55;
+  ctx.strokeStyle = 'rgba(4,16,28,.75)';
+  ctx.lineWidth = Math.max(3, fx.bfs * 0.22);
+  if(ctx.strokeText) ctx.strokeText(fx.btext, fx.btx, fx.bty + lift);
+  ctx.globalAlpha = al;
+  ctx.fillStyle = fx.bgrad || '#ffe9a8';
+  ctx.fillText(fx.btext, fx.btx, fx.bty + lift);
+  ctx.restore();
+}
+
+/* 指针：鼠标与触摸统一走 pointer 事件；离开画面 / 窗口失焦 → 唤醒平滑归零 */
+canvas.addEventListener('pointermove', function(ev){
+  namestarFx.has = true; namestarFx.px = ev.clientX; namestarFx.py = ev.clientY;
+});
+function namestarPtrOff(){
+  namestarFx.has = false; namestarFx.near = false;
+  namestarFx.px = -1e9; namestarFx.py = -1e9;
+}
+canvas.addEventListener('pointerleave', namestarPtrOff);
+canvas.addEventListener('pointerout', namestarPtrOff);
+canvas.addEventListener('pointercancel', namestarPtrOff);
+window.addEventListener('blur', namestarPtrOff);
+
+/* 点击优先级：名字的 pointerdown 先判。命中包围盒 → 复用既有 tapGuardUntil 守卫期，
+ * 让随后 endPointer 里的「甩出摇球」与「点选物件」都跳过（不另造一套守卫）；
+ * 名字之外的空白夜空直接 return，摇球与点选物件一切照旧。 */
+canvas.addEventListener('pointerdown', function(ev){
+  if(ev.button != null && ev.button !== 0) return;
+  var fx = namestarFx;
+  if(!namestar.n || fx.burst >= 0) return;
+  var x = ev.clientX, y = ev.clientY;
+  var pad = Math.max(10, fx.rad * 0.18);
+  if(x < fx.x0 - pad || x > fx.x0 + fx.bw + pad ||
+     y < fx.y0 - pad || y > fx.y0 + fx.bh + pad) return;   // 名字之外 → 完全不介入
+  fx.has = true; fx.px = x; fx.py = y;
+  ensureAudio();                              // 首次用户手势才出声（复用既有音频）
+  tapGuardUntil = glitterNow() + 0.6;         // 守卫期：跳过摇球与点选物件
+  namestarFireBurst();
+  playChime(namestarFXCFG.chimeUp, 0.055, 0.13);   // 上行铃音，复用 playChime
+});
+
+/* 只读探针：给交互自测脚本用（写进 document.title 回读），不参与渲染。
+ * headless 截图前几乎不跑 rAF，所以可选传一个 dt 手动推进一帧模拟 ——
+ * 页面自己调用时不传参，行为与纯只读完全一致。 */
+window.namestarDebug = function(stepDt){
+  if(typeof stepDt === 'number' && stepDt > 0 && stepDt < 1) namestarStepFx(stepDt);
+  var fx = namestarFx, n = namestar.n, s = 0, mx = 0, om = 0;
+  for(var i = 0; i < n; i++){
+    s += fx.awake[i];
+    if(fx.awake[i] > mx) mx = fx.awake[i];
+    var m2 = fx.ox[i] * fx.ox[i] + fx.oy[i] * fx.oy[i];
+    if(m2 > om) om = m2;
+  }
+  return {
+    n: n, awakeAvg: n ? s / n : 0, awakeMax: mx, offMax: Math.sqrt(om),
+    burst: fx.burst, curve: fx.curve, bless: fx.bless, btext: fx.btext,
+    has: fx.has, near: fx.near, rad: fx.rad, maxOff: fx.maxOff,
+    box: [fx.x0, fx.y0, fx.bw, fx.bh],
+    globeSpeed: Math.sqrt(globe.oxv * globe.oxv + globe.oyv * globe.oyv) +
+                Math.abs(globe.ox) + Math.abs(globe.oy)
+  };
+};
 
 /* 已有 resize 监听先跑（更新 W/H/cx/cy/R），这里再补一个重算星位 */
 window.addEventListener('resize', function(){ namestarBuild(); });
@@ -3184,6 +3467,7 @@ function frame(ts){
   rpUpdate(dt);              // 新增：摇动能量 & 礼盒状态推进
   enhUpdateRidge(dt);        // 新增：连字符雪脊偏置
   enhUpdateBoat(dt);         // 新增：上岸小船状态
+  namestarStepFx(dt);        // 新增：星星交互（唤醒缓动 + 弹簧推开 + 炸开重聚 + 祝福计时）
 
   // ---- 渲染 ----
   ctx.clearRect(0, 0, W, H);
@@ -3237,6 +3521,8 @@ function frame(ts){
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillText('树上挂着 ' + live + ' 个愿望', cx, cy + R + baseH + 34);
   }
+
+  namestarDrawBless();   // 新增：点击名字后浮现的祝福（画在最上层，不会被球体挡住）
 
   requestAnimationFrame(frame);
 }
