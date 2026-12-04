@@ -354,7 +354,7 @@
   .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body data-reset-keys="xmas01.ornamentTree.v1" data-exit-hint="1–7 选饰品 · 空格 摇树 · Esc 退出" data-rp-tree="01">
+<body data-reset-keys="xmas01.ornamentTree.v1" data-exit-hint="1–8 选饰品 · 空格 摇树 · Esc 退出" data-rp-tree="01">
 <div id="app">
   <canvas id="stage"></canvas>
 
@@ -378,7 +378,7 @@
       <div class="rp-quota" id="rpQuota" style="display:none">🎁 本树 1/1</div>
       <div class="rp-quota" id="giftProg" style="display:none">🎁 摇动 0/6</div>
       <div class="keys">
-        <kbd>1</kbd>–<kbd>7</kbd> 选饰品 · <kbd>空格</kbd> 摇树 · <kbd>D</kbd> 帮我装饰<br>
+        <kbd>1</kbd>–<kbd>8</kbd> 选饰品 · <kbd>空格</kbd> 摇树 · <kbd>D</kbd> 帮我装饰<br>
         <kbd>C</kbd> 清空 · <kbd>U</kbd> 撤销 · <kbd>S</kbd> 飘雪 · <kbd>M</kbd> 音效<br>
         右键/长按 拆除 · <kbd>F</kbd> 星光烟花 · 🎁 多摇几下掉礼盒
       </div>
@@ -462,7 +462,8 @@ var ORNAMENT_TYPES = [
   { key:'cane',   name:'拐杖糖', draw:drawCane },
   { key:'bow',    name:'蝴蝶结', draw:drawBow },
   { key:'candle', name:'蜡烛',   draw:drawCandle },
-  { key:'popcorn',name:'爆米花', draw:drawPopcorn }
+  { key:'popcorn',name:'爆米花', draw:drawPopcorn },
+  { key:'member', name:'少年',   draw:drawMemberBadge }   // 新增：时代少年团成员徽章
 ];
 
 // 彩球 / 蝴蝶结 / 灯串的配色池（金、红、白 + 少量冷色点缀）
@@ -761,10 +762,20 @@ function addOrnament(type, tx, ty, silent){
   if (ornaments.length >= MAX_ORNAMENTS) { toast('树上已经挤满啦，先摘几颗吧'); return null; }
   var o = makeOrnament(type, tx, ty);
   o.vel = rand(-3.2, 3.2);                 // 挂上瞬间的弹簧初速
+  // 新增：少年徽章——按顺序轮转分配成员（第1个马嘉祺、第2个丁程鑫……循环），
+  // 底色取该成员应援色，尺寸与普通饰品相当（r 约 13~15 × scale）
+  if (type === 'member') {
+    o.mi = tntMemberNext % TNT_MEMBERS.length;
+    tntMemberNext++;
+    o.color = TNT_MEMBERS[o.mi].color;
+    o.r = rand(13, 15) * P.scale;
+  }
   ornaments.push(o);
   updateStats();
   if (!silent) audio.hang();
+  if (type === 'member' && !silent) toast('🎖 挂上了 ' + TNT_MEMBERS[o.mi].name + ' 的徽章');
   checkMilestone();
+  tntCheckCollect();   // 新增：挂上后重算集齐判定
   return o;
 }
 
@@ -917,6 +928,7 @@ function removeAt(idx){
   }
   ornaments.splice(idx,1);
   audio.remove(); updateStats(); save();
+  tntCheckCollect();   // 新增：拆除 / 撤销后重算集齐判定
 }
 
 function onContextMenu(ev){
@@ -1005,6 +1017,7 @@ function clearAll(){
   ornaments.length = 0; strings.length = 0; sparks.length = 0;
   halos.length = 0; floaters.length = 0;
   state.nextMilestone = 0;
+  tntMemberNext = 0; tntCollectFired = false;   // 新增：清空 = 新的一棵树，少年徽章收集重来
   audio.noise(0.4, 0.06);
   updateStats(); save(); toast('清空啦，重新来过 🎄');
 }
@@ -1260,6 +1273,121 @@ function drawPopcorn(r, o){
   ctx.moveTo(gx, gy - gr); ctx.lineTo(gx + gr*0.35, gy);
   ctx.lineTo(gx, gy + gr); ctx.lineTo(gx - gr*0.35, gy);
   ctx.closePath(); ctx.fill();
+}
+
+/* -------- 少年徽章（第 8 种饰品）：时代少年团 7 位成员的可收集奖章 --------
+ * 只画象征性徽章（应援色奖章 + 烫金描边 + 姓氏单字），不画任何真人肖像。
+ * 成员表直接复用树顶七星用的 TNT_MEMBERS（下方 15 节前定义，boot 时已就绪）。
+ * 本节全部为新增，标识符一律 tnt 前缀。 */
+var tntMemberNext = 0;       // 轮转计数器：第 1 个挂马嘉祺、第 2 个丁程鑫……第 7 个贺峻霖，之后循环
+var tntCollectFired = false; // 本棵树是否已触发过「集齐」庆祝（一局一次，防刷屏）
+
+// 十六进制颜色感知亮度（0~1）：决定徽章姓氏字用深字还是浅字，避免白字压白底
+function tntLuma(hex){
+  var h = String(hex).replace('#','');
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  var n = parseInt(h,16);
+  if (isNaN(n)) return 0.5;
+  return (0.2126*((n>>16)&255) + 0.7152*((n>>8)&255) + 0.0722*(n&255)) / 255;
+}
+
+// 少年徽章：圆形奖章，应援色底 + 烫金外圈 + 内侧金色虚线 + 中央姓氏单字 + 顶部小金星
+// 挂绳由 drawOrnament 统一绘制（与其他 7 种饰品共用同一套挂绳 / 阴影 / 微光管线）
+function drawMemberBadge(r, o){
+  var mi = (o && typeof o.mi === 'number' && o.mi >= 0 && o.mi < TNT_MEMBERS.length) ? (o.mi|0) : 0;
+  var col = TNT_MEMBERS[mi].color;
+  // 呼吸微光：外圈一圈很淡的应援色光晕，缓慢明暗
+  var tw = 0.5 + 0.5*Math.sin(state.time*1.1 + (o && typeof o.phase === 'number' ? o.phase : 0));
+  var wg = ctx.createRadialGradient(0, 0, r*0.6, 0, 0, r*2.15);
+  wg.addColorStop(0, rgba(col, 0.10 + 0.12*tw));
+  wg.addColorStop(1, rgba(col, 0));
+  ctx.beginPath(); ctx.arc(0, 0, r*2.15, 0, TAU); ctx.fillStyle = wg; ctx.fill();
+  // 奖章底盘：应援色 + 左上打光的径向明暗渐变
+  var g = ctx.createRadialGradient(-r*0.34, -r*0.40, r*0.10, 0, 0, r*1.08);
+  g.addColorStop(0, shade(col, 0.42));
+  g.addColorStop(0.55, col);
+  g.addColorStop(1, shade(col, -0.30));
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = g; ctx.fill();
+  // 左上高光
+  ctx.beginPath(); ctx.ellipse(-r*0.36, -r*0.42, r*0.28, r*0.16, -0.6, 0, TAU);
+  ctx.fillStyle = rgba('#ffffff', 0.55); ctx.fill();
+  // 外圈烫金描边
+  var ring = ctx.createLinearGradient(-r, -r, r, r);
+  ring.addColorStop(0, '#ffe9a8'); ring.addColorStop(0.45, '#f5c456'); ring.addColorStop(1, '#b9791a');
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU);
+  ctx.strokeStyle = ring; ctx.lineWidth = Math.max(1.2, r*0.15); ctx.stroke();
+  // 内侧一圈金色虚线（与礼盒缝线同一套视觉语言）
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, 0, r*0.76, 0, TAU);
+  ctx.setLineDash([Math.max(1, r*0.15), Math.max(1.2, r*0.21)]);
+  ctx.strokeStyle = 'rgba(245,196,86,.8)'; ctx.lineWidth = Math.max(0.7, r*0.07);
+  ctx.stroke();
+  ctx.restore();
+  // 中央姓氏单字：字号 ≈ 徽章直径的 0.42；按底色亮度自动选深字 / 浅字，带文字阴影兜底
+  var ch = TNT_MEMBERS[mi].name.charAt(0);
+  var fs = r*0.84;
+  ctx.save();
+  ctx.font = '700 ' + fs.toFixed(1) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  var lightBg = tntLuma(col) >= 0.62;
+  ctx.shadowColor = lightBg ? 'rgba(255,252,238,.9)' : 'rgba(22,10,2,.7)';
+  ctx.shadowBlur = Math.max(1.5, r*0.16);
+  ctx.fillStyle = lightBg ? '#4a2f08' : '#fff6d8';
+  ctx.fillText(ch, 0, r*0.05);
+  ctx.restore();
+  // 顶部小金星：正好接住 drawOrnament 垂下来的挂绳
+  var sy = -r*1.16, sr = r*0.30;
+  ctx.beginPath();
+  for (var k = 0; k < 10; k++){
+    var rad = (k % 2 === 0) ? sr : sr*0.44;
+    var a = -Math.PI/2 + k*Math.PI/5;
+    var px = Math.cos(a)*rad, py = sy + Math.sin(a)*rad;
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  var sg = ctx.createLinearGradient(-sr, sy - sr, sr, sy + sr);
+  sg.addColorStop(0, '#fff6d0'); sg.addColorStop(0.5, '#f5c456'); sg.addColorStop(1, '#c98a1e');
+  ctx.fillStyle = sg; ctx.fill();
+  ctx.strokeStyle = 'rgba(120,66,8,.55)'; ctx.lineWidth = Math.max(0.5, r*0.05); ctx.stroke();
+}
+
+// 当前树上同时存在几位「不同成员」的徽章（集齐判定的数据源，随时可重算）
+function tntDistinctMembers(){
+  var seen = {}, n = 0;
+  for (var i = 0; i < ornaments.length; i++){
+    var o = ornaments[i];
+    if (o.type === 'member' && typeof o.mi === 'number' && !seen[o.mi]) { seen[o.mi] = 1; n++; }
+  }
+  return n;
+}
+
+// 集齐判定：挂上 / 拆除 / 撤销 / 清空之后都会重算；每棵树只庆祝一次，拆了再集齐也不重复放
+function tntCheckCollect(){
+  if (tntCollectFired) return;
+  if (tntDistinctMembers() >= TNT_MEMBERS.length) {
+    tntCollectFired = true;
+    tntCelebrateCollect();
+  }
+}
+
+// 集齐庆祝：树顶一圈金色光晕 + 金色粒子 + 上行铃铛音阶（复用 audio.fanfare，不新建 AudioContext）
+function tntCelebrateCollect(){
+  if (!P) return;
+  var top = { x: 0, y: P.starY };
+  for (var i = 0; i < 4; i++){
+    halos.push({ x: top.x, y: top.y, r: P.starR * (1.0 + i*0.55),
+                 life: 1.1 + i*0.16, max: 1.1 + i*0.16, delay: i*0.10 });
+  }
+  for (var k = 0; k < 64; k++){
+    var a = rand(0, TAU), sp = rand(50, 210);
+    sparks.push({ x: top.x, y: top.y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 50,
+                  life: rand(0.9, 1.9), max: 1.9,
+                  color: pick(['#ffd166','#ffe9a8','#fff6d8','#f5c456']),
+                  r: rand(1.4, 3.4)*P.scale, spin: rand(-6, 6) });
+  }
+  floaters.push({ text: '集齐时代少年团七位！gyff 上岸！', life: 5.2, max: 5.2 });
+  audio.fanfare();
+  toast('🎉 集齐时代少年团七位！gyff 上岸！');
 }
 
 /* ---------------------------- 8.5 圣诞场景装饰 ---------------------------- */
@@ -2914,7 +3042,9 @@ function save(){
       snowOn: state.snowOn,
       nextMilestone: state.nextMilestone,
       ornaments: ornaments.map(function(o){
-        return { t:o.type, x:+o.x.toFixed(1), y:+o.y.toFixed(1), r:+o.r.toFixed(1), c:o.color, c2:o.color2, ph:+o.phase.toFixed(2) };
+        var d = { t:o.type, x:+o.x.toFixed(1), y:+o.y.toFixed(1), r:+o.r.toFixed(1), c:o.color, c2:o.color2, ph:+o.phase.toFixed(2) };
+        if (o.type === 'member' && typeof o.mi === 'number') d.mi = o.mi;   // 新增：少年徽章存成员索引，刷新后还是同一个人
+        return d;
       }),
       strings: strings.map(function(s){
         return { pts: s.pts.map(function(p){ return [+p.x.toFixed(1), +p.y.toFixed(1)]; }),
@@ -2952,10 +3082,21 @@ function load(){
       if (typeof d.c === 'string') o.color = d.c;
       if (typeof d.c2 === 'string') o.color2 = d.c2;
       if (typeof d.ph === 'number') o.phase = d.ph;
+      // 新增：少年徽章成员索引校验。旧存档没有 mi、或 mi 不是 0~6 的整数，一律退回 0 号（马嘉祺），
+      // 不报错、不崩；同时让轮转计数器接着存档继续，并同步应援色底色。
+      if (o.type === 'member') {
+        var mi = (typeof d.mi === 'number' && isFinite(d.mi) && Math.floor(d.mi) === d.mi &&
+                  d.mi >= 0 && d.mi < TNT_MEMBERS.length) ? d.mi : 0;
+        o.mi = mi;
+        o.color = TNT_MEMBERS[mi].color;
+        if (tntMemberNext <= mi) tntMemberNext = mi + 1;
+      }
       o.vel = 0; o.angle = 0;
       ornaments.push(o);
     }
   }
+  // 新增：读档后如果这棵树本来就集齐了，视为已庆祝过，不再重复触发庆祝
+  if (tntDistinctMembers() >= TNT_MEMBERS.length) tntCollectFired = true;
   if (Object.prototype.toString.call(data.strings) === '[object Array]') {
     for (var j = 0; j < data.strings.length && strings.length < MAX_STRINGS; j++){
       var sd = data.strings[j];

@@ -27,11 +27,34 @@ for (const f of pages) {
   if (!modSrc) { console.log(`✗ ${f}: 找不到 RP 模块`); fail++; continue; }
 
   const store = {};
+  /* 模块会 document.createElement('style') 注入凭证胶囊样式，桩里得给上 */
+  function fakeEl() {
+    const el = {
+      type: '', className: '', textContent: '', innerHTML: '',
+      style: {}, dataset: {}, children: [],
+      classList: { add() {}, remove() {}, contains: () => false, toggle: () => false },
+      appendChild(c) { el.children.push(c); return c; },
+      insertBefore(c) { el.children.unshift(c); return c; },
+      removeChild(c) { const i = el.children.indexOf(c); if (i >= 0) el.children.splice(i, 1); return c; },
+      setAttribute(k, v) { el.dataset[k] = String(v); },
+      getAttribute(k) { return k in el.dataset ? el.dataset[k] : null; },
+      addEventListener() {}, removeEventListener() {},
+      querySelector: () => null, querySelectorAll: () => [],
+    };
+    return el;
+  }
+  const head = fakeEl(), bodyEl = fakeEl();
+  bodyEl.getAttribute = (k) => (k === 'data-rp-tree' ? attr : null);
   const sandbox = {
     console,
     document: {
-      body: { getAttribute: (k) => (k === 'data-rp-tree' ? (attr || null) : null) },
+      body: bodyEl,
+      head: head,
       getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => fakeEl(),
+      addEventListener() {},
     },
     location: { pathname: '/christmas-trees/' + f },
     localStorage: {
