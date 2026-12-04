@@ -329,7 +329,7 @@
   .rp-tip b { color: #ffd970; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>
 </head>
-<body data-hint-btn-bottom="46" data-gift-hint="点树身*引爆*，等粒子重组完成，有概率在树顶聚出一个礼盒 —— 点它拆开。" data-hint-bottom="104" data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
+<body data-hint-btn-bottom="46" data-gift-hint="点树身*引爆*，等粒子重组完成，有概率聚出一架*纸飞机* —— 它会飘落到雪地上变成小雪人，点它就拆礼物。" data-hint-bottom="104" data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
 
 <canvas id="scene"></canvas>
 
@@ -1100,32 +1100,62 @@ function buildBackground() {
       发现宽高/数据长度不对就静默放弃，绝不影响页面其它部分。
    ========================================================================== */
 const CONTRAIL_TEXT = '董杰琳';
-const CONTRAIL_PUFF_MAX = 900;            // 烟团定长上限
+const CONTRAIL_PUFF_MAX = 2400;           // 烟团定长上限（网格加密后需要更多）
 const contrailPX = f32(CONTRAIL_PUFF_MAX), contrailPY = f32(CONTRAIL_PUFF_MAX);
+const contrailPA = f32(CONTRAIL_PUFF_MAX), contrailPE = f32(CONTRAIL_PUFF_MAX);
 let contrailN = 0, contrailStep = 4, contrailEvery = 1;
+let contrailEr = 0;                       // 本次实际采用的侵蚀半径（格），自检用
 /* 活烟尾迹：定长环形缓冲，每帧零对象、零数组、零渐变新建 */
-const CONTRAIL_TRAIL = 320;
+const CONTRAIL_TRAIL = 512;
 const contrailTX = f32(CONTRAIL_TRAIL), contrailTY = f32(CONTRAIL_TRAIL), contrailTT = f32(CONTRAIL_TRAIL);
+const contrailTA = f32(CONTRAIL_TRAIL);
 let contrailTrHead = 0, contrailTrN = 0, contrailTrSpawn = 0;
+let contrailTrPX = 0, contrailTrPY = 0;   // 上一枚尾迹的落点：按飞行距离连续采样用
 let contrailPhase = 0;                    // 0 等待起飞 / 1 正在写字
 let contrailNext = 1.6, contrailT0 = 0, contrailDur = 2.6;
 let contrailAng = 0, contrailLX = 0, contrailLY = 0;
-let contrailPuffSpr = null;
+let contrailPuffSpr = null;               // 运行时亮尾迹用的中性烟团
+let contrailBakeMs = 0;                   // 烘焙耗时（自检用，不参与绘制）
+/* 烘焙用三档色温：0 靠月一侧（偏暖更亮）→ 2 背光一侧（偏冷稍暗，但仍是冷白不发灰） */
+const CONTRAIL_TINTS = 3;
+const contrailTintSpr = [null, null, null];
 
-function contrailMakePuff() {
+/* 烟团 sprite：明亮的芯 + 柔和外晕 —— 远看是发光的白线，不是灰斑。
+   三档色温按受光面分：靠月一侧芯近纯白微暖，背光一侧芯稍暗但仍是清透冷白。 */
+function contrailMakePuff(tint) {
   const s = 64, c = document.createElement('canvas');
   c.width = c.height = s;
   const g = c.getContext('2d');
   const rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  rg.addColorStop(0, 'rgba(240,246,252,0.95)');
-  rg.addColorStop(0.42, 'rgba(228,238,250,0.40)');
-  rg.addColorStop(1, 'rgba(216,230,246,0)');
+  if (tint === 0) {                       // 受光面
+    rg.addColorStop(0, 'rgba(255,253,246,1)');
+    rg.addColorStop(0.22, 'rgba(248,251,255,0.82)');
+    rg.addColorStop(0.46, 'rgba(234,243,254,0.40)');
+    rg.addColorStop(0.70, 'rgba(216,233,251,0.145)');
+    rg.addColorStop(1, 'rgba(200,222,247,0)');
+  } else if (tint === 1) {                // 中性
+    rg.addColorStop(0, 'rgba(251,253,255,1)');
+    rg.addColorStop(0.22, 'rgba(241,248,255,0.78)');
+    rg.addColorStop(0.46, 'rgba(228,240,253,0.36)');
+    rg.addColorStop(0.70, 'rgba(210,228,249,0.125)');
+    rg.addColorStop(1, 'rgba(194,216,244,0)');
+  } else {                                // 背光面
+    rg.addColorStop(0, 'rgba(238,246,253,1)');
+    rg.addColorStop(0.22, 'rgba(229,240,252,0.74)');
+    rg.addColorStop(0.46, 'rgba(216,231,248,0.33)');
+    rg.addColorStop(0.70, 'rgba(200,220,244,0.11)');
+    rg.addColorStop(1, 'rgba(184,206,236,0)');
+  }
   g.fillStyle = rg;
   g.fillRect(0, 0, s, s);
   return c;
 }
 
-/* 字体采样：返回烟团局部坐标扁平数组 [x,y,...]；桩环境/数据异常返回 null */
+/* 字体采样：把墨迹按 step 网格二值化 → chamfer 距离变换得到"离笔画边缘有多远"
+   → 只保留笔画芯（离边缘 ≥ er 格）的格子。这样烟团落在笔画中线上，读起来是
+   "一条窄尾迹"，而不是把整条笔画填满成一坨。er 由笔画自身的粗细算出来（见 2.5 步），
+   所以换窗口大小、换字号都自动把芯收成约 0.7 格宽的一条中线。
+   返回扁平数组 [x, y, 方向角, 拉长系数] × m；桩环境 / 数据异常返回 null。 */
 function contrailSample(fs, step) {
   const cw = Math.max(8, Math.ceil(fs * 3.35)), ch = Math.max(8, Math.ceil(fs * 1.35));
   const c = document.createElement('canvas');
@@ -1140,18 +1170,133 @@ function contrailSample(fs, step) {
   try { img = g.getImageData(0, 0, cw, ch); } catch (e) { return null; }
   if (!img || !img.data || img.width !== cw || img.height !== ch || img.data.length < cw * ch * 4) return null;
   const data = img.data;
-  const pts = [];
-  const need = step * step * 0.34;
-  for (let gy = 0; gy + step <= ch; gy += step) {
-    for (let gx = 0; gx + step <= cw; gx += step) {
+  const gw = Math.floor(cw / step), gh = Math.floor(ch / step);
+  if (gw < 4 || gh < 4) return null;
+  const gn = gw * gh;
+  /* 1) 二值化：格内墨迹覆盖过半才算落在笔画里 */
+  const ink = new Uint8Array(gn);
+  const need = step * step * 0.5;
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
       let cnt = 0;
       for (let dy = 0; dy < step; dy++) {
-        let idx = ((gy + dy) * cw + gx) * 4 + 3;
+        let idx = ((gy * step + dy) * cw + gx * step) * 4 + 3;
         for (let dx = 0; dx < step; dx++, idx += 4) {
           if (data[idx] > 110) cnt++;
         }
       }
-      if (cnt >= need) pts.push(gx + step / 2, gy + step / 2);
+      if (cnt >= need) ink[gy * gw + gx] = 1;
+    }
+  }
+  /* 2) chamfer 距离变换：每格到最近"非墨迹"格的距离（格为单位，斜走 1.4142） */
+  const BIG = gw + gh + 4;
+  const dist = new Float32Array(gn);
+  for (let i = 0; i < gn; i++) dist[i] = ink[i] ? BIG : 0;
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const i = gy * gw + gx;
+      if (!ink[i]) continue;
+      let d = dist[i];
+      if (gx > 0 && dist[i - 1] + 1 < d) d = dist[i - 1] + 1;
+      if (gy > 0 && dist[i - gw] + 1 < d) d = dist[i - gw] + 1;
+      if (gx > 0 && gy > 0 && dist[i - gw - 1] + 1.4142 < d) d = dist[i - gw - 1] + 1.4142;
+      if (gx < gw - 1 && gy > 0 && dist[i - gw + 1] + 1.4142 < d) d = dist[i - gw + 1] + 1.4142;
+      dist[i] = d;
+    }
+  }
+  for (let gy = gh - 1; gy >= 0; gy--) {
+    for (let gx = gw - 1; gx >= 0; gx--) {
+      const i = gy * gw + gx;
+      if (!ink[i]) continue;
+      let d = dist[i];
+      if (gx < gw - 1 && dist[i + 1] + 1 < d) d = dist[i + 1] + 1;
+      if (gy < gh - 1 && dist[i + gw] + 1 < d) d = dist[i + gw] + 1;
+      if (gx < gw - 1 && gy < gh - 1 && dist[i + gw + 1] + 1.4142 < d) d = dist[i + gw + 1] + 1.4142;
+      if (gx > 0 && gy < gh - 1 && dist[i + gw - 1] + 1.4142 < d) d = dist[i + gw - 1] + 1.4142;
+      dist[i] = d;
+    }
+  }
+  /* 2.4) 距离场先做一遍 3×3 均值平滑：chamfer 距离在直笔画上会 1.00 / 1.41 交替，
+          不平滑的话"取芯"就隔一颗留一颗，笔画会断成虚线。 */
+  const sm = new Float32Array(gn);
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const i = gy * gw + gx;
+      if (!ink[i]) continue;
+      let s = 0, c = 0;
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = gy + oy; if (ny < 0 || ny >= gh) continue;
+        const row = ny * gw;
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = gx + ox; if (nx < 0 || nx >= gw) continue;
+          const j = row + nx; if (!ink[j]) continue;
+          s += dist[j]; c++;
+        }
+      }
+      sm[i] = c ? s / c : 0;
+    }
+  }
+  /* 2.5) 自适应侵蚀半径：统计墨迹格的距离分布，取 75 分位当"典型笔画半宽"hw，
+          芯只留离边缘 ≥ hw - 0.5 格的格子 —— 笔画再粗也收成一条约 1 格宽的中线。 */
+  const HB = 48;                        // 0 ~ 11.75 格，步长 0.25
+  const hist = new Int32Array(HB);
+  let inkCells = 0;
+  for (let i = 0; i < gn; i++) {
+    if (!ink[i]) continue;
+    inkCells++;
+    let b = (sm[i] * 4) | 0; if (b >= HB) b = HB - 1;
+    hist[b]++;
+  }
+  if (!inkCells) return null;
+  let acc = 0, hw = 1;
+  const want = inkCells * 0.75;
+  for (let b = 0; b < HB; b++) { acc += hist[b]; if (acc >= want) { hw = (b + 1) / 4; break; } }
+  let er = hw - 0.6;
+  if (er < 0.5) er = 0.5; else if (er > 2.2) er = 2.2;
+  contrailEr = er;
+  /* 3) 取笔画芯。细笔画（琳的横、王字旁）够不到 er，靠"距离近似局部极大"兜底，
+        宁可这一格稍粗，也绝不能少一笔。 */
+  const keep = new Uint8Array(gn);
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const i = gy * gw + gx;
+      if (!ink[i]) continue;
+      const d = sm[i];
+      if (d >= er) { keep[i] = 1; continue; }
+      if (d < 0.5) continue;
+      const dl = gx > 0 ? sm[i - 1] : 0, dr = gx < gw - 1 ? sm[i + 1] : 0;
+      const du = gy > 0 ? sm[i - gw] : 0, dd = gy < gh - 1 ? sm[i + gw] : 0;
+      if (d >= dl - 0.12 && d >= dr - 0.12 && d >= du - 0.12 && d >= dd - 0.12) keep[i] = 1;
+    }
+  }
+  /* 4) 方向：沿 0°/45°/90°/135° 数连续保留格，最长的那个就是笔画走向；
+        连续得越长，烟团沿该方向拉得越扁 —— 像被风拉过的尾迹，不是正圆。 */
+  const DX4 = [1, 1, 0, -1], DY4 = [0, 1, 1, 1];
+  const pts = [];
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const i = gy * gw + gx;
+      if (!keep[i]) continue;
+      let best = 0, bk = 0;
+      for (let k = 0; k < 4; k++) {
+        const ux = DX4[k], uy = DY4[k];
+        let L = 1;
+        for (let s = 1; s <= 5; s++) {
+          const nx = gx + ux * s, ny = gy + uy * s;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) break;
+          if (!keep[ny * gw + nx]) break;
+          L++;
+        }
+        for (let s = 1; s <= 5; s++) {
+          const nx = gx - ux * s, ny = gy - uy * s;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) break;
+          if (!keep[ny * gw + nx]) break;
+          L++;
+        }
+        if (L > best) { best = L; bk = k; }
+      }
+      pts.push((gx + 0.5) * step, (gy + 0.5) * step,
+               Math.atan2(DY4[bk], DX4[bk]), 1 + Math.min(1.05, (best - 1) * 0.19));
     }
   }
   return pts.length >= 24 ? pts : null;
@@ -1174,66 +1319,115 @@ function contrailBuild() {
   const bw = right - left, bh = bottom - top;
   if (bw < 120 || bh < 60) return;
   const fs = Math.max(30, Math.min(bh / 1.35, bw / 3.35));
-  let step = Math.max(3, Math.round(fs / 20));
+  /* 采样间距取 fs/32（1280 窗口下 ≈4px）：比汉字笔画宽度（8~12px）小得多，
+     笔画芯才收得成一条窄中线，尾迹才可能是"窄"的。 */
+  let step = Math.max(3, Math.min(5, Math.round(fs / 32)));
+  contrailEr = 0;
   let pts = null;
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      pts = contrailSample(fs, step);
-      if (pts && pts.length / 2 <= CONTRAIL_PUFF_MAX) break;
-      step = Math.ceil(step * 1.5);
+      pts = contrailSample(fs, step);               // 侵蚀半径在函数内按笔画粗细自适应
+      if (pts && pts.length / 4 <= CONTRAIL_PUFF_MAX) break;
+      step = Math.ceil(step * 1.4);                 // 太密（或桩环境没采到）：放粗网格重来
       pts = null;
     }
   } catch (e) { return; }
   if (!pts) return;
-  const n = Math.min((pts.length / 2) | 0, CONTRAIL_PUFF_MAX);
+  const m = Math.min((pts.length / 4) | 0, CONTRAIL_PUFF_MAX);
   const cw = fs * 3.35, ch = fs * 1.35;
   /* 顶对齐：让烟字贴着避让框上沿，别往树下沉 */
   const offX = left + (bw - cw) / 2, offY = top + 6;
   /* 写字顺序：先按字（董→杰→琳），字内自上而下、蛇形换行 */
   const order = [];
-  for (let i = 0; i < n; i++) {
-    const px = pts[i * 2], py = pts[i * 2 + 1];
+  for (let i = 0; i < m; i++) {
+    const px = pts[i * 4], py = pts[i * 4 + 1];
     let ci = Math.floor((px - (cw - 3 * fs) / 2) / fs);
     if (ci < 0) ci = 0; else if (ci > 2) ci = 2;
     const row = Math.floor(py / step);
-    order.push({ x: px, y: py, k: ci * 1e9 + row * 1e5 + ((row & 1) ? cw - px : px) });
+    order.push({ x: px, y: py, a: pts[i * 4 + 2], l: pts[i * 4 + 3],
+                 k: ci * 1e9 + row * 1e5 + ((row & 1) ? cw - px : px) });
   }
   order.sort(function (a, b) { return a.k - b.k; });
-  for (let i = 0; i < n; i++) {
-    /* 确定性小抖动：让笔画边缘像烟一样参差，而不是印刷体 */
+  /* 确定性小抖动：让笔画边缘像烟一样参差，而不是印刷体。
+     抖动幅度必须远小于间距，否则窄尾迹会被抖断、相邻笔画也会互相粘上。 */
+  let pathLen = 0;
+  for (let i = 0; i < m; i++) {
     const j = i * 12.9898;
-    contrailPX[i] = offX + order[i].x + Math.sin(j) * step * 0.45;
-    contrailPY[i] = bgM + offY + order[i].y + Math.cos(j * 0.7) * step * 0.35;
+    const x = offX + order[i].x + Math.sin(j) * step * 0.22;
+    const y = bgM + offY + order[i].y + Math.cos(j * 0.7) * step * 0.18;
+    contrailPX[i] = x; contrailPY[i] = y;
+    contrailPA[i] = order[i].a; contrailPE[i] = order[i].l;
+    if (i) {
+      const dx = x - contrailPX[i - 1], dy = y - contrailPY[i - 1];
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < step * 2.4) pathLen += d;             // 换行的长跳不算进书写路径
+    }
   }
-  contrailN = n;
+  contrailN = m;
   contrailStep = step;
-  contrailEvery = Math.max(1, Math.ceil(n / 240));
+  contrailEvery = Math.max(9, Math.ceil(m / 90));   // 冰晶亮点的撒布间隔
+  /* 飞行时长按巡航速度 ~230px/s 折算：字写得动，不至于唰一下过去 */
+  contrailDur = Math.max(5, Math.min(12, pathLen / 230));
   contrailTrN = 0; contrailTrHead = 0; contrailTrSpawn = 0;
   contrailPhase = 0; contrailNext = T + 1.6;
   contrailAng = 0;
 }
 
-/* 烘焙：整片烟字画进 bg 层（buildBackground 末尾调用，每次 resize 一次） */
+/* 烘焙：整片尾迹字画进 bg 层（buildBackground 末尾调用，每次 resize 一次）。
+   烟团 sprite 盒半宽 = 0.75 格，渐变到 0.70 处只剩 0.13 透明度 —— 实际看得见的
+   半径约 0.5 格、明亮的芯只有 0.35 格，都明显小于 1 格的采样间距，所以笔画是
+   "一串连起来的珠子"：芯与芯不重叠（边界清晰），淡晕相接（读起来是一条线）。 */
 function contrailBake(g) {
+  const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
   contrailBuild();
   if (!contrailN) return;
-  if (!contrailPuffSpr) contrailPuffSpr = contrailMakePuff();
-  const pw = contrailStep * 2.9, ph = contrailStep * 2.1;
-  g.globalCompositeOperation = 'source-over';
-  for (let i = 0; i < contrailN; i++) {
-    g.globalAlpha = 0.11 + ((i * 37) % 11) * 0.007;   // 轻微浓淡，确定性取值
-    g.drawImage(contrailPuffSpr, contrailPX[i] - pw / 2, contrailPY[i] - ph / 2, pw, ph);
+  if (!contrailTintSpr[0]) {
+    for (let k = 0; k < CONTRAIL_TINTS; k++) contrailTintSpr[k] = contrailMakePuff(k);
+    contrailPuffSpr = contrailTintSpr[1];
   }
+  const half = contrailStep * 0.75;
+  g.globalCompositeOperation = 'source-over';
+  /* 受光方向：月亮在画面左上，越靠近月亮越暖越亮，背光一侧转冷并稍沉 */
+  const span = Math.max(1, Math.hypot(W * 0.46, H * 0.46));
+  for (let i = 0; i < contrailN; i++) {
+    const dx = contrailPX[i] - moonX, dy = contrailPY[i] - moonY;
+    let t = Math.sqrt(dx * dx + dy * dy) / span;
+    if (t > 1) t = 1;
+    let ti = (t * CONTRAIL_TINTS) | 0;
+    if (ti >= CONTRAIL_TINTS) ti = CONTRAIL_TINTS - 1;
+    const e = contrailPE[i], a = contrailPA[i];
+    /* 亮度 = 受光位 + 沿书写顺序的低频浓淡起伏（像烟一段一段被风扯薄）+ 确定性微差 */
+    g.globalAlpha = clamp(0.60 + 0.10 * Math.sin(i * 0.31) + 0.05 * Math.sin(i * 1.17)
+      - t * 0.13 + ((i * 37) % 9) * 0.018, 0.16, 0.92);
+    g.save();
+    g.translate(contrailPX[i], contrailPY[i]);
+    g.rotate(a);
+    g.drawImage(contrailTintSpr[ti], -half * e, -half, half * e * 2, half * 2);
+    g.restore();
+  }
+  /* 冰晶反光：沿尾迹每隔 contrailEvery 颗撒一枚极小的四角星，数量少、只起点缀 */
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < contrailN; i += contrailEvery) {
+    const q = ((i * 53) % 7) / 7;
+    const s = contrailStep * (0.42 + q * 0.26);
+    g.globalAlpha = 0.34 + q * 0.26;
+    g.drawImage(sparkSpr, contrailPX[i] - s, contrailPY[i] - s, s * 2, s * 2);
+  }
+  g.globalCompositeOperation = 'source-over';
   g.globalAlpha = 1;
+  if (t0) contrailBakeMs = performance.now() - t0;
 }
 
-/* 每帧叠加层：飞机 + 刚写出的亮尾迹（只在写字期间与之后几秒存在） */
+/* 每帧叠加层：飞机 + 刚写出的亮尾迹（只在写字期间与之后几秒存在）。
+   尾迹按"飞行距离"每 1.15 格采一枚，而不是按烟团序号跳着采 —— 机尾拖出来的
+   因此是一条不断的线；换行 / 断笔时的长空跳（>2.4 格）不冒烟，免得天上多出一道杂线。 */
 function contrailDraw(bgY) {
   if (!contrailN) return;
   if (contrailPhase === 0 && T >= contrailNext) {
     contrailPhase = 1; contrailT0 = T; contrailTrSpawn = 0;
     contrailLX = contrailPX[0] - W * 0.10; contrailLY = contrailPY[0];
     contrailAng = 0;
+    contrailTrPX = contrailLX; contrailTrPY = contrailLY;
   }
   const writing = contrailPhase === 1;
   let f = 0;
@@ -1246,49 +1440,69 @@ function contrailDraw(bgY) {
     }
   }
   const n = contrailN;
-  let x = 0, y = 0, curIdx = -1;
+  const step = contrailStep;
+  let x = 0, y = 0, jump = false;
   if (writing) {
     if (f < 0.06) {
       const t = f / 0.06;
-      x = contrailPX[0] - W * 0.10 * (1 - t); y = contrailPY[0]; curIdx = 0;
+      x = contrailPX[0] - W * 0.10 * (1 - t); y = contrailPY[0];
     } else if (f > 0.94) {
       const t = (f - 0.94) / 0.06;
-      x = contrailPX[n - 1] + W * 0.10 * t; y = contrailPY[n - 1]; curIdx = n - 1;
+      x = contrailPX[n - 1] + W * 0.10 * t; y = contrailPY[n - 1];
     } else {
       const fi = ((f - 0.06) / 0.88) * (n - 1);
       const i = Math.min(n - 2, fi | 0);
       const fr = fi - i;
       x = contrailPX[i] + (contrailPX[i + 1] - contrailPX[i]) * fr;
       y = contrailPY[i] + (contrailPY[i + 1] - contrailPY[i]) * fr;
-      curIdx = i + 1;
+      const sx = contrailPX[i + 1] - contrailPX[i], sy = contrailPY[i + 1] - contrailPY[i];
+      jump = sx * sx + sy * sy > step * step * 5.76;   // 2.4 格以上：这一帧不冒烟
     }
-    /* 飞机飞过的烟团补挂一枚亮尾迹（每 contrailEvery 个采一枚，定长环形缓冲） */
-    while (contrailTrSpawn <= curIdx) {
-      if (contrailTrSpawn % contrailEvery === 0) {
-        contrailTX[contrailTrHead] = contrailPX[contrailTrSpawn];
-        contrailTY[contrailTrHead] = contrailPY[contrailTrSpawn];
+    /* 这一帧跨得太远（换行长跳 / 严重掉帧）：锚点直接跟上、这一段不冒烟，
+       免得在字上横拉出一道本来不存在的杂线 */
+    let ddx = x - contrailTrPX, ddy = y - contrailTrPY;
+    let dd = Math.sqrt(ddx * ddx + ddy * ddy);
+    const gap = step * 1.15;
+    if (jump || dd > step * 9) {
+      contrailTrPX = x; contrailTrPY = y;
+    } else {
+      const ang = Math.atan2(ddy, ddx);
+      let guard = 16;                                 // 掉帧时一步最多补 16 枚，保证不断线
+      while (dd >= gap && guard-- > 0) {
+        contrailTrPX += ddx / dd * gap;
+        contrailTrPY += ddy / dd * gap;
+        contrailTX[contrailTrHead] = contrailTrPX;
+        contrailTY[contrailTrHead] = contrailTrPY;
+        contrailTA[contrailTrHead] = ang;
         contrailTT[contrailTrHead] = T;
         contrailTrHead = (contrailTrHead + 1) % CONTRAIL_TRAIL;
         if (contrailTrN < CONTRAIL_TRAIL) contrailTrN++;
+        ddx = x - contrailTrPX; ddy = y - contrailTrPY;
+        dd = Math.sqrt(ddx * ddx + ddy * ddy);
       }
-      contrailTrSpawn++;
     }
   }
-  /* 尾迹：淡入 0.25s → 缓淡出 4s，极轻微向上飘散 */
-  if (contrailTrN) {
-    if (!contrailPuffSpr) return;
-    const pw = contrailStep * 2.8, ph = contrailStep * 2.0;
-    ctx.globalCompositeOperation = 'source-over';
+  /* 尾迹：淡入 0.16s → 2.9s 内沉回烘焙层的稳定亮度（刚写出最亮，然后落下来），
+     同时极轻微向上飘、沿飞行方向缓慢摊开一点 —— 有扩散感但不把字形飘散。
+     用 lighter 叠一层更大的柔光：烘焙层本身已经是稳定的白，"刚写出"要更亮就
+     只能靠这层泛在笔画外的光晕，而不是把笔画本身刷成死白。 */
+  if (contrailTrN && contrailPuffSpr) {
+    const half = step * 1.5;
+    ctx.globalCompositeOperation = 'lighter';
     for (let s = 0; s < contrailTrN; s++) {
       const idx = (contrailTrHead - 1 - s + CONTRAIL_TRAIL * 2) % CONTRAIL_TRAIL;
       const age = T - contrailTT[idx];
-      if (age < 0 || age > 4.3) continue;
-      const k = age < 0.25 ? age / 0.25 : 1 - (age - 0.25) / 4.05;
-      const a = 0.34 * k * k;
-      if (a < 0.015) continue;
+      if (age < 0 || age > 2.9) continue;
+      const k = age < 0.16 ? age / 0.16 : 1 - (age - 0.16) / 2.74;
+      const a = 0.3 * k * k;
+      if (a < 0.012) continue;
+      const e = 1.25 + age * 0.05;
       ctx.globalAlpha = a;
-      ctx.drawImage(contrailPuffSpr, contrailTX[idx] - pw / 2,
-        contrailTY[idx] + bgY - ph / 2 - age * 1.6, pw, ph);
+      ctx.save();
+      ctx.translate(contrailTX[idx], contrailTY[idx] + bgY - age * 1.1);
+      ctx.rotate(contrailTA[idx]);
+      ctx.drawImage(contrailPuffSpr, -half * e, -half, half * e * 2, half * 2);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
@@ -1303,7 +1517,7 @@ function contrailDraw(bgY) {
       contrailAng += diff * Math.min(1, 0.3);
     }
     contrailLX = x; contrailLY = y;
-    const ps = Math.max(14, Math.min(30, contrailStep * 7));
+    const ps = Math.max(12, Math.min(26, step * 4.2));
     ctx.save();
     ctx.translate(x, y + bgY);
     ctx.rotate(contrailAng);
@@ -1797,13 +2011,13 @@ function drawRipple(dt, brightK) {
 }
 
 /* ==========================================================================
-   树顶礼盒 —— 引爆重组的产物（本段全部为新增，标识符一律 rp 前缀）
-   一次「炸散 → 缓动重组」完成的那一刻，有概率在树顶星下方聚出一个悬浮礼盒：
-   用页面已有的 projectPoint 投影管线拿到树顶屏幕坐标，礼盒 sprite 挂在这一点上，
+   树顶礼物 —— 引爆重组的产物（本段全部为新增，标识符一律 rp 前缀）
+   一次「炸散 → 缓动重组」完成的那一刻，有概率在树顶星下方聚出一架发光的纸飞机：
+   用页面已有的 projectPoint 投影管线拿到树顶屏幕坐标，飞机 sprite 挂在这一点上，
    随相机距离缩放、随自转 / 俯仰环绕漂移并摆动，看起来是"长在树上"而不是贴在屏幕上。
-   点击礼盒 → 迸散成金色粒子 + 星芒余辉 + 已有铃音，然后 RP.open() 弹兑奖券。
-   性能：sprite 一次性离屏预渲染；凝聚 / 迸散粒子都是定长 Float32Array 池，
-   每帧零对象、零数组、零渐变新建；没有礼盒时 rpDraw 只做一次布尔比较就返回。
+   随后它会飘落到前景雪地上，变成一只小雪人；点小雪人 → 走原有 RP.open() 开奖流程。
+   性能：sprite 一次性离屏预渲染；凝聚 / 迸散 / 雪雾粒子都是定长 Float32Array 池，
+   每帧零对象、零数组、零渐变新建；没有礼物时 rpDraw 只做几次布尔比较就返回。
    ========================================================================== */
 const RP_FORM = 0.6;              // 粒子凝聚成形时长（秒）
 const RP_CHANCE = 0.55;           // 重组完成后聚出礼盒的概率
@@ -1960,11 +2174,9 @@ function rpBuildSprites() {
   rpEnvSpr = c;
 }
 
-/* 一小撮粒子从四周飞拢，落点沿礼盒轮廓分布（定长池，构建期一次填好，运行期只读） */
+/* 一小撮粒子从四周飞拢，落点沿纸飞机轮廓分布（直接复用已有的纸飞机造型点表，
+   128 个造型点隔一个取一个，正好填满 64 颗的定长池）—— 看得出是在拼一架飞机 */
 function rpSpawnFormation() {
-  /* 礼盒外轮廓（盒盖沿到盒底）在 sprite 归一化坐标里的四条边 */
-  const x0 = (10 - RP_EW / 2) / RP_EW, x1 = (RP_EW - 10 - RP_EW / 2) / RP_EW;
-  const y0 = (44 - RP_EH / 2) / RP_EH, y1 = (RP_EH - 6 - RP_EH / 2) / RP_EH;
   for (let i = 0; i < RPF; i++) {
     const a = Math.random() * 6.2832;
     const d = 90 + Math.random() * 190;
@@ -1973,11 +2185,9 @@ function rpSpawnFormation() {
     rpFT[i] = Math.random() * 0.18;
     rpFS[i] = 5 + Math.random() * 9;
     rpFH[i] = 3 + ((Math.random() * 4) | 0);      // 30°~60° 金色系
-    const t = Math.random(), side = i & 3;        // 沿轮廓四条边轮流撒落点
-    if (side === 0)      { rpFTX[i] = x0 + (x1 - x0) * t; rpFTY[i] = y0; }
-    else if (side === 1) { rpFTX[i] = x1; rpFTY[i] = y0 + (y1 - y0) * t; }
-    else if (side === 2) { rpFTX[i] = x1 - (x1 - x0) * t; rpFTY[i] = y1; }
-    else                 { rpFTX[i] = x0; rpFTY[i] = y1 - (y1 - y0) * t; }
+    const s = (i * 2) % DJL_PSN;                  // 造型坐标 → sprite 归一化坐标
+    rpFTX[i] = djlPsX[s] * 0.40;
+    rpFTY[i] = -djlPsY[s] * 0.58;
   }
   rpFLive = 1;
 }
@@ -2036,7 +2246,7 @@ function rpDrawFormation(brightK, ax, ay, w) {
   ctx.globalCompositeOperation = 'lighter';
   const span = RP_FORM - 0.18;
   const szk = 0.6 + w * 0.012;
-  const hh = w * RP_EH / RP_EW;                   // 与 sprite 同比例的当前高度
+  const hh = w * RP_PLH / RP_PLW;                 // 与飞机 sprite 同比例的当前高度
   for (let i = 0; i < RPF; i++) {
     const q = (rpAge - rpFT[i]) / span;
     if (q <= 0 || q >= 1) continue;
@@ -2059,13 +2269,15 @@ function rpDrawFormation(brightK, ax, ay, w) {
   ctx.globalAlpha = 1;
 }
 
-/* 每帧一次：检测重组完成 → 有概率聚出礼盒 → 绘制礼盒与粒子 */
+/* 每帧一次：检测重组完成 → 有概率聚出纸飞机 → 悬停 → 飘落 → 变成小雪人 */
 function rpDraw(dt, brightK) {
   const rb = S.rebuild >= 0;
   if (rpWasRb && !rb) rpMaybeSpawn();
   rpWasRb = rb;
 
-  if (!rpLive && !rpBLive && rpFlash <= 0) return;   // 没有礼盒：零遍历直接返回
+  rpDrawPuff(dt, brightK);
+
+  if (!rpLive && !rpBLive && rpFlash <= 0) return;   // 没有礼物：零遍历直接返回
 
   rpDrawBurst(dt, brightK);
 
@@ -2084,67 +2296,132 @@ function rpDraw(dt, brightK) {
     return;
   }
 
-  rpAge += dt;
-  if (rpAge >= RP_FORM) rpFLive = 0;
+  rpAge += dt; rpTotal += dt;
+  /* 眨眼计时 */
+  if (rpBlinkT > 0) rpBlinkT -= dt;
+  if (rpBlinkT <= 0) { rpBlinkT = 2.4 + Math.random() * 3.4; rpBlinkOn = 0.16; }
+  if (rpBlinkOn > 0) {
+    rpBlinkOn -= dt;
+    rpBlink = Math.sin(clamp(rpBlinkOn / 0.16, 0, 1) * Math.PI);
+  } else rpBlink = 0;
 
-  /* 树顶星下方一点，绕树轴缓慢公转 —— 走页面已有的投影管线 */
   const th = S.treeH, gy = -th * 0.45;
-  const oa = T * 0.55 + rpPh;
-  const orbR = th * 0.075;
-  const p = projectPoint(Math.sin(oa) * orbR,
-                         th + gy + th * 0.085 - th * 0.175 + bob,
-                         Math.cos(oa) * orbR);
-  if (!p.ok) return;
+  let wx = 0, wy = 0, wz = 0, planeK = 0, smK = 0, bow = 0, justLanded = false;
 
-  const form = rpAge < RP_FORM ? rpAge / RP_FORM : 1;
-  const ease = 1 - (1 - form) * (1 - form) * (1 - form);
-  let ww = th * 0.125 * p.sc;                        // 尺寸随相机距离缩放
-  if (ww < 22) ww = 22; else if (ww > 150) ww = 150;
-  const hh = ww * RP_EH / RP_EW;
-  const grow = 0.42 + 0.58 * ease;
-  const w = ww * grow, h = hh * grow;
-  const ax = p.x + Math.sin(T * 0.9 + rpPh) * 3.4 * p.sc;
-  const ay = p.y;
-  rpAX = ax; rpAY = ay; rpAW = ww;
-  const appear = rpAge < 0.35 ? rpAge / 0.35 : 1;
-  const br = 0.72 + 0.28 * Math.sin(T * 2.1 + rpPh);
-
-  ctx.save();
-  ctx.translate(ax, ay - h * 0.62);                  // 挂点
-  ctx.rotate(Math.sin(T * 1.25 + rpPh) * 0.10);      // 钟摆式轻摆
-  ctx.translate(0, h * 0.62);
-
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = clamp(0.34 * brightK * br * appear, 0, 1);
-  const gw = w * 3.1, gh = h * 2.5;
-  ctx.drawImage(rpGlowSpr, -gw / 2, -gh / 2, gw, gh);
-
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = appear;
-  ctx.drawImage(rpEnvSpr, -w / 2, -h / 2, w, h);
-
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 2; i++) {
-    const a2 = T * 1.6 + i * 3.1416 + rpPh;
-    const q = 0.5 + 0.5 * Math.sin(T * 3.4 + i * 2.1);
-    const s2 = w * 0.16 * (0.6 + q);
-    ctx.globalAlpha = clamp(q * q * 0.7 * brightK * appear, 0, 1);
-    ctx.drawImage(sparkSpr,
-      Math.cos(a2) * w * 0.62 - s2, Math.sin(a2 * 0.8) * h * 0.42 - s2, s2 * 2, s2 * 2);
+  if (rpStage <= 2) {
+    /* 凝聚 + 悬停：树顶星下方绕树轴慢公转 —— 走页面已有的投影管线 */
+    const oa = T * 0.55 + rpPh;
+    const orbR = th * 0.075;
+    wx = Math.sin(oa) * orbR; wz = Math.cos(oa) * orbR;
+    wy = th + gy + th * 0.085 - th * 0.175;
+    planeK = 1;
+    if (rpStage === 1) {
+      if (rpAge >= RP_FORM) { rpStage = 2; rpAge = 0; rpFLive = 0; }
+    } else if (rpAge >= RP_HOVER) {
+      rpStage = 3; rpAge = 0;
+      rpSetLanding(th, gy);
+      rpS0X = wx; rpS0Y = wy; rpS0Z = wz;
+    }
+  } else if (rpStage === 3) {
+    /* 飘落：纸片感 = 平滑下坠 + 左右摆 + 偶尔被风托一下，越接近地面摆幅越小 */
+    let u = rpAge / RP_FALL; if (u > 1) u = 1;
+    const e = u * u * (3 - 2 * u), damp = 1 - u;
+    wx = rpS0X + (rpLandX - rpS0X) * e + Math.sin(u * 9.4 + rpPh) * damp * th * 0.115;
+    wz = rpS0Z + (rpLandZ - rpS0Z) * e + Math.sin(u * 3.3 + rpPh * 0.7) * damp * th * 0.06;
+    wy = rpS0Y + (rpLandY - rpS0Y) * (u * 0.42 + u * u * 0.58);
+    planeK = 1;
+    if (rpAge >= RP_FALL) { rpStage = 4; rpAge = 0; justLanded = true; }
+  } else if (rpStage === 4) {
+    /* 变形：飞机越折越小、往头顶收，同时雪人从雪雾里长出来 */
+    let u = rpAge / RP_MORPH; if (u > 1) u = 1;
+    wx = rpLandX; wy = rpLandY; wz = rpLandZ;
+    smK = u * u * (3 - 2 * u);
+    planeK = 1 - u;
+    if (rpAge >= RP_MORPH) { rpStage = 5; rpAge = 0; smK = 1; planeK = 0; }
+  } else if (rpStage === 5) {
+    wx = rpLandX; wy = rpLandY; wz = rpLandZ; smK = 1;
+  } else {
+    /* 6 拆开：鞠一躬把礼物递出来，然后化作一小片闪光 */
+    wx = rpLandX; wy = rpLandY; wz = rpLandZ; smK = 1;
+    rpBow = Math.sin(clamp(rpAge / RP_BOW, 0, 1) * Math.PI);
+    bow = rpBow * 0.3;
+    if (rpAge >= RP_BOW) { rpFinish(); return; }
   }
-  ctx.restore();
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
 
-  rpDrawFormation(brightK, ax, ay, w);
+  const p = projectPoint(wx, wy + bob, wz);
+  if (!p.ok) { rpHX1 = rpHX0 - 1; rpSmK = 0; return; }
+  const ax = p.x, ay = p.y;
+  rpAX = ax; rpAY = ay;
+
+  let kS = (th * 0.34 * p.sc) / RP_SMH;              // 雪人屏幕缩放
+  if (kS < 0.15) kS = 0.15; else if (kS > 1.5) kS = 1.5;
+  let pw = th * 0.30 * p.sc;                         // 飞机屏幕宽度
+  if (pw < 40) pw = 40; else if (pw > 230) pw = 230;
+  rpAW = pw; rpSmK = kS * smK;
+
+  if (justLanded) {
+    rpBuildSprites(); rpBuildPlaneSpr(); rpBuildSmSpr();
+    rpSpawnPuff(ax, ay, p.sc);
+    rpPuffSound();
+  }
+
+  if (rpStage === 1) rpDrawFormation(brightK, ax, ay, pw);
+
+  if (planeK > 0.012 && rpPlaneSpr) {
+    /* 机头朝向 = 屏幕位移方向做平滑 + 纸片轻晃；变形那一瞬再自己转一圈收进帽子 */
+    const ddx = ax - rpLX2, ddy = ay - rpLY2;
+    const dd2 = ddx * ddx + ddy * ddy;
+    if (dd2 > 1.2 && dd2 < 62500) {              // 过大位移 = 换阶段瞬移，不参与朝向
+      const want = Math.atan2(ddy, ddx);
+      let diff = want - rpPAng;
+      while (diff > Math.PI) diff -= 6.2832;
+      while (diff < -Math.PI) diff += 6.2832;
+      rpPAng += diff * Math.min(1, dt * 5);
+    }
+    rpLX2 = ax; rpLY2 = ay;
+    const br = 0.72 + 0.28 * Math.sin(T * 2.1 + rpPh);
+    const appear = rpTotal < 0.35 ? rpTotal / 0.35 : 1;
+    const w = pw * planeK;
+    const px2 = ax, py2 = rpStage === 4 ? ay - 186 * kS * smK : ay;
+    const ang = rpPAng + Math.sin(T * 2.2 + rpPh) * 0.14 + (rpStage === 4 ? rpAge * 6.4 : 0);
+    ctx.save();
+    ctx.translate(px2, py2);
+    ctx.rotate(ang);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp(0.36 * brightK * br * appear, 0, 1);
+    const gw = w * 2.5;
+    ctx.drawImage(rpGlowSpr, -gw / 2, -gw / 2, gw, gw);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = appear;
+    ctx.drawImage(rpPlaneSpr, -w / 2, -w / 2, w, w);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 2; i++) {
+      const a2 = T * 1.6 + i * 3.1416 + rpPh;
+      const q = 0.5 + 0.5 * Math.sin(T * 3.4 + i * 2.1);
+      const s2 = w * 0.15 * (0.6 + q);
+      ctx.globalAlpha = clamp(q * q * 0.7 * brightK * appear, 0, 1);
+      ctx.drawImage(sparkSpr, Math.cos(a2) * w * 0.6 - s2, Math.sin(a2 * 0.8) * w * 0.42 - s2, s2 * 2, s2 * 2);
+    }
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  if (smK > 0.012) rpDrawSm(brightK, ax, ay, kS, smK, bow);
 
   /* 命中热区：沿用上一帧算好的屏幕矩形，零额外计算 */
-  rpHX0 = ax - w * 0.5 - 10; rpHX1 = ax + w * 0.5 + 10;
-  rpHY0 = ay - h * 0.5 - 10; rpHY1 = ay + h * 0.5 + 10;
+  if (smK > 0.5) {
+    rpHX0 = ax - 64 * kS; rpHX1 = ax + 64 * kS;
+    rpHY0 = ay - 218 * kS; rpHY1 = ay + 16 * kS;
+  } else {
+    const hw = pw * 0.56;
+    rpHX0 = ax - hw; rpHX1 = ax + hw;
+    rpHY0 = ay - hw; rpHY1 = ay + hw;
+  }
 }
 
-/* 重组完成的一刻：还有额度 && 手上没有未拆的礼盒 && 命中概率
-   —— djl 版：命中之后三选一，礼盒概率最高（62%），其余是纸飞机与地球 */
+/* 重组完成的一刻：还有额度 && 手上没有未拆的礼物 && 命中概率
+   —— djl 版：命中之后三选一，礼物（纸飞机→雪人）概率最高（62%），其余是彩蛋纸飞机与地球 */
 function rpMaybeSpawn() {
   if (rpLive) return;
   const rpOk = (typeof RP !== 'undefined' && RP.available && RP.available()) &&
@@ -2153,39 +2430,44 @@ function rpMaybeSpawn() {
     if (Math.random() >= RP_CHANCE) return;
     const r = Math.random();
     if (r < 0.62) {
-      rpBuildSprites();
-      rpLive = 1; rpAge = 0; rpPh = Math.random() * 6.2832;
-      rpTapGuard = 0;
+      rpBuildSprites(); rpBuildPlaneSpr(); rpBuildSmSpr();
+      rpLive = 1; rpStage = 1; rpAge = 0; rpTotal = 0; rpPh = Math.random() * 6.2832;
+      rpTapGuard = 0; rpBow = 0; rpBlink = 0; rpBlinkOn = 0; rpBlinkT = 2.2;
+      rpSmK = 0; rpOpenOk = 0; rpNLive = 0;
       rpSpawnFormation();
       rpChimeSoft();
       rpSyncQuota();
-      toast('树顶聚出了一个礼盒 🎁 点它拆！');
+      toast('树顶聚出一架纸飞机 ✈️ 看它飘到雪地上');
       return;
     }
     if (djlFLive) return;
     djlSpawn(r < 0.81 ? 1 : 2);
     return;
   }
-  /* 礼盒额度已用完：纸飞机 / 地球仍以同样的概率聚出，彩蛋不打烊 */
+  /* 礼物额度已用完：纸飞机 / 地球仍以同样的概率聚出，彩蛋不打烊 */
   if (djlFLive) return;
   if (Math.random() >= RP_CHANCE) return;
   djlSpawn(Math.random() < 0.5 ? 1 : 2);
 }
 
-/* 命中判定：优先于点击引爆 */
+/* 命中判定：优先于点击引爆。雪人最好点，半空的飞机其次；成形后半秒内不给点，防误触 */
 function rpHitPacket(mx, my) {
-  if (!rpLive || rpAge < 0.45) return false;
+  if (!rpLive || rpStage === 0 || rpTotal < 0.5) return false;
   return mx >= rpHX0 && mx <= rpHX1 && my >= rpHY0 && my <= rpHY1;
 }
 
 function rpOpenPacket() {
   if (!rpLive) return;
-  const ax = rpAX, ay = rpAY;
-  rpLive = 0; rpFLive = 0; rpAge = 0;
-  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('djl 的礼盒 · 一路顺风') : false;
-  rpBurst(ax, ay, ok ? 1 : 0.55);                    // 失败分支：礼盒同样消散
-  if (ok) rpChime();
+  const ok = (typeof RP !== 'undefined' && RP.open) ? RP.open('djl 的小雪人 · 一路顺风') : false;
+  rpOpenOk = ok ? 1 : 0;
   rpSyncQuota();
+  if (rpStage >= 5) {                    // 雪人：先鞠躬把礼物递出来，再化作一小片闪光
+    rpStage = 6; rpAge = 0;
+    if (ok) rpChime();
+  } else {                               // 还在空中：直接迸散开奖
+    rpFinish();
+    if (ok) rpChime();
+  }
 }
 
 function rpSyncQuota() {
@@ -2221,6 +2503,295 @@ function rpChimeSoft() {
   const b = document.getElementById('rpClose');
   if (b) b.addEventListener('click', rpSyncQuota);
 })();
+
+/* ==========================================================================
+   djl 专属 · 礼物新形态：纸飞机 → 飘落雪地 → 变成小雪人（新增标识符一律 rp 前缀）
+   —— 引爆重组完成后聚出的不再是方块礼盒，而是一架带暖金光晕、机翼系缎带、
+      挂着小行李吊牌的纸飞机（明显大于树顶那只装饰纸飞机，一眼能看出"这个能点"）；
+   —— 成形 → 树顶悬停 → 像纸片一样旋转摆动飘落 → 落地撒一小蓬雪雾 → 0.8 秒里
+      飞机折小、雪人从雪雾里长出来（帽子就是那只飞机折的）；
+   —— 小雪人待机：轻微摇晃、围巾飘动、偶尔眨眼、呼出一团白气、胸口挂礼物吊牌；
+   —— 点小雪人 → 鞠躬递礼物 → 走原有 RP.open() 开奖流程；命中优先于点击引爆，
+      并沿用 rpTapGuard 吞掉双击第二下，不会误切主题 / 误引爆。
+   性能：飞机 / 雪人 sprite 各只构建一次；雪雾是定长 Float32Array 池；
+   每帧零对象新建、零渐变新建；没有礼物时 rpDraw 一次布尔比较就返回。
+   ========================================================================== */
+const RP_HOVER = 1.5;                 // 成形后在树顶悬停（秒）
+const RP_FALL = 3.1;                  // 飘落到地面（秒）
+const RP_MORPH = 0.8;                 // 飞机折进帽子、雪人长出来（秒）
+const RP_BOW = 0.75;                  // 拆开后鞠躬递礼物（秒）
+const RP_PLW = 200, RP_PLH = 200;     // 礼物纸飞机 sprite 画布
+const RP_SMW = 200, RP_SMH = 260;     // 小雪人 sprite 画布（底边中心 = 局部原点）
+const RP_SNOW = 120;                  // 落地雪雾粒子池
+const rpNX = f32(RP_SNOW), rpNY = f32(RP_SNOW), rpNvx = f32(RP_SNOW), rpNvy = f32(RP_SNOW);
+const rpNL = f32(RP_SNOW), rpNL0 = f32(RP_SNOW), rpNS = f32(RP_SNOW);
+let rpNLive = 0;
+let rpPlaneSpr = null, rpSmSpr = null;
+let rpStage = 0;                      // 0 无 / 1 凝聚 / 2 悬停 / 3 飘落 / 4 变形 / 5 雪人待机 / 6 鞠躬
+let rpTotal = 0, rpOpenOk = 0, rpBow = 0;
+let rpLandX = 0, rpLandY = 0, rpLandZ = 0;      // 落地锚点（世界坐标）
+let rpS0X = 0, rpS0Y = 0, rpS0Z = 0;            // 飘落起点（世界坐标）
+let rpLX2 = 0, rpLY2 = 0, rpPAng = 0;           // 上一帧屏幕位置 → 机头朝向
+let rpBlinkOn = 0, rpBlinkT = 2.2, rpBlink = 0;
+let rpSmK = 0;                        // 本帧雪人屏幕缩放（命中判定用）
+
+/* 落地锚点：相对树轴转到"画面左前方"，半径在树前礼物盒圈之外，
+   这样无论视角怎么自转，落点都落在前景雪地上，不压控制台 / 行李牌 / FPS / 礼盒 */
+function rpSetLanding(th, gy) {
+  const R = th * 0.40 * (S.girth / 100);
+  const rad = R * 1.82;
+  const a = cam.yaw - 2.30;
+  rpLandX = Math.sin(a) * rad;
+  rpLandZ = Math.cos(a) * rad;
+  rpLandY = gy;
+}
+
+/* 礼物纸飞机：暖金光晕 + 圣诞红缎带打结 + 机尾小行李吊牌（只构建一次） */
+function rpBuildPlaneSpr() {
+  if (rpPlaneSpr) return;
+  const w = RP_PLW, h = RP_PLH, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  const cx = w / 2, cy = h / 2;
+  const nx = cx + 60, ny = cy;
+  const b1x = cx - 44, b1y = cy - 38, mkx = cx - 12, mky = cy, b2x = cx - 36, b2y = cy + 40;
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const up = g.createLinearGradient(0, b1y, 0, cy);
+  up.addColorStop(0, '#fffdf4'); up.addColorStop(0.5, '#ffeec2'); up.addColorStop(1, '#e6bd6b');
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(b1x, b1y); g.lineTo(mkx, mky); g.closePath();
+  g.fillStyle = up; g.fill();
+  const dn = g.createLinearGradient(0, cy, 0, b2y);
+  dn.addColorStop(0, '#f0d494'); dn.addColorStop(1, '#a97c31');
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(mkx, mky); g.lineTo(b2x, b2y); g.closePath();
+  g.fillStyle = dn; g.fill();
+  /* 缎带：横跨双翼的一条圣诞红，带高光与暗边 */
+  const rb = g.createLinearGradient(cx - 20, 0, cx + 6, 0);
+  rb.addColorStop(0, '#8f1f1c'); rb.addColorStop(0.34, '#e2483c');
+  rb.addColorStop(0.68, '#ff6f5c'); rb.addColorStop(1, '#a01d19');
+  g.save();
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(b1x, b1y); g.lineTo(mkx, mky); g.lineTo(b2x, b2y);
+  g.closePath(); g.clip();
+  g.fillStyle = rb; g.fillRect(cx - 20, cy - 48, 24, 96);
+  g.restore();
+  /* 蝴蝶结打在折痕上 */
+  g.strokeStyle = 'rgba(120,20,16,0.55)'; g.lineWidth = 1.2;
+  g.fillStyle = '#e2483c';
+  g.beginPath(); g.ellipse(cx - 14, cy - 13, 13, 6.6, -0.72, 0, 6.2832); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(cx + 1, cy - 5, 12, 6.2, 0.5, 0, 6.2832); g.fill(); g.stroke();
+  g.beginPath(); g.arc(cx - 6, cy - 9, 3.4, 0, 6.2832); g.fillStyle = '#ff7a66'; g.fill();
+  /* 机身描边 + 折痕 */
+  g.strokeStyle = 'rgba(255,252,232,0.95)'; g.lineWidth = 2.2;
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(b1x, b1y); g.lineTo(mkx, mky); g.lineTo(b2x, b2y);
+  g.closePath(); g.stroke();
+  g.strokeStyle = 'rgba(150,100,26,0.85)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(nx, ny); g.lineTo(mkx, mky); g.stroke();
+  /* 机尾吊牌：一根细绳 + 一张小行李牌 */
+  g.strokeStyle = 'rgba(245,196,86,0.9)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(cx - 30, cy + 30); g.lineTo(cx - 26, cy + 52); g.stroke();
+  g.save();
+  g.translate(cx - 24, cy + 64); g.rotate(0.22);
+  const tg = g.createLinearGradient(0, -12, 0, 12);
+  tg.addColorStop(0, '#f7e6bd'); tg.addColorStop(1, '#dcc08a');
+  rpRoundRect(g, -18, -12, 36, 24, 4);
+  g.fillStyle = tg; g.fill();
+  g.strokeStyle = 'rgba(150,100,26,0.8)'; g.lineWidth = 1.4; g.stroke();
+  g.beginPath(); g.arc(-12, 0, 2.6, 0, 6.2832);
+  g.strokeStyle = 'rgba(120,80,20,0.75)'; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = 'rgba(120,80,20,0.8)';
+  g.fillRect(-5, -6, 19, 2.2); g.fillRect(-5, -0.6, 15, 2.2); g.fillRect(-5, 4.8, 11, 2.2);
+  g.restore();
+  rpPlaneSpr = c;
+}
+
+/* 小雪人：三层雪球 + 飞机折成的小帽 + 胡萝卜鼻 + 树枝手臂 + 围巾 + 胸口吊牌。
+   底边中心是局部原点 (0,0)，向上为负 y —— 运行时按同一套局部坐标画眼睛和飘动的围巾。 */
+function rpBuildSmSpr() {
+  if (rpSmSpr) return;
+  const w = RP_SMW, h = RP_SMH, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.translate(w / 2, h);
+  /* 雪球：左上受光（月光偏暖），外圈压一道冷蓝阴影，落在雪地上不发光 */
+  function ball(by, r, warm) {
+    const rg = g.createRadialGradient(-r * 0.36, by - r * 0.42, r * 0.08, 0, by, r * 1.08);
+    rg.addColorStop(0, warm ? '#fffaf0' : '#f7fbff');
+    rg.addColorStop(0.44, '#e7f0f9');
+    rg.addColorStop(0.76, '#c1d5e8');
+    rg.addColorStop(1, '#8fadc9');
+    g.beginPath(); g.arc(0, by, r, 0, 6.2832); g.fillStyle = rg; g.fill();
+    g.beginPath(); g.arc(0, by, r * 0.97, Math.PI * 1.06, Math.PI * 1.66);
+    g.strokeStyle = 'rgba(255,240,205,0.42)'; g.lineWidth = r * 0.1; g.stroke();
+  }
+  ball(-52, 50, false);
+  ball(-117, 38, false);
+  ball(-165, 28, true);
+  /* 树枝手臂 */
+  g.lineCap = 'round'; g.strokeStyle = '#6b4a2a'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(-30, -124); g.lineTo(-74, -146); g.stroke();
+  g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(-56, -136); g.lineTo(-64, -153); g.moveTo(-63, -141); g.lineTo(-79, -141); g.stroke();
+  g.lineWidth = 4; g.strokeStyle = '#7a5632';
+  g.beginPath(); g.moveTo(30, -124); g.lineTo(76, -150); g.stroke();
+  g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(58, -138); g.lineTo(66, -157); g.moveTo(67, -143); g.lineTo(83, -147); g.stroke();
+  /* 胡萝卜鼻子（朝月亮那一侧） */
+  const cr = g.createLinearGradient(-8, -168, -40, -158);
+  cr.addColorStop(0, '#ffa03f'); cr.addColorStop(1, '#d1651a');
+  g.beginPath(); g.moveTo(-8, -169); g.lineTo(-40, -158); g.lineTo(-8, -156); g.closePath();
+  g.fillStyle = cr; g.fill();
+  /* 煤球纽扣 */
+  g.fillStyle = '#1b2430';
+  g.beginPath(); g.arc(0, -128, 4.2, 0, 6.2832); g.fill();
+  g.beginPath(); g.arc(0, -110, 4.2, 0, 6.2832); g.fill();
+  g.beginPath(); g.arc(1, -64, 4.8, 0, 6.2832); g.fill();
+  /* 围巾颈圈（两条飘带运行时按局部坐标画，才能飘） */
+  const sc1 = g.createLinearGradient(0, -154, 0, -138);
+  sc1.addColorStop(0, '#e2483c'); sc1.addColorStop(1, '#9c1c18');
+  g.beginPath();
+  g.moveTo(-29, -152); g.quadraticCurveTo(0, -141, 29, -152);
+  g.lineTo(29, -140); g.quadraticCurveTo(0, -128, -29, -140); g.closePath();
+  g.fillStyle = sc1; g.fill();
+  g.strokeStyle = 'rgba(255,240,205,0.3)'; g.lineWidth = 1.3; g.stroke();
+  /* 胸口礼物吊牌 */
+  g.strokeStyle = 'rgba(245,196,86,0.85)'; g.lineWidth = 1.4;
+  g.beginPath(); g.moveTo(20, -140); g.lineTo(24, -122); g.stroke();
+  g.save();
+  g.translate(26, -112); g.rotate(0.18);
+  const tg = g.createLinearGradient(0, -10, 0, 10);
+  tg.addColorStop(0, '#f7e6bd'); tg.addColorStop(1, '#d8bb84');
+  rpRoundRect(g, -15, -10, 30, 20, 3.5);
+  g.fillStyle = tg; g.fill();
+  g.strokeStyle = 'rgba(150,100,26,0.8)'; g.lineWidth = 1.3; g.stroke();
+  g.fillStyle = 'rgba(120,80,20,0.8)';
+  g.fillRect(-9, -4, 18, 2); g.fillRect(-9, 0.4, 14, 2); g.fillRect(-9, 4.6, 10, 2);
+  g.restore();
+  /* 小帽 = 那只纸飞机折一折扣在头上（呼应来路） */
+  g.save();
+  g.translate(2, -188); g.rotate(-0.28); g.scale(0.52, 0.52);
+  const hp = g.createLinearGradient(0, -22, 0, 22);
+  hp.addColorStop(0, '#fff8e2'); hp.addColorStop(0.55, '#f2d79c'); hp.addColorStop(1, '#b98a3c');
+  g.beginPath(); g.moveTo(42, 0); g.lineTo(-30, -22); g.lineTo(-8, 0); g.lineTo(-24, 22); g.closePath();
+  g.fillStyle = hp; g.fill();
+  g.strokeStyle = 'rgba(255,252,232,0.9)'; g.lineWidth = 2.6; g.stroke();
+  g.beginPath(); g.moveTo(42, 0); g.lineTo(-8, 0);
+  g.strokeStyle = 'rgba(140,94,32,0.8)'; g.lineWidth = 2; g.stroke();
+  g.restore();
+  rpSmSpr = c;
+}
+
+/* 落地雪雾：一小蓬冷白粒子从脚边炸开再沉下去（定长池，复用已有 sprite） */
+function rpSpawnPuff(ax, ay, sc) {
+  for (let i = 0; i < RP_SNOW; i++) {
+    const a = Math.random() * 6.2832;
+    const sp = (36 + Math.random() * 170) * (0.72 + sc * 0.4);
+    rpNX[i] = ax + Math.cos(a) * 5;
+    rpNY[i] = ay - Math.random() * 10;
+    rpNvx[i] = Math.cos(a) * sp;
+    rpNvy[i] = Math.sin(a) * sp * 0.32 - 34 - Math.random() * 66;
+    rpNL0[i] = 0.66 + Math.random() * 0.7;
+    rpNL[i] = rpNL0[i];
+    rpNS[i] = 4 + Math.random() * 13;
+  }
+  rpNLive = RP_SNOW;
+}
+
+function rpDrawPuff(dt, brightK) {
+  if (!rpNLive) return;
+  ctx.globalCompositeOperation = 'lighter';
+  let n = 0;
+  for (let i = 0; i < rpNLive; i++) {
+    const l = rpNL[i] - dt;
+    if (l <= 0) continue;
+    const dmp = 1 - dt * 2.4;
+    const nvx = rpNvx[i] * dmp, nvy = rpNvy[i] * dmp + 210 * dt;
+    const x = rpNX[i] + nvx * dt, y = rpNY[i] + nvy * dt;
+    const k = l / rpNL0[i];
+    const a = k * k * 0.5 * brightK;
+    if (a > 0.02) {
+      const s = rpNS[i] * (0.5 + 0.5 * k);
+      ctx.globalAlpha = a > 1 ? 1 : a;
+      ctx.drawImage(SPR[1][21], x - s, y - s, s * 2, s * 2);
+    }
+    if (n !== i) {
+      rpNX[n] = x; rpNY[n] = y; rpNvx[n] = nvx; rpNvy[n] = nvy;
+      rpNL0[n] = rpNL0[i]; rpNS[n] = rpNS[i];
+    }
+    rpNL[n] = l;
+    n++;
+  }
+  rpNLive = n;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+/* 极轻的一声：落地那蓬雪雾配一个软音，复用页面已有合成器，不新建 AudioContext */
+function rpPuffSound() {
+  if (!actx || audioBroken || !S.audioOn) return;
+  try {
+    const t0 = actx.currentTime + 0.02;
+    pluck(t0, midiFreq(84), 0.032);
+    pluck(t0 + 0.08, midiFreq(81), 0.026);
+  } catch (e) { /* 音频异常不影响画面 */ }
+}
+
+/* 雪人本体：sprite + 运行时才画的两样会动的东西（眼睛、围巾飘带）+ 呼出的白气 */
+function rpDrawSm(brightK, ax, ay, k, appear, bow) {
+  if (!rpSmSpr) return;
+  /* 落地投影：先画，不随身体鞠躬转 */
+  const sw = RP_SMW * k * 0.6, sh = sw * 0.34;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = clamp(0.6 * brightK * appear, 0, 1);
+  ctx.drawImage(shadowSpr, ax - sw, ay - sh * 0.5, sw * 2, sh * 2);
+  ctx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(bow + Math.sin(T * 1.15 + rpPh) * 0.035);
+  ctx.scale(k * appear, k * appear);
+
+  ctx.drawImage(rpSmSpr, -RP_SMW / 2, -RP_SMH, RP_SMW, RP_SMH);
+
+  /* 眼睛：偶尔眨一下（ry 压扁） */
+  ctx.fillStyle = '#1b2430';
+  const ery = 4.4 * (1 - rpBlink * 0.84);
+  ctx.beginPath(); ctx.ellipse(-11, -172, 4.2, ery < 0.7 ? 0.7 : ery, 0, 0, 6.2832); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(7, -172, 4.2, ery < 0.7 ? 0.7 : ery, 0, 0, 6.2832); ctx.fill();
+
+  /* 围巾两条飘带：正弦错频摆动，鞠躬那一瞬扬得更高 */
+  const fl = 1 + rpBow * 1.7;
+  const w1 = Math.sin(T * 2.3 + rpPh), w2 = Math.sin(T * 3.15 + rpPh + 1.2);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#a01d19'; ctx.lineWidth = 9.5;
+  ctx.beginPath(); ctx.moveTo(18, -146);
+  ctx.quadraticCurveTo(40 + w1 * 7 * fl, -130, 44 + w2 * 12 * fl, -104 + w1 * 6);
+  ctx.stroke();
+  ctx.strokeStyle = '#e2483c'; ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.moveTo(13, -144);
+  ctx.quadraticCurveTo(28 + w2 * 8 * fl, -124, 27 + w1 * 13 * fl, -98);
+  ctx.stroke();
+
+  /* 呼出的白气：约 4.5 秒一团，从鼻子前飘上去散掉 */
+  const bp = (T * 0.222 + rpPh * 0.13) % 1;
+  if (bp < 0.36) {
+    const q = bp / 0.36;
+    const bs = 7 + q * 17;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = clamp((1 - q) * 0.3 * brightK, 0, 1);
+    ctx.drawImage(SPR[1][21], -44 - q * 24 - bs, -162 - q * 26 - bs, bs * 2, bs * 2);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+}
+
+/* 迸散 + 星芒余辉 + 开奖（拆雪人时先鞠一躬把礼物递出来，再化作一小片闪光） */
+function rpFinish() {
+  rpBurst(rpAX, rpAY, rpOpenOk ? 1 : 0.55);
+  rpLive = 0; rpStage = 0; rpAge = 0; rpFLive = 0; rpSmK = 0;
+  rpHX1 = rpHX0 - 1;
+}
 
 /* ==========================================================================
    djl 专属层 —— 目的地行李牌 / 树顶纸飞机 / 凝聚彩蛋（纸飞机 · 地球）/ 护照印章
@@ -4181,14 +4752,18 @@ var RP = (function () {
 
 <script>
 /* =====================================================================
-   退出 + 重置 —— 每棵树都是独立礼物，所以：
+   退出 + 彻底重置 —— 每棵树都是独立礼物，所以：
    · 左上角一个低调的「退出」按钮，Esc 也能退出
    · 退出地址带 ?to=<自己的名字>，总览页收到就只显示这一棵
-   · 旁边一个同样低调的「重置」按钮，只清这一页自己的存档
+   · 旁边一个「↺ 重置」按钮：把这一页**彻底恢复到没人玩过的状态**
+     —— 进度、礼盒记录、兑奖券和兑换码全部清空
+   · 因为兑换码只存在本地、清掉就找不回来，重置对话框会先把当前兑换码
+     显示出来并提供「复制兑换码」，避免一键弄丢凭证
    · 兑奖券开着时，Esc 先关券，不会误退出/误重置
    · 左下角一枚很轻的按键提示（文案由 <body data-exit-hint="…"> 提供）
-   需要清的 key 由 <body data-reset-keys="a,b,c"> 声明 —— 四棵树同域，
-   不写清楚就会把别人的存档一起抹掉。
+
+   需要清的"进度类" key 由 <body data-reset-keys="a,b,c"> 声明 —— 四棵树同域，
+   不写清楚就会把别人的存档一起抹掉。礼盒类 key 由组件自己按编号推导。
    本片段作为独立 <script> 追加在每页末尾，不改动页面原有逻辑。
    ===================================================================== */
 (function () {
@@ -4201,6 +4776,31 @@ var RP = (function () {
     if (m) who = m[1].toLowerCase();
   } catch (e) {}
   var url = 'index.html' + (who ? '?to=' + encodeURIComponent(who) : '');
+
+  /* 这一棵树的编号：优先读 body 上显式声明的，其次从文件名推 */
+  function treeId() {
+    try {
+      var d = document.body && document.body.getAttribute && document.body.getAttribute('data-rp-tree');
+      if (d && /^\d{2}$/.test(d)) return d;
+      var mm = String(location.pathname || '').match(/(\d{2})[a-z-]*\.html/i);
+      if (mm) return mm[1];
+    } catch (e) {}
+    return '';
+  }
+  var TREE = treeId();
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  /* 这一页要清的 key：进度类（页面自己声明） + 礼盒类（按编号推导） */
+  var progressKeys = ((document.body.getAttribute && document.body.getAttribute('data-reset-keys')) || '')
+    .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var giftKeys = [];
+  if (TREE) {
+    giftKeys.push('xmas_rp_done_' + TREE);
+    giftKeys.push('xmas_rp_ticket_' + TREE);
+  }
+  giftKeys.push('xmas_rp_all');
 
   var css = document.createElement('style');
   css.textContent =
@@ -4220,6 +4820,36 @@ var RP = (function () {
       'border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 12px;' +
       'opacity:.55;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}' +
     '.ex-hint b{color:#ffd970;font-weight:700}' +
+    /* 重置对话框 */
+    '.rs-mask{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;' +
+      'padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.6),rgba(2,7,14,.9));' +
+      'backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .25s ease}' +
+    '.rs-mask.on{display:flex}.rs-mask.in{opacity:1}' +
+    '.rs-box{width:min(430px,94vw);border-radius:18px;padding:20px 22px;text-align:left;' +
+      'background:linear-gradient(168deg,#12283f,#0a1a2c);border:1px solid rgba(245,196,86,.5);' +
+      'box-shadow:0 26px 60px -24px rgba(0,0,0,.92),inset 0 1px 0 rgba(255,255,255,.1);' +
+      'color:#dceaf8;font-size:13px;line-height:1.8;max-height:88vh;overflow:auto;' +
+      'transform:translateY(10px);transition:transform .3s cubic-bezier(.2,.9,.25,1)}' +
+    '.rs-mask.in .rs-box{transform:none}' +
+    '.rs-box h3{margin:0 0 10px;font-size:17px;color:#fff6d8;letter-spacing:.03em}' +
+    '.rs-box .rs-warn{margin-top:12px;padding:10px 12px;border-radius:11px;font-size:12.5px;' +
+      'background:rgba(216,53,43,.16);border:1px solid rgba(255,150,130,.4);color:#ffd0c8;line-height:1.75}' +
+    '.rs-code{margin-top:8px;font:700 15px/1.4 ui-monospace,Consolas,"Courier New",monospace;' +
+      'color:#ffe9a8;letter-spacing:.08em;text-align:center;user-select:all;-webkit-user-select:all}' +
+    '.rs-amt{margin-top:2px;text-align:center;font-size:12.5px;color:#ffcfa8}' +
+    '.rs-btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}' +
+    '.rs-b{flex:1 1 auto;min-width:104px;font:700 13px/1 inherit;padding:10px 12px;border-radius:11px;' +
+      'cursor:pointer;border:1px solid rgba(255,233,168,.5);color:#2a1704;' +
+      'background:linear-gradient(180deg,#fff0bd,#f5c456);' +
+      'box-shadow:0 6px 16px -8px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.8);' +
+      'transition:transform .16s ease,box-shadow .2s ease}' +
+    '.rs-b:hover{transform:translateY(-2px)}' +
+    '.rs-b.rs-ghost{color:#ffe9a8;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));' +
+      'border-color:rgba(255,233,168,.45)}' +
+    '.rs-b.rs-danger{color:#ffd0c8;background:linear-gradient(180deg,rgba(216,53,43,.5),rgba(143,31,28,.4));' +
+      'border-color:rgba(255,150,130,.55)}' +
+    '.rs-list{margin:8px 0 0;padding-left:20px}' +
+    '.rs-list li{margin:2px 0}' +
     '@media (max-width:560px){.ex-hint{font-size:10.5px;padding:3px 9px}}';
   document.head.appendChild(css);
 
@@ -4234,67 +4864,128 @@ var RP = (function () {
   a.innerHTML = '← 退出<span class="ex-k">Esc</span>';
   bar.appendChild(a);
 
-  /* 重置：只清这一页声明过的 key */
-  var keysRaw = (document.body.getAttribute && document.body.getAttribute('data-reset-keys')) || '';
-  var keys = keysRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  if (keys.length) {
+  /* ---------- 重置对话框 ---------- */
+  var NICE = {
+    'xmas01.ornamentTree.v1': '树上挂的饰品和灯串',
+    'christmas-snowglobe-wishes-v1': '球里挂着的许愿卡',
+    'xmas_gift_best': '历史最高分',
+    'xmas_gift_plays': '游玩局数',
+    'xmas_djl_dest': '行李牌上的目的地'
+  };
+  function niceKey(k) { return NICE[k] || k; }
+
+  function readTicket() {
+    if (!TREE) return null;
+    try {
+      var raw = lsGet('xmas_rp_ticket_' + TREE);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || typeof o.code !== 'string') return null;
+      return o;
+    } catch (e) { return null; }
+  }
+
+  var mask = document.createElement('div');
+  mask.className = 'rs-mask';
+  document.body.appendChild(mask);
+
+  var open = false;
+  function show() {
+    var t = readTicket();
+    var html = '<div class="rs-box" role="dialog" aria-modal="true" aria-labelledby="rsTtl">' +
+      '<h3 id="rsTtl">彻底重置这一页？</h3>' +
+      '<div>会清空以下内容，<b>回到没人玩过的状态</b>：</div><ul class="rs-list">';
+    var i;
+    for (i = 0; i < progressKeys.length; i++) html += '<li>' + niceKey(progressKeys[i]) + '</li>';
+    if (TREE) html += '<li>这一棵树的礼盒记录（还能再拆一次）</li>';
+    html += '<li>累计礼盒计数</li>';
+    html += '</ul>';
+    if (t) {
+      html += '<div class="rs-warn">⚠️ 你有一张<b>还没兑奖的兑奖券</b>。兑换码只存在这台设备上，' +
+        '重置后就找不回来了 —— 建议先复制走。<div class="rs-code">' + t.code + '</div>' +
+        '<div class="rs-amt">' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + ' 元' : '') +
+        (t.ts ? ' · ' + t.ts : '') + '</div></div>';
+    }
+    html += '<div class="rs-btns">' +
+      '<button class="rs-b rs-ghost" id="rsCancel" type="button">取消</button>' +
+      (t ? '<button class="rs-b" id="rsCopy" type="button">复制兑换码</button>' : '') +
+      '<button class="rs-b rs-danger" id="rsGo" type="button">确认重置</button>' +
+      '</div></div>';
+    mask.innerHTML = html;
+
+    open = true;
+    mask.classList.add('on');
+    requestAnimationFrame(function () { mask.classList.add('in'); });
+
+    var c = document.getElementById('rsCancel');
+    if (c) c.addEventListener('click', close);
+    var cp = document.getElementById('rsCopy');
+    if (cp && t) cp.addEventListener('click', function () {
+      var txt = t.code + '｜' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + '元' : '') + '｜' + (t.ts || '');
+      var ok = function () { cp.textContent = '已复制 ✓'; };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(ok, function () { legacy(); });
+          return;
+        }
+      } catch (e) {}
+      legacy();
+      function legacy() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          ok();
+        } catch (e) { cp.textContent = '复制失败，请手动选中'; }
+      }
+    });
+    var go = document.getElementById('rsGo');
+    if (go) go.addEventListener('click', doReset);
+  }
+  function close() {
+    open = false;
+    mask.classList.remove('in');
+    setTimeout(function () { if (!open) mask.classList.remove('on'); }, 240);
+  }
+  function doReset() {
+    var all = progressKeys.concat(giftKeys);
+    for (var i = 0; i < all.length; i++) lsDel(all[i]);
+    location.reload();
+  }
+
+  if (progressKeys.length || TREE) {
     var r = document.createElement('button');
     r.type = 'button';
     r.className = 'ex-btn';
     r.textContent = '↺ 重置';
-    r.title = '清空这一页的进度，重新开始';
-    r.addEventListener('click', function () {
-      var ok = true;
-      try {
-        ok = window.confirm(
-          '重置这一页的进度？\n\n' +
-          '会清空：' + describe(keys) + '\n\n' +
-          '不会动：你已经拆到的礼盒和兑奖码（那是礼物凭证）。\n\n' +
-          '确定要重置吗？');
-      } catch (e) { ok = false; }
-      if (!ok) return;
-      for (var i = 0; i < keys.length; i++) {
-        try { localStorage.removeItem(keys[i]); } catch (e) {}
-      }
-      location.reload();
-    });
+    r.title = '彻底重置这一页（含礼盒记录与兑换码）';
+    r.addEventListener('click', show);
     bar.appendChild(r);
-  }
-
-  function describe(ks) {
-    var nice = {
-      'xmas01.ornamentTree.v1': '树上挂的饰品和灯串',
-      'christmas-snowglobe-wishes-v1': '球里挂着的许愿卡',
-      'xmas_gift_best': '历史最高分',
-      'xmas_gift_plays': '游玩局数',
-      'xmas_djl_dest': '行李牌上的目的地'
-    };
-    var out = [];
-    for (var i = 0; i < ks.length; i++) out.push(nice[ks[i]] || ks[i]);
-    return out.join('、');
   }
 
   document.body.appendChild(bar);
 
-  /* 左下角按键提示 */
+  /* 左下角按键提示；有些页面左下角有东西，让它自己抬高 */
   var hint = document.body.getAttribute && document.body.getAttribute('data-exit-hint');
   if (hint) {
     var chip = document.createElement('div');
     chip.className = 'ex-hint';
     chip.innerHTML = hint.replace(/(空格|Esc|P|Enter|R)/g, '<b>$1</b>');
-    /* 有些页面左下角本来就有东西（比如 djl 的标题铭牌），让它自己抬高 */
     var lift = parseInt(document.body.getAttribute('data-hint-bottom') || '', 10);
     if (isFinite(lift) && lift > 0) chip.style.bottom = lift + 'px';
     document.body.appendChild(chip);
     setTimeout(function () { chip.style.transition = 'opacity 1.2s ease'; chip.style.opacity = '.18'; }, 30000);
   }
 
-  /* Esc：券或选红包开着就先关，否则退出 */
+  /* Esc：兑奖券/选红包/重置对话框开着就先关，否则退出 */
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target || {};
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;   // 打字时不抢
+    if (open) { e.preventDefault(); close(); return; }
     e.preventDefault();
     if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) { RP.close(); return; }
     location.href = url;
