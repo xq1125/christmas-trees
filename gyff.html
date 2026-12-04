@@ -2990,6 +2990,7 @@ function render(){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   drawBackground();
+  snownameDraw();                         // gyff：雪坑名牌入场动画（并入静态层后立即返回，每帧零开销）
   if (state.snowOn) drawSnow();              // 远景雪：在树后
   drawGifts(true);                          // 树后的礼物盒
 
@@ -3350,6 +3351,7 @@ function resize(){
   }
   makeScenery();
   buildBackdrop();
+  snownameBuild();                        // gyff：雪坑名牌跟着新画布尺寸重生成（只在 resize 做）
   makeSnow();
   makeBgStars();
   render();
@@ -3873,6 +3875,257 @@ function gyffTntDraw(){
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
   }
   ctx.restore();
+}
+
+/* ---------------------------- 15.9 雪坑名牌「gyff」（snowname） ---------------------------- */
+/* 本节全部为新增：标识符一律 snowname 前缀，不改动任何既有逻辑。
+ * 前景雪地上用一排排雪坑拼出 gyff 的名字：
+ *   1) 离屏画布用 800 字重的系统字体画小写 "gyff"，getImageData 按 8px 网格扫像素，
+ *      格内墨迹覆盖率超过 0.34 就落一个雪坑，字形来自真实字体，天然就是正确笔画；
+ *   2) 坑位只在启动和 resize 时算一次，当场整片预渲染进离屏画布、并入已有静态层 bgCanvas，
+ *      所以默认状态下名字始终是画好的，每帧零新增开销；
+ *   3) 入场效果只是叠在静态层之上的「踩雪涟漪」高光，纯装饰：它跑不跑得完都不影响名字本体可见，
+ *      走完即置 done，之后每帧只多一个布尔判断；
+ *   4) 全程 try/catch；getImageData 返回的宽高/长度明显不对（如 tools/smoke.js 的 Canvas 桩
+ *      只给 4 字节数组）就静默放弃生成，绝不崩。
+ * ⚠️ 血泪坑：headless Chrome 的 --virtual-time-budget 在截图前只泵约 20 帧 rAF
+ *    （实测 state.time 停在 0.37s 就不动了）。任何「等 rAF 跑到某个时刻才把东西画出来」
+ *    的逻辑，在截图验证里都会是一片空白。所以名字必须在 build 时就并入静态层，
+ *    入场动画也只用 performance.now 时基、且只做叠加装饰。 */
+var snowname = {
+  pits: [],          // 坑位（屏幕坐标），已按笔画顺序排好
+  cv: null, cx: null,// 预渲染用的离屏层
+  baked: false,      // 是否已并入静态场景层（并入后每帧零开销）
+  t0: -1,            // 入场涟漪起始时刻（秒，performance.now 时基）
+  dur: 1.25,         // 涟漪走完一遍的时长
+  done: false,       // 涟漪放完了：每帧立即返回
+  lastSnd: -1        // 雪落音效节流
+};
+
+// 画一个雪坑：凹陷靠「上内壁背光暗带 + 坑内冷调渐变」，立体感靠「下缘隆起雪沿的亮弧 + 沿下落影」
+function snownamePaintPit(c, x, y, r, sd, spk){
+  var ry = r*0.62;
+  var rot = (pseudo(sd*5.31) - 0.5)*0.28;               // 每只脚印踩的角度都不一样
+  var sq  = 0.86 + 0.28*pseudo(sd*2.17);                // 有圆有扁，才像临时踩出来的
+  c.save();
+  c.globalAlpha = 0.70 + 0.18*pseudo(sd);               // 像踩在稍实的雪上，不是黑色弹孔
+  c.translate(x, y); c.rotate(rot);
+  // 1) 坑内凹陷：天光从上方来，所以上内壁最暗，往下、往外渐亮
+  var g = c.createRadialGradient(0, -ry*0.55, r*0.05, 0, ry*0.18, r*1.12);
+  g.addColorStop(0,    'rgba(52,82,122,.70)');
+  g.addColorStop(0.30, 'rgba(74,106,148,.56)');
+  g.addColorStop(0.62, 'rgba(116,150,190,.34)');
+  g.addColorStop(0.86, 'rgba(164,194,226,.14)');
+  g.addColorStop(1,    'rgba(214,232,248,0)');
+  c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, r, ry*sq, 0, 0, TAU); c.fill();
+  c.lineCap = 'round';
+  // 2) 上内壁的投影带：隆起的雪沿把天光挡在坑外，凹陷感主要靠这条
+  c.beginPath(); c.ellipse(0, -ry*0.16, r*0.84, ry*0.78*sq, 0, Math.PI*1.06, Math.PI*1.96);
+  c.strokeStyle = 'rgba(46,76,116,.38)'; c.lineWidth = Math.max(1, r*0.22); c.stroke();
+  // 3) 坑底受光：一道冷白反光，让凹陷有个"底"
+  c.beginPath(); c.ellipse(0, ry*0.36*sq, r*0.56, ry*0.30*sq, 0, Math.PI*0.12, Math.PI*0.88);
+  c.strokeStyle = 'rgba(222,238,252,.40)'; c.lineWidth = Math.max(0.8, r*0.12); c.stroke();
+  // 4) 背光侧（下缘）被挤出来的隆起雪沿：贴着坑口内侧的一道亮弧，只走底部一小段
+  c.beginPath(); c.ellipse(0, ry*0.14, r*0.98, ry*0.96*sq, 0, Math.PI*0.22, Math.PI*0.78);
+  c.strokeStyle = 'rgba(255,255,255,.74)'; c.lineWidth = Math.max(1.1, r*0.18); c.stroke();
+  // 5) 雪沿下面那道极窄的落影：把它"抬"起来的关键
+  c.beginPath(); c.ellipse(0, ry*0.42, r*1.04, ry*1.00*sq, 0, Math.PI*0.28, Math.PI*0.72);
+  c.strokeStyle = 'rgba(84,116,156,.24)'; c.lineWidth = Math.max(0.8, r*0.10); c.stroke();
+  // 6) 2~3 粒被挤出来的小雪粒
+  var ng = 2 + (pseudo(sd*3.7) > 0.55 ? 1 : 0), i;
+  for (i = 0; i < ng; i++){
+    var ga = pseudo(sd*1.7 + i*29.3)*TAU, gd = r*(1.14 + 0.46*pseudo(sd*2.9 + i*7.1));
+    var gr = Math.max(0.7, r*0.14*(0.7 + 0.6*pseudo(sd + i*11.7)));
+    c.beginPath(); c.arc(Math.cos(ga)*gd, Math.sin(ga)*gd*0.72, gr, 0, TAU);
+    c.fillStyle = 'rgba(255,255,255,.80)'; c.fill();
+  }
+  // 7) 少量坑里加一点闪
+  if (spk){
+    var qx = -r*0.26, qy = -ry*0.26, qr = r*0.26;
+    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(qx - qr, qy); c.lineTo(qx + qr, qy);
+    c.moveTo(qx, qy - qr); c.lineTo(qx, qy + qr);
+    c.stroke();
+  }
+  c.restore();
+}
+
+// 字体采样：把 "gyff" 画到离屏画布，按网格扫出墨迹格子的中心与包围盒
+function snownameSample(){
+  var SW = 640, SH = 260, FS = 160, CELL = 8;
+  var sc = null, sx = null, img = null;
+  try {
+    sc = document.createElement('canvas');
+    sc.width = SW; sc.height = SH;
+    sx = sc.getContext('2d');
+    if (!sx || !sx.fillText || !sx.getImageData) return null;
+    sx.clearRect(0, 0, SW, SH);
+    sx.fillStyle = '#ffffff';
+    sx.textBaseline = 'alphabetic';
+    sx.font = '800 ' + FS + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Segoe UI",sans-serif';
+    sx.fillText('gyff', 40, SH - 70);
+    img = sx.getImageData(0, 0, SW, SH);
+  } catch (e) { return null; }
+  // 桩环境 / 异常环境下 getImageData 只返回 1x1 小数组：宽高或长度不对就放弃生成
+  if (!img || !img.data || img.width !== SW || img.height !== SH ||
+      img.data.length < SW*SH*4) return null;
+  var cells = [], minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  var gx, gy, px, py, ink, tot, row;
+  for (gy = 0; gy < SH; gy += CELL){
+    for (gx = 0; gx < SW; gx += CELL){
+      ink = 0; tot = 0;
+      for (py = gy; py < gy + CELL && py < SH; py++){
+        row = py*SW*4;
+        for (px = gx; px < gx + CELL && px < SW; px++){
+          tot++;
+          if (img.data[row + px*4 + 3] > 110) ink++;
+        }
+      }
+      if (tot > 0 && ink/tot > 0.34){
+        var cxm = gx + CELL/2, cym = gy + CELL/2;
+        cells.push({ x: cxm, y: cym });
+        if (cxm < minX) minX = cxm;
+        if (cxm > maxX) maxX = cxm;
+        if (cym < minY) minY = cym;
+        if (cym > maxY) maxY = cym;
+      }
+    }
+  }
+  if (cells.length < 24 || maxX <= minX || maxY <= minY) return null;
+  return { cells: cells, cell: CELL, minX: minX, minY: minY,
+           inkW: maxX - minX, inkH: maxY - minY };
+}
+
+// 启动与 resize 时重算坑位（只在 resize 做，不逐帧），并当场整片并入静态层
+function snownameBuild(){
+  try {
+    if (!P || !ctx) return;
+    var smp = snownameSample();
+    if (!smp){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
+    // 可用带：树下礼物盒（含落地投影）之下、底部控制台面板之上
+    // 实测控制台面板上边缘：1280×900 在 H-148，800×600 在 H-138，所以 -10 的余量是安全的
+    var consoleGuess = (W < 640) ? 176 : 152;
+    var bandTop = P.y + P.maxHalf*0.28 + 8;
+    var bandBot = H - consoleGuess - 10;
+    var bandH = bandBot - bandTop;
+    if (bandH < 46){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
+    var aspect = smp.inkW/smp.inkH;
+    var rMaxF = 0.58 + 0.16;                            // 最下缘坑的半径系数（见下面 pits.r）
+    // 单位名字宽度占的带高比例 = 字高系数 + 上下两排坑连雪沿的余量系数
+    var padCoef = 2*(smp.cell/smp.inkW)*rMaxF*0.62;
+    // 地面透视：名字平躺在雪坡上。目标横向铺到画面宽的三四成；
+    // 带高不够时加大纵向压扁（视角越低，躺在地上的字越扁），保证两种窗口都够宽够清楚。
+    var ysq = clamp(((bandH - 8)/(W*0.34) - padCoef)*aspect, 0.30, 0.72);
+    var nameW = Math.min((bandH - 8)/(ysq/aspect + padCoef), W*0.45);
+    // 让开插在雪里的拐杖糖与小冷杉：纵向落在这条带里的景物，横向不许被名字压到
+    var maxHalf = W*0.5 - 10, oi;
+    var obs = [];
+    if (scenery && scenery.canes){
+      for (oi = 0; oi < scenery.canes.length; oi++){
+        var cn = scenery.canes[oi];
+        obs.push({ x: cn.x, top: cn.y - cn.h, bot: cn.y + cn.h*0.26, hw: cn.h*0.36 + 7 });
+      }
+    }
+    if (scenery && scenery.bushes){
+      for (oi = 0; oi < scenery.bushes.length; oi++){
+        var bu = scenery.bushes[oi];
+        obs.push({ x: bu.x, top: bu.y - bu.h, bot: bu.y + bu.h*0.22, hw: bu.w*0.72 + 7 });
+      }
+    }
+    for (oi = 0; oi < obs.length; oi++){
+      var ob = obs[oi];
+      if (ob.bot <= bandTop || ob.top >= bandBot) continue;          // 不在这条带里，不用躲
+      var half = ob.x < W*0.5 ? (W*0.5 - (ob.x + ob.hw + 6)) : ((ob.x - ob.hw - 6) - W*0.5);
+      if (half < maxHalf) maxHalf = half;
+    }
+    if (maxHalf < W*0.13) maxHalf = W*0.13;                          // 再窄就没意义了，宁可让它轻擦
+    nameW = Math.min(nameW, maxHalf*2);
+    var k = nameW/smp.inkW;
+    var ky = k*ysq;                                     // 纵向缩放（透视）
+    var spacing = smp.cell*k;
+    var pad = spacing*rMaxF*0.62 + 3;                   // 最外一圈坑连雪沿的余量
+    var nameH = smp.inkH*ky;
+    var ox = W*0.5 - nameW/2, oy = bandTop + pad + Math.max(0, (bandH - 2*pad - nameH)/2);
+    var pits = [], i;
+    for (i = 0; i < smp.cells.length; i++){
+      var cl = smp.cells[i];
+      var depth = (cl.y - smp.minY)/smp.inkH;          // 0=上缘（远） 1=下缘（近）
+      pits.push({
+        x: ox + (cl.x - smp.minX)*k,
+        y: oy + (cl.y - smp.minY)*ky,
+        r: spacing*(0.58 + 0.16*depth),                 // 一点透视：越近（越下）的坑稍大
+        sd: i*7.13 + 3.7,
+        spk: pseudo(i*13.77) < 0.10
+      });
+    }
+    // 笔画顺序：自左向右扫过，带一点自上而下的偏移，像逐个踩过去
+    pits.sort(function(a, b){ return (a.x + a.y*0.14) - (b.x + b.y*0.14); });
+    snowname.pits = pits;
+    // 一次性把整片名字预渲染到离屏层，再并入已有静态场景层：之后每帧零新增开销，
+    // 而且名字始终是画好的，不依赖任何动画进度（截图、rAF 被节流的环境也一定能看见）。
+    var d = Math.max(1, Math.round(DPR || 1));
+    var c = offscreen(W*d, H*d);
+    if (c){
+      for (i = 0; i < pits.length; i++) snownamePaintPit(c, pits[i].x, pits[i].y, pits[i].r, pits[i].sd, pits[i].spk);
+      snowname.cv = c.__cv;
+      snownameCommit();
+    } else {
+      snowname.cv = null; snowname.cx = null;
+    }
+  } catch (e) { snowname.pits = []; snowname.cv = null; snowname.cx = null; }
+}
+
+// 把预渲染好的整片名字并入已有静态场景层 bgCanvas；并入成功后每帧不再有任何新增绘制
+function snownameCommit(){
+  if (!snowname.cv) return;
+  try {
+    if (bgCanvas && bgCanvas.getContext){
+      // bc 的变换是 DPR 倍，按逻辑尺寸 W×H 画正好铺满整张 bgCanvas
+      var bc = bgCanvas.getContext('2d');
+      if (bc && bc.drawImage){ bc.save(); bc.drawImage(snowname.cv, 0, 0, W, H); bc.restore(); }
+    }
+  } catch (e) { /* 静态层不可用就放弃名牌，绝不连累主场景 */ }
+  if (bgCanvas) snowname.baked = true;
+  snowname.cv = null; snowname.cx = null;
+}
+
+// 每帧入口：名字本体已在 build 时并入静态层，这里只剩「入场涟漪」这一层纯装饰叠加。
+// 涟漪走完（或压根没机会走）就置 done，之后每帧只多一个布尔判断，零开销。
+function snownameDraw(){
+  if (snowname.done || !snowname.baked || !snowname.pits.length) return;
+  var now = snownameNow();
+  if (snowname.t0 < 0) snowname.t0 = now;
+  var el = now - snowname.t0, total = snowname.pits.length;
+  if (el >= snowname.dur + 0.4){ snowname.done = true; return; }
+  if (el < 0) return;
+  // 按笔画顺序，在「当前刚踩下的那只脚」附近点一圈极淡的雪光
+  var head = clamp(Math.floor(el/snowname.dur*total), 0, total - 1);
+  for (var k = -2; k <= 6; k++){
+    var idx = head + k;
+    if (idx < 0 || idx >= total) continue;
+    var f = 1 - Math.abs(k)/7;
+    var p = snowname.pits[idx], rr = p.r*2.6;
+    var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
+    g.addColorStop(0, 'rgba(255,255,255,' + (0.55*f).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.save(); ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  // 极轻的雪落音：复用 audio.noise（内部已按 ready / soundOn 兜底），节流播放，绝不新建 AudioContext
+  if (el < snowname.dur && now - snowname.lastSnd > 0.14){
+    snowname.lastSnd = now;
+    audio.noise(0.05, 0.015);
+  }
+}
+
+// 入场涟漪时钟：只用 performance.now，绝不用 state.time——
+// headless 截图只泵约 20 帧 rAF，state.time 会停在 0.37s，拿它当门槛涟漪就永远不动了。
+function snownameNow(){
+  try {
+    if (window.performance && window.performance.now) return window.performance.now()/1000;
+  } catch (e) { /* 退到 Date.now */ }
+  return Date.now()/1000;
 }
 
 /* ---------------------------- 16. 启动 ---------------------------- */

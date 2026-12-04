@@ -80,14 +80,6 @@
     margin:4px 0 0; font-size:clamp(11px,1.8vw,13px); color:rgba(201,220,240,.82); letter-spacing:.04em;
     text-shadow:0 1px 6px rgba(0,0,0,.5);
   }
-  /* 专属铭牌：To ycx · 一定上岸（金色渐变字，与标题同款工艺） */
-  header .ycx-name{
-    margin:5px 0 0; font-size:clamp(13px,2.2vw,17px); font-weight:700; letter-spacing:.14em;
-    background:linear-gradient(180deg, #ffe9a8 8%, #f5c456 55%, #c98a2e 95%);
-    -webkit-background-clip:text; background-clip:text;
-    color:transparent;
-    filter:drop-shadow(0 2px 8px rgba(245,196,86,.35)) drop-shadow(0 1px 3px rgba(0,0,0,.6));
-  }
   .holly{position:relative; display:inline-block; width:30px; height:18px; vertical-align:-3px; margin:0 8px;}
   .holly::before,.holly::after{
     content:""; position:absolute; width:16px; height:8px;
@@ -234,7 +226,6 @@
 
 <header>
   <h1><span class="holly" aria-hidden="true"><b></b></span>雪花玻璃球里的圣诞树<span class="holly" aria-hidden="true"><b></b></span></h1>
-  <p class="ycx-name">To ycx · 一定上岸</p>
   <p>握住玻璃球甩一甩，让雪落满整座山谷；再许个愿，把它挂在树上。</p>
 </header>
 
@@ -259,7 +250,7 @@
   <div class="hint">
     <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> 朝那个方向摇 · <kbd>空格</kbd> 摇一摇 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换氛围 · <kbd>S</kbd> 自动飘雪 · <kbd>Q</kbd> 静置 · <kbd>M</kbd> 静音 · <kbd>B</kbd> 或双击球内 撒一把金亮片 · 点一点球里的小树、雪人、小屋，它们会回应你
   </div>
-  <div class="hint" id="rpHint">使劲摇，雪里会露出礼盒 🎁 · <span class="rp-quota" id="rpQuota">本树 1/1</span></div>
+  <div class="hint" id="rpHint">把愿望写下来 —— 有些心愿会自己长出礼物 🎁 · <span class="rp-quota" id="rpQuota">本树 1/1</span></div>
 </div>
 
 <!-- ===== 圣诞礼盒模块 HTML（各页共用，原样嵌入） ===== -->
@@ -901,22 +892,9 @@ function rpOpenPacket(){
 
 function rpUpdate(dt){
   if(!rpQuotaInit) rpQuotaText();
-  // 观察球体晃动速度 → 能量（摇得越久越用力涨得越快）
-  var gv = Math.abs(globe.oxv) + Math.abs(globe.oyv) + Math.abs(globe.orotv) * 12;
-  var intensity = clamp((gv - 6) / 46, 0, 1);
-  if(!rpPacket.active){
-    rpEnergy += intensity * 0.30 * dt;
-    if(rpEnergy >= 1 && rpHasRP() && RP.available()){
-      rpEnergy = 1;
-      rpReveal();                              // 满格且在摇动当下就露出（回落只在不满时发生）
-    }else{
-      rpEnergy -= (quietMode ? 0.15 : 0.06) * dt; // 静置观赏时回落更快，但不清已露出的礼盒
-      rpEnergy = clamp(rpEnergy, 0, 1);
-    }
-  }else if(rpPacket.state === 'emerging' || rpPacket.state === 'out'){
-    rpEnergy = 1;                                  // 礼盒露出期间能量条保持满格
-  }
-  // tearing / sinking：能量冻结（rpOpenPacket 已清零），动画走完即恢复可摇
+  // 「摇动能量」机制已停用：礼盒不再由摇满能量触发，而是由「愿望里含上岸」触发
+  // （见下方 namestarMaybeGift），底座旁那根能量条也不再绘制。这里只推进礼盒自身状态。
+  // tearing / sinking：动画走完即恢复可摇
   if(rpPacket.state === 'emerging'){
     rpPacket.emerge = Math.min(1, rpPacket.emerge + dt / 1.1);
     if(rpPacket.emerge >= 1) rpPacket.state = 'out';
@@ -1481,6 +1459,64 @@ function submitWish(){
 }
 wishForm.addEventListener('submit', function(ev){ ev.preventDefault(); submitWish(); });
 
+/* ---------------- 新增：愿望里写着「上岸」→ 雪里露出礼盒（namestar） ---------------- */
+/* 本节全部为新增，标识符一律 namestar 前缀。许愿本身（写文字、卡片挂树、最多 6 张、
+ * localStorage 存档、抽一句愿望）一点没动，只是多了一个副作用：提交的内容里含
+ * 「上岸」时，先让愿望卡片飘起挂好，稍顿一下再走已有的 rpReveal() 让礼盒从雪里露出，
+ * 并 toast 一句。露出前照旧查 RP.available()，没额度绝不凭空造礼盒；礼盒拆掉后
+ * 要再露出，就得再提交一条含「上岸」的愿望（每棵树一个额度的逻辑原样保留）。
+ * 提交有两条路径都要接住：点「许个愿」按钮走 form submit —— 用捕获阶段抢在
+ * submitWish 清空输入框之前读到文字；在输入框里按回车则由页面自己的 keydown 直接
+ * 调 submitWish、不派发 submit —— 所以额外在输入框上听一次回车。 */
+
+var namestarGIFT_WORD  = '上岸';
+var namestarGIFT_TOAST = '愿望里写着上岸 —— 雪里好像有什么东西 🎁';
+var namestarGIFT_WAIT  = 780;      // 卡片飘起挂好之后的停顿（毫秒）
+var namestarGiftTimer  = 0;
+
+function namestarGiftToast(){
+  try { RP.toast(namestarGIFT_TOAST); } catch(e){ /* toast 失败也不影响礼盒 */ }
+}
+/* 礼盒露出的同一帧里，页面自己的「⛵ 岸就在前面」小船彩蛋也会 toast 一次；
+ * 挂两帧之后再补我们这句，保证玩家最终看到的是「愿望里写着上岸」。 */
+function namestarAfterFrames(fn){
+  try {
+    if(window.requestAnimationFrame){
+      window.requestAnimationFrame(function(){ window.requestAnimationFrame(fn); });
+      return;
+    }
+  } catch(e){}
+  try { window.setTimeout(fn, 70); } catch(e){}
+}
+
+function namestarMaybeGift(text){
+  try {
+    if(!text || text.indexOf(namestarGIFT_WORD) < 0) return;   // 没写上岸就是普通许愿
+    if(!rpHasRP() || !RP.available()) return;                  // 没额度就不凭空造礼盒
+    if(rpPacket.active || namestarGiftTimer) return;           // 雪里已经有一个 / 正在排队
+    namestarGiftTimer = window.setTimeout(function(){
+      namestarGiftTimer = 0;
+      if(rpPacket.active) return;
+      if(!rpHasRP() || !RP.available()) return;
+      rpReveal();                                              // 走原有的露出路径
+      namestarAfterFrames(namestarGiftToast);
+    }, namestarGIFT_WAIT);
+  } catch(e){ /* 许愿照常，礼盒只是副作用 */ }
+}
+
+document.addEventListener('submit', function(ev){
+  var f = ev.target;
+  if(!f || f !== wishForm) return;
+  namestarMaybeGift(String((wishInput && wishInput.value) || '').trim());
+}, true);
+
+if(wishInput){
+  wishInput.addEventListener('keydown', function(ev){
+    if(ev.key !== 'Enter') return;
+    namestarMaybeGift(String(wishInput.value || '').trim());
+  });
+}
+
 function setAtmo(name){
   atmo = name;
   atmoBtn.textContent = ATMO_LABEL[name];
@@ -1686,6 +1722,243 @@ var gifts = [
   { dx: 1.40, w:0.18, h:0.15, box:'#d8352b', dk:'#8f1f1c', rib:'#8fd8ff', bow:false }
 ];
 
+/* ---------------- 新增：夜空星群拼出「袁晨曦」（namestar） ---------------- */
+/* 本节全部为新增，标识符一律 namestar 前缀，不改动任何既有逻辑。
+ * 星位不是手画的中文点阵（手画几乎一定糊），而是「字体采样」出来的：
+ *   1) 离屏画布用 800 字重的系统字体把「袁晨曦」横排画一遍；
+ *   2) getImageData 读回像素，按 cell 的网格扫描：格子里 alpha 达标的像素
+ *      占比超过 ratio 就在这一格落一颗星 —— 星位天然就是真实字形；
+ *   3) 星位只在启动与 resize 时算一次并存成数组，每帧只是多画这些星和几条
+ *      极淡的星座连线，不新建渐变、不新建对象；
+ *   4) 全程 try/catch，且一旦 getImageData 返回的宽高/数据长度明显不对
+ *      （运行时冒烟测试的 Canvas 桩只给 1x1、4 字节）就静默放弃生成，绝不崩。
+ * 摆放：在标题之下找一块完整落在玻璃球外、也不压到左上角退出/重置条与右上角
+ * 月亮的夜空矩形，优先画面正中（画面很扁时才有那块空间），其次左上、右上天空；
+ * 名字宽度控制在画面宽的 22%~40%，宁可缩小也不越界。
+ * 观感：刻意把采样网格放粗（屏幕上约 5~7px 才一颗），星与星之间留出明显夜空，
+ * 每颗星都是「四角星芒 + 中心亮点」而不是实心点；笔画末端与转折处给更亮更大的
+ * 星，中间段给更小更暗的星 —— 字形靠亮暗节奏读出来，远看是一片星隐约拼成三个字。 */
+
+var namestarCFG = {
+  text:  '袁晨曦',
+  fs:    196,      // 离屏字号（越大采样越细）
+  cell0: 8,        // 第一遍采样网格（像素）
+  alpha: 110,      // 单像素算「有墨」的 alpha 门槛
+  ratio: 0.74,     // 格内墨迹覆盖率门槛（调高一点，笔画收细，星点才分得开）
+  spK: 0.021, spMin: 4.8, spMax: 6.8,   // 目标星间距 = 名字宽 × spK（并夹在 spMin~spMax）
+  cellMin: 6, cellMax: 13,               // 采样网格允许范围（像素）
+  wMax: 0.40, wMin: 0.22, wStep: 0.01,
+  aspectGuess: 3.05
+};
+var namestar = { stars: [], links: [], n: 0 };
+
+/* 稳定伪随机：同一格每次采样得到同样的抖动，resize 不会让星群重新洗牌 */
+function namestarRnd(x){
+  var s = Math.sin(x * 12.9898 + 4.1) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/* 字体采样：把名字画到离屏画布，按网格扫出「有墨」的格子中心 */
+function namestarSample(fs, cell){
+  var SW = Math.round(fs * 4.2), SH = Math.round(fs * 1.8);
+  var sc = null, sx = null, img = null;
+  try {
+    sc = document.createElement('canvas');
+    sc.width = SW; sc.height = SH;
+    sx = sc.getContext ? sc.getContext('2d') : null;
+    if(!sx || !sx.fillText || !sx.getImageData) return null;
+    sx.clearRect(0, 0, SW, SH);
+    sx.fillStyle = '#ffffff';
+    sx.textBaseline = 'alphabetic';
+    sx.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
+    sx.fillText(namestarCFG.text, Math.round(fs * 0.25), Math.round(fs * 1.38));
+    img = sx.getImageData(0, 0, SW, SH);
+  } catch(e){ return null; }
+  // 桩环境 / 异常环境下 getImageData 只返回 1x1、4 字节：数据不对就放弃生成
+  if(!img || !img.data || img.width !== SW || img.height !== SH ||
+     img.data.length < SW * SH * 4) return null;
+
+  var d = img.data;
+  var gw = Math.ceil(SW / cell), gh = Math.ceil(SH / cell);
+  var mark = new Uint8Array(gw * gh);
+  var idOf = new Int32Array(gw * gh);
+  var i;
+  for(i = 0; i < idOf.length; i++) idOf[i] = -1;
+  var cells = [], minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for(var gy = 0; gy < gh; gy++){
+    for(var gx = 0; gx < gw; gx++){
+      var x0 = gx * cell, y0 = gy * cell;
+      var x1 = Math.min(SW, x0 + cell), y1 = Math.min(SH, y0 + cell);
+      var ink = 0, tot = 0;
+      for(var py = y0; py < y1; py++){
+        var row = py * SW * 4;
+        for(var px = x0; px < x1; px++){
+          tot++;
+          if(d[row + px * 4 + 3] > namestarCFG.alpha) ink++;
+        }
+      }
+      if(tot > 0 && ink / tot > namestarCFG.ratio){
+        idOf[gy * gw + gx] = cells.length;
+        mark[gy * gw + gx] = 1;
+        var cxm = (x0 + x1) * 0.5, cym = (y0 + y1) * 0.5;
+        cells.push({ gx: gx, gy: gy, x: cxm, y: cym });
+        if(cxm < minX) minX = cxm;
+        if(cxm > maxX) maxX = cxm;
+        if(cym < minY) minY = cym;
+        if(cym > maxY) maxY = cym;
+      }
+    }
+  }
+  if(cells.length < 24 || maxX <= minX || maxY <= minY) return null;
+  return { cells: cells, mark: mark, idOf: idOf, gw: gw, gh: gh, cell: cell,
+           minX: minX, minY: minY, inkW: maxX - minX, inkH: maxY - minY };
+}
+
+/* 一块矩形是否完整落在「球外 + 标题之下 + 月亮之外」的夜空里 */
+function namestarFits(x0, y0, w, h){
+  if(x0 < 6 || y0 < 6 || x0 + w > W - 6 || y0 + h > H * 0.62) return false;
+  var pad = R * 0.04 + 10;
+  var nx = clamp(cx, x0, x0 + w), ny = clamp(cy, y0, y0 + h);
+  var dx = nx - cx, dy = ny - cy;
+  if(dx * dx + dy * dy < (R + pad) * (R + pad)) return false;   // 矩形离球心最近点也必须在球外
+  var mx = W * 0.82, my = H * 0.16;
+  var mr = clamp(Math.min(W, H) * 0.05, 22, 54) * 1.25;         // 月亮连一圈光晕
+  if(x0 < mx + mr && x0 + w > mx - mr && y0 < my + mr && y0 + h > my - mr) return false;
+  return true;
+}
+
+/* 这一格在笔画里的角色：0=中间段，1=转折/路口，2=撇捺末端（越靠后越亮越大） */
+function namestarKind(smp, gx, gy){
+  var gw = smp.gw, gh = smp.gh, mark = smp.mark;
+  function at(x, y){ return (x >= 0 && y >= 0 && x < gw && y < gh) ? mark[y * gw + x] : 0; }
+  var r1 = at(gx + 1, gy), l1 = at(gx - 1, gy);
+  var u1 = at(gx, gy - 1), d1 = at(gx, gy + 1);
+  var n4 = (r1 ? 1 : 0) + (l1 ? 1 : 0) + (u1 ? 1 : 0) + (d1 ? 1 : 0);
+  if(n4 <= 1) return 2;                                  // 只连一边：笔画末端
+  if(n4 >= 3) return 1;                                  // 十字 / T 字路口
+  if((r1 && l1) || (u1 && d1)) return 0;                 // 一穿而过：中间段
+  return 1;                                              // 直角转折
+}
+
+/* 只在启动与 resize 时算一次：采样 → 找空位 → 生成星位与连线 */
+function namestarBuild(){
+  try {
+    namestar.stars = []; namestar.links = []; namestar.n = 0;
+    if(W < 300 || H < 300) return;
+    var smp = namestarSample(namestarCFG.fs, namestarCFG.cell0);
+    if(!smp) return;
+    var aspect = smp.inkW / Math.max(1, smp.inkH);
+    if(!(aspect > 1.5 && aspect < 6)) aspect = namestarCFG.aspectGuess;
+    var yTop = Math.max(84, H * 0.09);
+    var best = null;
+    for(var wf = namestarCFG.wMax; wf >= namestarCFG.wMin - 1e-9 && !best; wf -= namestarCFG.wStep){
+      var w = W * wf, h = w / aspect;
+      if(h > H * 0.30) continue;
+      var xs = [ (W - w) * 0.5, W * 0.022, W * 0.978 - w ];
+      for(var ai = 0; ai < xs.length; ai++){
+        if(namestarFits(xs[ai], yTop, w, h)){ best = { x0: xs[ai], y0: yTop, w: w, h: h }; break; }
+      }
+    }
+    if(!best) return;
+    // 目标星间距随名字大小走：大画面疏一些（更像星座），小画面紧一些（保住字形）
+    var spWant = clamp(best.w * namestarCFG.spK, namestarCFG.spMin, namestarCFG.spMax);
+    var k = best.w / smp.inkW;
+    var cell = clamp(Math.round(spWant / k), namestarCFG.cellMin, namestarCFG.cellMax);
+    if(cell !== smp.cell){
+      var s2 = namestarSample(namestarCFG.fs, cell);
+      if(s2){ smp = s2; k = best.w / smp.inkW; }
+    }
+    var sp = smp.cell * k;
+    var rBase = clamp(sp * 0.26, 1.2, 2.2);
+    var cells = smp.cells, list = [], i;
+    for(i = 0; i < cells.length; i++){
+      var cl = cells[i];
+      var t = cl.gx * 31.71 + cl.gy * 17.37;
+      var kind = namestarKind(smp, cl.gx, cl.gy);
+      var kg = kind === 2 ? 1.34 : (kind === 1 ? 1.08 : 0.74);   // 末端最大、中间段最小
+      list.push({
+        x: best.x0 + (cl.x - smp.minX) * k + (namestarRnd(t) - 0.5) * sp * 0.14,
+        y: best.y0 + (cl.y - smp.minY) * k + (namestarRnd(t + 91.3) - 0.5) * sp * 0.14,
+        r: rBase * kg * (0.86 + 0.28 * namestarRnd(t + 7.11)),
+        ray: sp * (kind === 2 ? 0.62 : (kind === 1 ? 0.44 : 0.30)),
+        lit: kind === 2 ? 1 : (kind === 1 ? 0.72 : 0.46),        // 亮暗节奏
+        ph: namestarRnd(t + 3.31) * TAU,
+        sp: 0.55 + 1.45 * namestarRnd(t + 5.53),
+        ice: namestarRnd(t + 12.91) < 0.10,
+        big: kind === 2 && namestarRnd(t + 61.31) < 0.40
+      });
+    }
+    // 星座连线：只沿笔画方向（右邻 / 下邻）抽一小撮，淡到几乎看不见
+    var links = [];
+    for(i = 0; i < cells.length; i++){
+      var c2 = cells[i];
+      for(var dd = 0; dd < 2; dd++){
+        var nx2 = c2.gx + (dd === 0 ? 1 : 0), ny2 = c2.gy + (dd === 1 ? 1 : 0);
+        if(nx2 >= smp.gw || ny2 >= smp.gh) continue;
+        var nb = smp.idOf[ny2 * smp.gw + nx2];
+        if(nb < 0) continue;
+        if(namestarRnd(c2.gx * 5.13 + c2.gy * 3.77 + dd * 17.71) > 0.07) continue;
+        links.push(i, nb);
+      }
+    }
+    namestar.stars = list;
+    namestar.links = links;
+    namestar.n = list.length;
+  } catch(e){
+    namestar.stars = []; namestar.links = []; namestar.n = 0;
+  }
+}
+
+/* 每帧：已存好的星各自呼吸闪烁，画成「四角星芒 + 中心亮点」，不新建渐变/对象 */
+function namestarDraw(){
+  var list = namestar.stars, n = list.length;
+  if(!n) return;
+  var dim = atmo === 'dusk' ? 0.72 : 1;
+  ctx.save();
+  ctx.lineCap = 'round';
+  var links = namestar.links;
+  if(links.length){
+    ctx.strokeStyle = 'rgba(255,233,168,' + (0.09 * dim).toFixed(3) + ')';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for(var i = 0; i < links.length; i += 2){
+      var a = list[links[i]], b = list[links[i + 1]];
+      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
+  }
+  for(var j = 0; j < n; j++){
+    var st = list[j];
+    var br = 0.5 + 0.5 * Math.sin(time * st.sp + st.ph);
+    var col = st.ice ? '#8fd8ff' : '#ffe9a8';
+    var L = st.ray * (0.80 + 0.34 * br);
+    ctx.strokeStyle = col; ctx.fillStyle = col;
+    // 四角星芒：每颗星都有，末端星最长最亮
+    ctx.lineWidth = st.lit > 0.7 ? 0.95 : 0.7;
+    ctx.globalAlpha = (0.20 + 0.42 * br) * dim * st.lit;
+    ctx.beginPath();
+    ctx.moveTo(st.x - L, st.y); ctx.lineTo(st.x + L, st.y);
+    ctx.moveTo(st.x, st.y - L); ctx.lineTo(st.x, st.y + L);
+    ctx.stroke();
+    if(st.big){
+      var q = L * 0.52;                                   // 少数末端星再加一对斜芒
+      ctx.globalAlpha = (0.12 + 0.26 * br) * dim;
+      ctx.beginPath();
+      ctx.moveTo(st.x - q, st.y - q); ctx.lineTo(st.x + q, st.y + q);
+      ctx.moveTo(st.x + q, st.y - q); ctx.lineTo(st.x - q, st.y + q);
+      ctx.stroke();
+    }
+    // 中心亮点
+    ctx.globalAlpha = (0.30 + 0.66 * br) * dim * (0.42 + 0.58 * st.lit);
+    ctx.beginPath(); ctx.arc(st.x, st.y, st.r * (0.82 + 0.30 * br), 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* 已有 resize 监听先跑（更新 W/H/cx/cy/R），这里再补一个重算星位 */
+window.addEventListener('resize', function(){ namestarBuild(); });
+namestarBuild();
+
 function drawSky(){
   var g = ctx.createLinearGradient(0, 0, 0, H);
   if(atmo === 'night'){
@@ -1780,6 +2053,8 @@ function drawSky(){
   vg.addColorStop(1, 'rgba(0,4,10,.5)');
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
+
+  namestarDraw();   // 新增：夜空里用星群拼出的「袁晨曦」（画在暗角之后，冷蓝夜空里更透亮）
 }
 
 /* 远景松林 + 小村庄剪影，窗户暖黄光轻微闪烁 */
@@ -2951,7 +3226,7 @@ function frame(ts){
   ctx.restore(); // 结束球体偏移
 
   drawGifts();               // 底座旁的礼物盒与拐杖糖
-  rpDrawEnergyBar();         // 新增：底座旁的摇动能量条
+  // rpDrawEnergyBar() 不再调用：摇动能量条 UI 已停用（礼盒改由许愿触发）
   drawOuterSnow(dt, true);   // 近景虚化雪（最前层）
 
   // 底部小字：愿望计数
