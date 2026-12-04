@@ -1175,18 +1175,250 @@ function deerMaplePath(r) {
   ctx.closePath();
 }
 
-// hjy 专属铭牌：金色渐变一行字 + 两侧小光点（与标题同一 goldText 风格）
-function hjyNameplate(cx, y, px) {
-  const tw = px * 5.2;
-  const sp = 0.5 + 0.5 * Math.sin(game.clock * 2.4);
-  glowAt('255,233,168', cx - tw / 2 - 14, y, 12, 0.28 + sp * 0.3);
-  glowAt('255,233,168', cx + tw / 2 + 14, y, 12, 0.28 + (1 - sp) * 0.3);
+/* ---------------- 新增：夜空应援灯海拼出「韩佳韵」（nameglow） ---------------- */
+/* 本节全部为新增，标识符一律 nameglow 前缀，不参与任何玩法计算。
+ * 名字不是手画的中文点阵（手画几乎一定糊），而是「字体采样」出来的：
+ *   1) 离屏画布用 800 字重的系统字体把「韩佳韵」横排画一遍；
+ *   2) getImageData 读回像素，按 cell 的网格扫描：格子里 alpha 达标的像素
+ *      占比超过 ratio 就在这一格落一盏灯 —— 灯位天然就是真实字形；
+ *   3) 灯位只在启动与 resize 时各算一次，存进定长数组；每帧只是把预存的
+ *      光点画出来（呼吸靠每帧改 globalAlpha），零对象新建、零渐变新建，
+ *      光晕 sprite 走既有 glowSprite 缓存，一次生成、反复 drawImage；
+ *   4) 全程 try/catch，且一旦 getImageData 返回的宽高/数据长度明显不对
+ *      （tools/smoke.js 的 Canvas 桩只回 1x1、4 字节）就静默放弃生成，绝不崩。
+ * 摆放：在夜空里找一块完整避开「标题 / 缎带副标 / 怎么玩卡片 / 开始按钮 /
+ *   历史战绩 / 结算卡片 / 左上退出条与角上松枝 / 右上音效钮 / 左上分数牌 /
+ *   右上生命牌 / 右侧连击条 / 月亮 / 大圣诞树与树顶星芒 / 右下胶囊 / 地面村庄」
+ *   的矩形，宽度从画面 42% 往下逐档试，优先落在画面高度 10%~27% 那一横带。
+ * 观感：每盏灯 = 一小团柔和光晕 + 中心亮点，像远处观众举的应援棒；颜色按
+ *   ENHYPEN 应援色系轮换（绿 Jay / 橙 Jake / 蓝 Sunghoon / 粉 Sunoo /
+ *   黄 Jungwon / 紫 Ni-ki / 水色官方应援棒，即 PENLIGHT_RGB 那七色），
+ *   每盏灯各自呼吸、相位错开，整片名字微微起伏；alpha 压在 0.30~0.70，
+ *   远看是「一片灯海隐约拼成三个字」，不是刺眼的霓虹招牌。 */
+
+const nameglowCFG = {
+  text: '韩佳韵',
+  fs: 220,            // 离屏字号（越大采样越细）
+  cell0: 12,          // 第一遍采样网格（离屏像素）
+  alpha: 120,         // 单像素算「有墨」的 alpha 门槛
+  ratio: 0.70,        // 格内墨迹覆盖率门槛
+  spK: 0.0185, spMin: 4.2, spMax: 8.5,   // 目标灯间距 = 名字宽 × spK（夹在 min~max）
+  cellMin: 9, cellMax: 18,                // 采样网格允许范围（离屏像素）
+  wMax: 0.42, wMin: 0.20, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
+  yMin: 0.10, yMax: 0.27, yMax2: 0.44,    // 首选横带 10%~27%；放不下再放宽到 44%
+  aspectGuess: 3.25,
+  haloK: 1.50,        // 光晕半径 = 灯间距 × haloK（让相邻光晕连成一片，像人海灯海）
+  coreK: 0.20,        // 中心亮点半径 = 灯间距 × coreK
+  maxLamp: 400
+};
+const nameglow = { lamps: [], n: 0, x0: 0, y0: 0, w: 0, h: 0 };
+const nameglowSprites = [];
+const nameglowCOL = PENLIGHT_RGB.map((c) => 'rgba(' + c + ',1)');
+
+/* 稳定伪随机：同一格每次采样得到同样的抖动，resize 不会让灯海重新洗牌 */
+function nameglowRnd(x) {
+  const s = Math.sin(x * 12.9898 + 4.1) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/* 字体采样：把名字画到离屏画布，按网格扫出「有墨」的格子中心 */
+function nameglowSample(fs, cell) {
+  const SW = Math.round(fs * 4.4), SH = Math.round(fs * 1.9);
+  let sc = null, sx = null, img = null;
+  try {
+    sc = document.createElement('canvas');
+    sc.width = SW; sc.height = SH;
+    sx = sc.getContext ? sc.getContext('2d') : null;
+    if (!sx || !sx.fillText || !sx.getImageData) return null;
+    sx.clearRect(0, 0, SW, SH);
+    sx.fillStyle = '#ffffff';
+    sx.textBaseline = 'alphabetic';
+    sx.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
+    sx.fillText(nameglowCFG.text, Math.round(fs * 0.3), Math.round(fs * 1.42));
+    img = sx.getImageData(0, 0, SW, SH);
+  } catch (e) { return null; }
+  // 桩环境 / 异常环境下 getImageData 只回 1x1、4 字节：数据不对就放弃生成
+  if (!img || !img.data || img.width !== SW || img.height !== SH ||
+      img.data.length < SW * SH * 4) return null;
+
+  const d = img.data;
+  const gw = Math.ceil(SW / cell), gh = Math.ceil(SH / cell);
+  const mark = new Uint8Array(gw * gh);
+  const cells = [];
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const x0 = gx * cell, y0 = gy * cell;
+      const x1 = Math.min(SW, x0 + cell), y1 = Math.min(SH, y0 + cell);
+      let ink = 0, tot = 0;
+      for (let py = y0; py < y1; py++) {
+        const row = py * SW * 4;
+        for (let px = x0; px < x1; px++) { tot++; if (d[row + px * 4 + 3] > nameglowCFG.alpha) ink++; }
+      }
+      if (tot > 0 && ink / tot > nameglowCFG.ratio) {
+        mark[gy * gw + gx] = 1;
+        const cxm = (x0 + x1) * 0.5, cym = (y0 + y1) * 0.5;
+        cells.push({ gx: gx, gy: gy, x: cxm, y: cym });
+        if (cxm < minX) minX = cxm;
+        if (cxm > maxX) maxX = cxm;
+        if (cym < minY) minY = cym;
+        if (cym > maxY) maxY = cym;
+      }
+    }
+  }
+  if (cells.length < 40 || maxX <= minX || maxY <= minY) return null;
+  return { cells: cells, mark: mark, gw: gw, gh: gh, cell: cell,
+           minX: minX, minY: minY, inkW: maxX - minX, inkH: maxY - minY };
+}
+
+/* 笔画末端 / 转折格：这些灯更亮更大，字形靠亮暗节奏读出来 */
+function nameglowEdge(smp, gx, gy) {
+  const gw = smp.gw, gh = smp.gh, mark = smp.mark;
+  const at = (x, y) => (x >= 0 && y >= 0 && x < gw && y < gh) ? mark[y * gw + x] : 0;
+  const n4 = at(gx + 1, gy) + at(gx - 1, gy) + at(gx, gy - 1) + at(gx, gy + 1);
+  return n4 <= 1;
+}
+
+function nameglowHit(b, x0, y0, w, h) {
+  return x0 < b[0] + b[2] && x0 + w > b[0] && y0 < b[1] + b[3] && y0 + h > b[1];
+}
+
+/* 候选矩形是否完整落在干净的夜空里 */
+function nameglowFits(x0, y0, w, h, boxes, moon) {
+  if (x0 < 8 || y0 < 8 || x0 + w > W - 8 || y0 + h > H * 0.55) return false;
+  for (let i = 0; i < boxes.length; i++) if (nameglowHit(boxes[i], x0, y0, w, h)) return false;
+  // 月亮连外圈光晕一起算：矩形离圆心最近点也必须在月晕之外
+  const nx = clamp(moon.x, x0, x0 + w), ny = clamp(moon.y, y0, y0 + h);
+  const dx = nx - moon.x, dy = ny - moon.y;
+  return dx * dx + dy * dy >= moon.r * moon.r;
+}
+
+/* 只在启动与 resize 时各算一次：采样 → 找空位 → 生成灯位 */
+function nameglowBuild() {
+  try {
+    nameglow.lamps = []; nameglow.n = 0;
+    if (W < 320 || H < 320) return;
+    const smp0 = nameglowSample(nameglowCFG.fs, nameglowCFG.cell0);
+    if (!smp0) return;
+    let aspect = smp0.inkW / Math.max(1, smp0.inkH);
+    if (!(aspect > 1.8 && aspect < 6)) aspect = nameglowCFG.aspectGuess;
+
+    const L = menuLayout();
+    const S = sceneGeom();
+    ctx.save();
+    ctx.font = 'bold ' + L.titlePx + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const titleW = ctx.measureText('圣诞接礼物').width;
+    ctx.font = clamp(L.subH * 0.72, 12, 15) + 'px "PingFang SC", sans-serif';
+    const subW = ctx.measureText('雪橇越跑越快，礼物越掉越多').width + 34;
+    ctx.restore();
+    // 避让清单：全部由既有排版量出来，纯矩形
+    const boxes = [
+      [L.cx - titleW / 2 - 100, L.titleY - L.titlePx * 0.95, titleW + 200, L.titlePx * 1.9],
+      [L.cx - subW / 2 - 10, L.subY - L.subH * 0.85, subW + 20, L.subH * 1.7],
+      [L.cx - L.cardW / 2 - 14, L.cardY - 14, L.cardW + 28, (L.statsY + L.statsH * 0.7 + 14) - (L.cardY - 14)],
+      [L.goCardX - 10, L.goCardY - 10, L.goCardW + 20, L.goCardH + 96],
+      [0, 0, 190, 58],
+      [W - 190, 0, 190, 58],
+      [8, 36, 200, 84],
+      [W - 140, 46, 140, 54],
+      [W - 50, H * 0.3 - 48, 50, Math.min(240, H * 0.4) + 86],
+      [W - 176, H - 66, 176, 66],
+      [S.tx - S.halfW - 26, S.top - 70, (S.halfW + 26) * 2, H]
+    ];
+    const moon = { x: W * 0.20, y: H * 0.135, r: clamp(H * 0.032, 18, 30) + 74 };
+
+    let best = null;
+    // 两轮：先挤在 10%~27% 那条高带；小窗口右侧会被生命牌与连击条占掉，
+    // 第一轮放不下时放宽到 44%，往月亮下方那块干净天空挪，宁可低一点也要看得见
+    const bands = [[nameglowCFG.yMin, nameglowCFG.yMax], [nameglowCFG.yMin, nameglowCFG.yMax2]];
+    for (let bi = 0; bi < bands.length && !best; bi++) {
+      const yA = bands[bi][0], yB = bands[bi][1];
+      for (let wf = nameglowCFG.wMax; wf >= nameglowCFG.wMin - 1e-9 && !best; wf -= nameglowCFG.wStep) {
+        const w = W * wf, h = w / aspect;
+        if (h > H * 0.22) continue;
+        const xs = [W - w - 10, W - w - 46, 10, 26, (W - w) * 0.5];   // 先右、再让开连击条、再左、再居中
+        for (let yi = 0; yi <= 90 && !best; yi++) {
+          const y = H * (yA + (yB - yA) * yi / 90);
+          if (y + h > H * yB) break;
+          for (let xi = 0; xi < xs.length; xi++) {
+            if (nameglowFits(xs[xi], y, w, h, boxes, moon)) { best = { x0: xs[xi], y0: y, w: w, h: h }; break; }
+          }
+        }
+      }
+    }
+    if (!best) return;
+
+    // 目标灯间距随名字大小走：大画面疏一些（更像人海），小画面紧一些（保住字形）
+    const spWant = clamp(best.w * nameglowCFG.spK, nameglowCFG.spMin, nameglowCFG.spMax);
+    let k = best.w / smp0.inkW;
+    let smp = smp0;
+    const cell = clamp(Math.round(spWant / k), nameglowCFG.cellMin, nameglowCFG.cellMax);
+    if (cell !== smp.cell) {
+      const s2 = nameglowSample(nameglowCFG.fs, cell);
+      if (s2) { smp = s2; k = best.w / smp.inkW; }
+    }
+    const sp = smp.cell * k;
+    if (!(sp > 1) || !(k > 0)) return;
+
+    for (let i = 0; i < 7; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(PENLIGHT_RGB[i], 24);
+    const hsBase = clamp(sp * nameglowCFG.haloK, 6, 13);
+    const rBase = clamp(sp * nameglowCFG.coreK, 0.9, 1.5);
+    const cells = smp.cells, list = [];
+    for (let i = 0; i < cells.length; i++) {
+      const cl = cells[i];
+      const t = cl.gx * 31.71 + cl.gy * 17.37;
+      const ci = (Math.floor(cl.gx / 2) + Math.floor(cl.gy / 2) + Math.floor(nameglowRnd(t + 21.7) * 2.2)) % 7;
+      const edge = nameglowEdge(smp, cl.gx, cl.gy);
+      list.push({
+        x: best.x0 + (cl.x - smp.minX) * k + (nameglowRnd(t) - 0.5) * sp * 0.16,
+        y: best.y0 + (cl.y - smp.minY) * k + (nameglowRnd(t + 91.3) - 0.5) * sp * 0.16,
+        glow: nameglowSprites[ci],
+        col: nameglowCOL[ci],
+        hs: hsBase * (0.86 + 0.26 * nameglowRnd(t + 3.13)),
+        r: rBase * (edge ? 1.16 : 1) * (0.85 + 0.30 * nameglowRnd(t + 7.11)),
+        lit: edge ? 1 : 0.84,
+        ph: nameglowRnd(t + 3.31) * 6.283,
+        br: 0.55 + 0.95 * nameglowRnd(t + 5.53)
+      });
+    }
+    let lamps = list;
+    if (lamps.length > nameglowCFG.maxLamp) {
+      // 均匀抽稀（Bresenham 式），保证不超上限、又不会成片缺字
+      const stride = lamps.length / nameglowCFG.maxLamp, out = [];
+      let acc = 0;
+      for (let i = 0; i < lamps.length; i++) {
+        acc += 1;
+        if (acc >= stride) { out.push(lamps[i]); acc -= stride; }
+      }
+      lamps = out;
+    }
+    nameglow.lamps = lamps;
+    nameglow.n = lamps.length;
+    nameglow.x0 = best.x0; nameglow.y0 = best.y0; nameglow.w = best.w; nameglow.h = best.h;
+  } catch (e) {
+    nameglow.lamps = []; nameglow.n = 0;
+  }
+}
+
+/* 每帧：只画预存的光点，各自呼吸闪烁、相位错开；零对象新建、零渐变新建 */
+function nameglowDraw() {
+  const list = nameglow.lamps, n = list.length;
+  if (!n) return;
+  const ck = game.clock;
   ctx.save();
-  ctx.fillStyle = 'rgba(255,233,168,' + (0.55 + sp * 0.35).toFixed(3) + ')';
-  ctx.beginPath(); ctx.arc(cx - tw / 2 - 14, y, 1.6, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + tw / 2 + 14, y, 1.6, 0, 7); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const p = list[i];
+    const br = 0.5 + 0.5 * Math.sin(ck * p.br + p.ph);
+    const a = (0.26 + 0.36 * br) * p.lit;
+    const hs = p.hs;
+    ctx.globalAlpha = a * 0.52;
+    ctx.drawImage(p.glow, p.x - hs, p.y - hs, hs * 2, hs * 2);
+    ctx.globalAlpha = a * 0.95;
+    ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.82 + 0.34 * br), 0, 7); ctx.fill();
+  }
   ctx.restore();
-  goldText('To hjy · 天天开心', cx, y, px, 'bold');
 }
 
 // 应援棒本体绘制：深色手柄 + 连字符「-」造型棒头，循环亮 7 色（含水色），身后淡色光晕拖尾
@@ -2047,6 +2279,8 @@ function drawSky() {
   ctx.restore();
 
   drawFlyingSleigh(mx, my, mr);
+  // 应援灯海拼名：静态层，任何界面都在。菜单/结算由界面层在暗遮罩之上补画，这里不重复画
+  if (game.state !== 'menu' && game.state !== 'gameover') nameglowDraw();
 }
 
 // 驯鹿雪橇剪影掠过月亮（纯时间驱动，无状态）
@@ -3405,9 +3639,7 @@ function menuLayout() {
   const statsH = clamp(H * 0.024, 15, 20);
   const headH = clamp(H * 0.05, 30, 44);
   const padV = clamp(H * 0.026, 14, 24);
-  // hjy 专属排版占位（纯视觉：铭牌行 / 面板顶部条 / 结算卡片底部小字）
-  const hjyNameH = clamp(H * 0.030, 18, 26);
-  const hjyBand = clamp(H * 0.028, 16, 24);
+  // hjy 专属排版占位（纯视觉：结算卡片底部小字）
   const hjyFoot = clamp(H * 0.026, 16, 24);
   const g1 = 10, g2 = 16, g3 = 20, g4 = 20;   // 标题→副标→卡片→按钮→战绩
   const rows = 7;
@@ -3416,11 +3648,11 @@ function menuLayout() {
   const slack = Math.max(0, S.tx - (cx + cardW / 2) - 14);
   const treeLimit = S.top + S.th * Math.min(1, slack / S.halfW);
   const bottomLimit = clamp(Math.max(treeLimit, topPad + 210), topPad + 210, H * 0.78);
-  const fixed = titlePx + subH + headH + padV + btnH + statsH + g1 + g2 + g3 + g4 + 26 + hjyNameH + 8 + hjyBand;
+  const fixed = titlePx + subH + headH + padV + btnH + statsH + g1 + g2 + g3 + g4 + 26;
   const rowH = clamp((bottomLimit - topPad - fixed) / rows, 15, 30);
-  const cardH = headH + padV + rows * rowH + hjyBand;
+  const cardH = headH + padV + rows * rowH;
   const titleY = topPad + titlePx * 0.55;
-  const subY = titleY + titlePx * 0.55 + g1 + hjyNameH + 8 + subH * 0.5;
+  const subY = titleY + titlePx * 0.55 + g1 + subH * 0.5;
   const cardY = subY + subH * 0.5 + g2;
   const btnY = cardY + cardH + g3;
   const statsY = btnY + btnH + g4 + statsH * 0.5;
@@ -3441,11 +3673,8 @@ function menuLayout() {
     goCardX: cx - cardW / 2 - 10, goCardW: cardW + 20, goCardY, goCardH, goBtnY,
     goTitlePx, goRowH, goPadT, goPadB, goRecH
   };
-  // hjy 专属：铭牌行 / 面板顶部条 / 结算底部小字的位置（追加字段，不改上方原有字段）
-  _menuCache.hjyNameH = hjyNameH;
-  _menuCache.hjyBand = hjyBand;
+  // hjy 专属：结算底部小字的位置（追加字段，不改上方原有字段）
   _menuCache.hjyFoot = hjyFoot;
-  _menuCache.hjyNameY = titleY + titlePx * 0.55 + (g1 + hjyNameH + 8) * 0.5;
   _menuCacheKey = key;
   return _menuCache;
 }
@@ -3592,6 +3821,7 @@ function drawMenu() {
   scrim.addColorStop(1, 'rgba(4,16,28,0.06)');
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
+  nameglowDraw();   // 灯海名字补画在遮罩之上，菜单里也始终读得出
 
   drawCornerPine();
 
@@ -3609,11 +3839,8 @@ function drawMenu() {
   drawSnowflakeCut(L.cx - hx - 46, L.titleY - 6, 13, flakeA, game.clock * 0.2);
   drawSnowflakeCut(L.cx + hx + 46, L.titleY - 6, 13, flakeA, -game.clock * 0.2);
 
-  // hjy 专属铭牌：标题下方一行金色渐变字，和标题同一风格
-  hjyNameplate(L.cx, L.hjyNameY, clamp(L.hjyNameH * 0.72, 13, 19));
-
   // 副标题：压在一条小缎带上
-  const subTxt = 'To hjy · 雪橇越跑越快，礼物越掉越多';
+  const subTxt = '雪橇越跑越快，礼物越掉越多';
   ctx.save();
   ctx.font = clamp(L.subH * 0.72, 12, 15) + 'px "PingFang SC", sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3644,13 +3871,6 @@ function drawMenu() {
   ctx.stroke();
   ctx.fillStyle = PAL.gold;
   ctx.beginPath(); ctx.arc(L.cx, L.cardY + L.headH * 0.92, 2.4, 0, 7); ctx.fill();
-  // hjy 专属铭牌：「怎么玩」面板顶部再来一行（深红底衬 + 金色渐变字）
-  ctx.save();
-  ctx.fillStyle = 'rgba(143,31,28,0.34)';
-  rr(px + 18, L.cardY + L.headH + 3, L.cardW - 36, L.hjyBand - 5, 8); ctx.fill();
-  ctx.strokeStyle = 'rgba(245,196,86,0.30)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.restore();
-  hjyNameplate(L.cx, L.cardY + L.headH + L.hjyBand * 0.5, clamp(L.hjyBand * 0.60, 12, 16));
 
   const lines = [
     { ic: 'keys', t: '← → / A D 或 移动鼠标、按住拖动 控制雪橇' },
@@ -3674,7 +3894,7 @@ function drawMenu() {
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.font = rowPx + 'px "PingFang SC", sans-serif';
   for (let i = 0; i < lines.length; i++) {
-    const ry = L.cardY + L.headH + L.hjyBand + L.rowH * (i + 0.5);
+    const ry = L.cardY + L.headH + L.rowH * (i + 0.5);
     // 斑马底纹
     if (i % 2 === 0) {
       ctx.fillStyle = 'rgba(255,233,168,0.045)';
@@ -3743,6 +3963,7 @@ function drawGameOver() {
   scrim.addColorStop(1, 'rgba(4,16,28,0.28)');
   ctx.fillStyle = scrim;
   ctx.fillRect(0, 0, W, H);
+  nameglowDraw();   // 灯海名字补画在遮罩之上，结算界面里也始终读得出
 
   const cardW = L.goCardW, cardH = L.goCardH;
   const cardY = L.goCardY, cardX = L.goCardX;
@@ -4002,6 +4223,10 @@ function render(now) {
 
   requestAnimationFrame(render);
 }
+
+// 灯海拼名：既有 resize 监听先跑（更新 W/H/groundY），这里再补一个重算灯位
+window.addEventListener('resize', nameglowBuild);
+nameglowBuild();
 
 requestAnimationFrame(render);
 </script>
