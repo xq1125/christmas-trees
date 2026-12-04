@@ -329,7 +329,7 @@
   .rp-tip b { color: #ffd970; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>
 </head>
-<body data-gift-hint="点树身*引爆*，等粒子重组完成，有概率在树顶聚出一个礼盒 —— 点它拆开。" data-hint-bottom="104" data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
+<body data-hint-btn-bottom="46" data-gift-hint="点树身*引爆*，等粒子重组完成，有概率在树顶聚出一个礼盒 —— 点它拆开。" data-hint-bottom="104" data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
 
 <canvas id="scene"></canvas>
 
@@ -4350,13 +4350,6 @@ var RP = (function () {
     '@media (max-width:560px){.gh-card{font-size:12px;padding:12px 13px}}';
   document.head.appendChild(css);
 
-  /* 属性值只存纯文本 + *强调* 标记，避免在 HTML 属性里塞标签
-     （浏览器能容忍，但任何正则工具都会在第一个 ">" 处把 <body ...> 截断） */
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  }); }
-  function render(s) { return esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>'); }
-
   var btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'gh-btn';
@@ -4367,10 +4360,18 @@ var RP = (function () {
   card.className = 'gh-card';
   card.setAttribute('role', 'note');
   card.innerHTML = '<button class="gh-x" type="button" aria-label="关闭">×</button>' +
-    '<h4>这一棵树的礼盒怎么触发</h4><div>' + render(hint) + '</div>';
+    '<h4>这一棵树的礼盒怎么触发</h4><div>' + hint + '</div>';
 
   document.body.appendChild(btn);
   document.body.appendChild(card);
+
+  /* 有些页面右下角本来就有东西（djl 的 FPS、hjy 的礼物胶囊），
+     让页面自己把按钮和卡片一起抬高，免得文字叠在一起 */
+  var lift = parseInt(document.body.getAttribute('data-hint-btn-bottom') || '', 10);
+  if (isFinite(lift) && lift > 0) {
+    btn.style.bottom = lift + 'px';
+    card.style.bottom = (lift + 34) + 'px';
+  }
 
   var open = false;
   function show() {

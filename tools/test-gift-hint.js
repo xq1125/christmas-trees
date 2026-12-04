@@ -12,7 +12,7 @@ const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const EXPECT = {
   'gyff.html': '空格',
   'ycx.html': '上岸',
-  'hjy.html': '第 3 关',
+  'hjy.html': '520',
   'djl.html': '引爆',
 };
 

@@ -60,6 +60,14 @@
   document.body.appendChild(btn);
   document.body.appendChild(card);
 
+  /* 有些页面右下角本来就有东西（djl 的 FPS、hjy 的礼物胶囊），
+     让页面自己把按钮和卡片一起抬高，免得文字叠在一起 */
+  var lift = parseInt(document.body.getAttribute('data-hint-btn-bottom') || '', 10);
+  if (isFinite(lift) && lift > 0) {
+    btn.style.bottom = lift + 'px';
+    card.style.bottom = (lift + 34) + 'px';
+  }
+
   var open = false;
   function show() {
     open = true;

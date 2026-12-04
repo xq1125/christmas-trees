@@ -107,7 +107,7 @@
 .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body data-gift-hint="撑到*第 3 关*，天上偶尔会掉下一个系金缎带、拖着光尾的礼盒（比别的礼物慢一些），用雪橇*接住*就能拆。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
+<body data-hint-btn-bottom="52" data-gift-hint="本局集满 *520 分*，礼盒就会从天上掉下来（比别的礼物慢一些），用雪橇*接住*就能拆。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
 
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
@@ -650,8 +650,7 @@ const GIFT_COLORS = [
 
 // 生成一个掉落物；bad 类型会避开玩家正上方，保证可反应
 function spawnItem() {
-  // ---- 彩蛋掉落物：圣诞礼盒（独立类型，稀有，本局最多 1 个；命中判定即替换本次生成）----
-  if (rpShouldSpawn()) { game.items.push(rpMakeItem()); return; }
+  // ---- 彩蛋掉落物：圣诞礼盒改由"集满 520 分"触发（见 rp520Update），不再走这里的随机替换 ----
   // ---- hjy 彩蛋掉落物：应援棒（独立类型，第 2 关起，本局最多 2 个；命中判定即替换本次生成）----
   if (penlightShouldSpawn()) { game.items.push(penlightMakeItem()); return; }
   const lv = game.level;
@@ -823,23 +822,53 @@ function heartPopDraw() {
 
 /* ============================================================
  *  彩蛋：圣诞礼盒 —— 稀有掉落物（独立类型 redpacket）
- *  只在第 3 关及以后、RP.available() 为真、场上无未拆礼盒时，
- *  每次 spawn 约 2.5% 概率替换成礼盒，本局最多 1 个。
+ *  触发方式：本局累计得分第一次达到 RP_TARGET_SCORE(520) 时，
+ *  若 RP.available() 为真且场上无未拆礼盒，则必定掉下一个礼盒；
+ *  若没接住（飘出屏幕），在分数仍 ≥520 且未拆过的前提下，
+ *  每隔约 RP520_REDROP(4) 秒再补掉一个，直到接住或本局结束。
  *  接住不加分 / 不扣命 / 不影响连击；特效走独立数组 rpFx。
  * ============================================================ */
-let rpSpawnedThisGame = false;   // 本局是否已生成过礼盒（最多 1 个）
+const RP_TARGET_SCORE = 520;   // 集满这个分数就掉礼盒（520 = "我爱你"谐音）
+const RP520_HINT_MIN = 450;    // 分数进入此区间起，HUD 显示"还差 N 分"轻提示
+const RP520_REDROP = 4;        // 礼盒飘走没接住后，隔这么久再补掉一个（秒）
+let rpSpawnedThisGame = false;   // （旧随机机制遗留，现由 rp520Earned 取代，保留复位不影响）
 let rpGotThisGame = 0;           // 本局成功拆到的礼盒数（仅供结算卡片展示）
 let rpAwaitTicket = false;       // 兑奖券弹出后等待关闭 → 轮询自动恢复
 const rpFx = [];                 // 礼盒特效（预告文字 / 开盖 / 亮片），独立数组
+let rp520Earned = false;         // 本局是否已首次达标（≥520）并触发过礼盒
+let rp520Caught = false;         // 本局是否已接住过礼盒（接住后不再补掉）
+let rp520DropTimer = 0;          // 距下次补掉礼盒的累计时间（秒）
 
-function rpShouldSpawn() {
-  if (game.level < 3) return false;
-  if (rpSpawnedThisGame) return false;
-  if (!(typeof RP !== 'undefined' && RP && RP.available && RP.available())) return false;
-  for (const it of game.items) { if (it.kind === 'redpacket') return false; }   // 场上已有未拆礼盒则不重复
-  if (Math.random() >= 0.025) return false;
-  rpSpawnedThisGame = true;
-  return true;
+function rp520Available() {
+  return typeof RP !== 'undefined' && RP && RP.available && RP.available();
+}
+
+// 临近提示文案：450~519 且礼盒未掉出过时返回"还差 N 分…"，否则返回 null
+function rp520Hint() {
+  if (rp520Earned) return null;
+  if (game.score < RP520_HINT_MIN || game.score >= RP_TARGET_SCORE) return null;
+  return '还差 ' + (RP_TARGET_SCORE - game.score) + ' 分就有惊喜 🎁';
+}
+
+// 每帧检查：首次达标必掉 + 失手后按计时补掉（不再走随机）
+function rp520Update(dt) {
+  if (!rp520Earned) {
+    if (game.score >= RP_TARGET_SCORE && rp520Available()) {
+      rp520Earned = true;
+      rp520DropTimer = 0;
+      game.banner = { text: '🎁 集满 520 分！礼盒掉下来了', t: 0, dur: 2.2 };
+      game.items.push(rpMakeItem());   // 首次达标：立刻掉一个（rpMakeItem 自带铃音 + 预告）
+    }
+    return;
+  }
+  if (rp520Caught) return;
+  if (game.score < RP_TARGET_SCORE) return;
+  for (const it of game.items) { if (it.kind === 'redpacket') { rp520DropTimer = 0; return; } }  // 场上有未拆礼盒 → 等接
+  rp520DropTimer += dt;
+  if (rp520DropTimer >= RP520_REDROP) {
+    rp520DropTimer = 0;
+    game.items.push(rpMakeItem());   // 没接住 → 隔约 4 秒补掉一个
+  }
 }
 
 // 生成礼盒掉落物：同一速度公式 × 0.75（慢一点，接得到）；附带金色预告 + 清脆铃音
@@ -859,6 +888,7 @@ function rpMakeItem() {
 
 // 接住礼盒：盒盖顶起翻开 + 蝴蝶结崩开 + 金色粒子与亮片从盒口喷出 + 庆祝音效 → 尝试开兑奖券；成功才复用暂停机制
 function rpOnCatch(it) {
+  rp520Caught = true;   // 已接住 → 本局不再补掉礼盒
   rpFx.push({ kind: 'tear', x: player.x, y: groundY - 44, t: 0, life: 0.95 });
   for (let k = 0; k < 20; k++) {
     const a = rand(-Math.PI * 0.85, -Math.PI * 0.15), sp = rand(70, 240);
@@ -1907,6 +1937,7 @@ function startGame() {
   game.newRecord = false; game.shakeT = 0; game.flashA = 0;
   game.items.length = 0; game.particles.length = 0; game.pops.length = 0;
   rpSpawnedThisGame = false; rpGotThisGame = 0; rpAwaitTicket = false;
+  rp520Earned = false; rp520Caught = false; rp520DropTimer = 0;   // 520 分触发复位
   rpFx.length = 0; heartPopFx.length = 0;
   penlightSpawnedThisGame = 0; penlightFx.length = 0; hjySeaFx.length = 0;   // hjy 彩蛋：应援棒 / 灯海复位
   game.banner = { text: '第 1 关！', t: 0, dur: 1.6 };
@@ -2012,6 +2043,9 @@ function update(dt) {
     spawnItem();
     game.spawnTimer = interval * rand(0.75, 1.25);
   }
+
+  // ---- 彩蛋：集满 520 分掉礼盒（首次达标必掉，失手每约 4 秒补掉）----
+  rp520Update(dt);
 
   // ---- 掉落物更新 + 碰撞 ----
   const catchL = player.x - player.w / 2, catchR = player.x + player.w / 2;
@@ -3470,6 +3504,17 @@ function drawHUD() {
   // 木牌右上角挂一颗小灯泡
   const lb = 0.6 + 0.4 * Math.sin(game.clock * 2.2);
   glowAt('245,196,86', sp.x + sp.w - 12, sp.y + 10, 12, 0.5 * lb);
+  // ---- 彩蛋：临近 520 分的轻提示（450~519 且礼盒未掉出过）----
+  const rp520Tip = rp520Hint();
+  if (rp520Tip) {
+    ctx.save();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(245,196,86,0.45)'; ctx.shadowBlur = 8;
+    ctx.fillStyle = 'rgba(255,233,168,0.82)';
+    ctx.font = '12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(rp520Tip, sp.x + 14, sp.y + sp.h + 15);
+    ctx.restore();
+  }
 
   // ---- 生命（红心）木牌 ----
   const hp = { w: 108, h: 34 };
@@ -4781,13 +4826,6 @@ var RP = (function () {
     '@media (max-width:560px){.gh-card{font-size:12px;padding:12px 13px}}';
   document.head.appendChild(css);
 
-  /* 属性值只存纯文本 + *强调* 标记，避免在 HTML 属性里塞标签
-     （浏览器能容忍，但任何正则工具都会在第一个 ">" 处把 <body ...> 截断） */
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  }); }
-  function render(s) { return esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>'); }
-
   var btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'gh-btn';
@@ -4798,10 +4836,18 @@ var RP = (function () {
   card.className = 'gh-card';
   card.setAttribute('role', 'note');
   card.innerHTML = '<button class="gh-x" type="button" aria-label="关闭">×</button>' +
-    '<h4>这一棵树的礼盒怎么触发</h4><div>' + render(hint) + '</div>';
+    '<h4>这一棵树的礼盒怎么触发</h4><div>' + hint + '</div>';
 
   document.body.appendChild(btn);
   document.body.appendChild(card);
+
+  /* 有些页面右下角本来就有东西（djl 的 FPS、hjy 的礼物胶囊），
+     让页面自己把按钮和卡片一起抬高，免得文字叠在一起 */
+  var lift = parseInt(document.body.getAttribute('data-hint-btn-bottom') || '', 10);
+  if (isFinite(lift) && lift > 0) {
+    btn.style.bottom = lift + 'px';
+    card.style.bottom = (lift + 34) + 'px';
+  }
 
   var open = false;
   function show() {

@@ -4723,17 +4723,18 @@ var RP = (function () {
   card.className = 'gh-card';
   card.setAttribute('role', 'note');
   card.innerHTML = '<button class="gh-x" type="button" aria-label="关闭">×</button>' +
-    '<h4>这一棵树的礼盒怎么触发</h4><div>' + render(hint) + '</div>';
-
-  /* 属性值只存纯文本 + *强调* 标记，避免在 HTML 属性里塞标签
-     （浏览器能容忍，但任何正则工具都会在第一个 ">" 处把 <body ...> 截断） */
-  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  }); }
-  function render(t) { return esc(t).replace(/\*([^*]+)\*/g, '<em>$1</em>'); }
+    '<h4>这一棵树的礼盒怎么触发</h4><div>' + hint + '</div>';
 
   document.body.appendChild(btn);
   document.body.appendChild(card);
+
+  /* 有些页面右下角本来就有东西（djl 的 FPS、hjy 的礼物胶囊），
+     让页面自己把按钮和卡片一起抬高，免得文字叠在一起 */
+  var lift = parseInt(document.body.getAttribute('data-hint-btn-bottom') || '', 10);
+  if (isFinite(lift) && lift > 0) {
+    btn.style.bottom = lift + 'px';
+    card.style.bottom = (lift + 34) + 'px';
+  }
 
   var open = false;
   function show() {
