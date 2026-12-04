@@ -133,6 +133,10 @@
   /* ============ 状态 / 快捷键 ============ */
   .hud{
     pointer-events:auto;
+    /* 顶栏用 space-between，但 .title-wrap 是绝对定位不占位；
+       旧版靠左上角的返回链接把 HUD 顶到右边，那个链接删掉后 HUD 会跳到
+       左上角、压住新的退出/重置按钮栏，所以这里显式靠右 */
+    margin-left:auto;
     display:flex;flex-direction:column;align-items:flex-end;gap:8px;
   }
   .stats{
