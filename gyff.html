@@ -4645,6 +4645,9 @@ var RP = (function () {
     var chip = document.createElement('div');
     chip.className = 'ex-hint';
     chip.innerHTML = hint.replace(/(空格|Esc|P|Enter|R)/g, '<b>$1</b>');
+    /* 有些页面左下角本来就有东西（比如 djl 的标题铭牌），让它自己抬高 */
+    var lift = parseInt(document.body.getAttribute('data-hint-bottom') || '', 10);
+    if (isFinite(lift) && lift > 0) chip.style.bottom = lift + 'px';
     document.body.appendChild(chip);
     setTimeout(function () { chip.style.transition = 'opacity 1.2s ease'; chip.style.opacity = '.18'; }, 30000);
   }

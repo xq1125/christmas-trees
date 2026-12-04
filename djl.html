@@ -329,7 +329,7 @@
   .rp-tip b { color: #ffd970; font-weight: 700; font-variant-numeric: tabular-nums; }
 </style>
 </head>
-<body data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
+<body data-hint-bottom="104" data-reset-keys="xmas_djl_dest" data-exit-hint="拖拽 旋转 · 1-5 灯光秀 · Esc 退出" data-rp-tree="04">
 
 <canvas id="scene"></canvas>
 
@@ -1084,7 +1084,234 @@ function buildBackground() {
   vg.addColorStop(1, 'rgba(1,5,11,0.8)');
   g.fillStyle = vg;
   g.fillRect(0, 0, W, bgH);
+
+  /* djl 专属：飞机拉烟署名「董杰琳」—— 静态烟字并入这张背景层，每帧零新增绘制 */
+  contrailBake(g);
   g.globalCompositeOperation = 'source-over';
+}
+
+/* ==========================================================================
+   djl 专属 · 飞机拉烟署名「董杰琳」（全部新增标识符以 contrail 为前缀）
+   —— build 时：离屏 canvas 用粗体系统字体画名字，按网格采样墨迹覆盖率得到
+      烟团位置，把整片烟字预渲染进静态背景层 bg（始终可见，每帧零新增绘制）；
+   —— 运行时：只叠加"再描一遍"——一架纸飞机沿写字顺序飞过、留下较亮的凝结尾迹，
+      约 45~70 秒一趟，像天空里偶尔出现的航班；
+   —— 字体采样必须 try/catch：Canvas 桩里 getImageData 只回 4 字节，
+      发现宽高/数据长度不对就静默放弃，绝不影响页面其它部分。
+   ========================================================================== */
+const CONTRAIL_TEXT = '董杰琳';
+const CONTRAIL_PUFF_MAX = 900;            // 烟团定长上限
+const contrailPX = f32(CONTRAIL_PUFF_MAX), contrailPY = f32(CONTRAIL_PUFF_MAX);
+let contrailN = 0, contrailStep = 4, contrailEvery = 1;
+/* 活烟尾迹：定长环形缓冲，每帧零对象、零数组、零渐变新建 */
+const CONTRAIL_TRAIL = 320;
+const contrailTX = f32(CONTRAIL_TRAIL), contrailTY = f32(CONTRAIL_TRAIL), contrailTT = f32(CONTRAIL_TRAIL);
+let contrailTrHead = 0, contrailTrN = 0, contrailTrSpawn = 0;
+let contrailPhase = 0;                    // 0 等待起飞 / 1 正在写字
+let contrailNext = 1.6, contrailT0 = 0, contrailDur = 2.6;
+let contrailAng = 0, contrailLX = 0, contrailLY = 0;
+let contrailPuffSpr = null;
+
+function contrailMakePuff() {
+  const s = 64, c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  const rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  rg.addColorStop(0, 'rgba(240,246,252,0.95)');
+  rg.addColorStop(0.42, 'rgba(228,238,250,0.40)');
+  rg.addColorStop(1, 'rgba(216,230,246,0)');
+  g.fillStyle = rg;
+  g.fillRect(0, 0, s, s);
+  return c;
+}
+
+/* 字体采样：返回烟团局部坐标扁平数组 [x,y,...]；桩环境/数据异常返回 null */
+function contrailSample(fs, step) {
+  const cw = Math.max(8, Math.ceil(fs * 3.35)), ch = Math.max(8, Math.ceil(fs * 1.35));
+  const c = document.createElement('canvas');
+  c.width = cw; c.height = ch;
+  const g = c.getContext('2d');
+  g.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.fillText(CONTRAIL_TEXT, cw / 2, ch / 2);
+  let img = null;
+  try { img = g.getImageData(0, 0, cw, ch); } catch (e) { return null; }
+  if (!img || !img.data || img.width !== cw || img.height !== ch || img.data.length < cw * ch * 4) return null;
+  const data = img.data;
+  const pts = [];
+  const need = step * step * 0.34;
+  for (let gy = 0; gy + step <= ch; gy += step) {
+    for (let gx = 0; gx + step <= cw; gx += step) {
+      let cnt = 0;
+      for (let dy = 0; dy < step; dy++) {
+        let idx = ((gy + dy) * cw + gx) * 4 + 3;
+        for (let dx = 0; dx < step; dx++, idx += 4) {
+          if (data[idx] > 110) cnt++;
+        }
+      }
+      if (cnt >= need) pts.push(gx + step / 2, gy + step / 2);
+    }
+  }
+  return pts.length >= 24 ? pts : null;
+}
+
+/* 避让计算 + 采样 + 按写字顺序排好，填进定长数组（bg 层坐标，屏幕 y + bgM） */
+function contrailBuild() {
+  contrailN = 0;
+  if (!(W > 320 && H > 240)) return;
+  /* 名字放在天空上半部偏左：月亮圆盘与驯鹿雪橇航路之下、树顶星芒与行李牌之左、
+     左边灯串垂线之右、地平线之上。公式与 buildBackground / draw 里的实际几何一致。 */
+  const moonR2 = Math.max(24, Math.min(W, H) * 0.05);
+  const sh = Math.max(90, W * 0.13) * 0.34;
+  const top = H * 0.15 + Math.max(moonR2, sh * 0.5 - moonR2 * 0.1 + H * 0.028) + 12;
+  const bottom = H * 0.58 - 34;
+  const left = W * 0.07;
+  /* 右界：1280 时让开树顶星芒与树身左轮廓，小窗口时让开行李牌（W-490 是牌左边，
+     再扣掉烟团半径 + 抖动 ≈ 12px） */
+  const right = Math.min(W * 0.40, W - 512);
+  const bw = right - left, bh = bottom - top;
+  if (bw < 120 || bh < 60) return;
+  const fs = Math.max(30, Math.min(bh / 1.35, bw / 3.35));
+  let step = Math.max(3, Math.round(fs / 20));
+  let pts = null;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      pts = contrailSample(fs, step);
+      if (pts && pts.length / 2 <= CONTRAIL_PUFF_MAX) break;
+      step = Math.ceil(step * 1.5);
+      pts = null;
+    }
+  } catch (e) { return; }
+  if (!pts) return;
+  const n = Math.min((pts.length / 2) | 0, CONTRAIL_PUFF_MAX);
+  const cw = fs * 3.35, ch = fs * 1.35;
+  /* 顶对齐：让烟字贴着避让框上沿，别往树下沉 */
+  const offX = left + (bw - cw) / 2, offY = top + 6;
+  /* 写字顺序：先按字（董→杰→琳），字内自上而下、蛇形换行 */
+  const order = [];
+  for (let i = 0; i < n; i++) {
+    const px = pts[i * 2], py = pts[i * 2 + 1];
+    let ci = Math.floor((px - (cw - 3 * fs) / 2) / fs);
+    if (ci < 0) ci = 0; else if (ci > 2) ci = 2;
+    const row = Math.floor(py / step);
+    order.push({ x: px, y: py, k: ci * 1e9 + row * 1e5 + ((row & 1) ? cw - px : px) });
+  }
+  order.sort(function (a, b) { return a.k - b.k; });
+  for (let i = 0; i < n; i++) {
+    /* 确定性小抖动：让笔画边缘像烟一样参差，而不是印刷体 */
+    const j = i * 12.9898;
+    contrailPX[i] = offX + order[i].x + Math.sin(j) * step * 0.45;
+    contrailPY[i] = bgM + offY + order[i].y + Math.cos(j * 0.7) * step * 0.35;
+  }
+  contrailN = n;
+  contrailStep = step;
+  contrailEvery = Math.max(1, Math.ceil(n / 240));
+  contrailTrN = 0; contrailTrHead = 0; contrailTrSpawn = 0;
+  contrailPhase = 0; contrailNext = T + 1.6;
+  contrailAng = 0;
+}
+
+/* 烘焙：整片烟字画进 bg 层（buildBackground 末尾调用，每次 resize 一次） */
+function contrailBake(g) {
+  contrailBuild();
+  if (!contrailN) return;
+  if (!contrailPuffSpr) contrailPuffSpr = contrailMakePuff();
+  const pw = contrailStep * 2.9, ph = contrailStep * 2.1;
+  g.globalCompositeOperation = 'source-over';
+  for (let i = 0; i < contrailN; i++) {
+    g.globalAlpha = 0.11 + ((i * 37) % 11) * 0.007;   // 轻微浓淡，确定性取值
+    g.drawImage(contrailPuffSpr, contrailPX[i] - pw / 2, contrailPY[i] - ph / 2, pw, ph);
+  }
+  g.globalAlpha = 1;
+}
+
+/* 每帧叠加层：飞机 + 刚写出的亮尾迹（只在写字期间与之后几秒存在） */
+function contrailDraw(bgY) {
+  if (!contrailN) return;
+  if (contrailPhase === 0 && T >= contrailNext) {
+    contrailPhase = 1; contrailT0 = T; contrailTrSpawn = 0;
+    contrailLX = contrailPX[0] - W * 0.10; contrailLY = contrailPY[0];
+    contrailAng = 0;
+  }
+  const writing = contrailPhase === 1;
+  let f = 0;
+  if (writing) {
+    f = (T - contrailT0) / contrailDur;
+    if (f >= 1) {
+      contrailPhase = 0;
+      contrailNext = T + 45 + Math.random() * 25;     // 下一趟航班
+      f = 1;
+    }
+  }
+  const n = contrailN;
+  let x = 0, y = 0, curIdx = -1;
+  if (writing) {
+    if (f < 0.06) {
+      const t = f / 0.06;
+      x = contrailPX[0] - W * 0.10 * (1 - t); y = contrailPY[0]; curIdx = 0;
+    } else if (f > 0.94) {
+      const t = (f - 0.94) / 0.06;
+      x = contrailPX[n - 1] + W * 0.10 * t; y = contrailPY[n - 1]; curIdx = n - 1;
+    } else {
+      const fi = ((f - 0.06) / 0.88) * (n - 1);
+      const i = Math.min(n - 2, fi | 0);
+      const fr = fi - i;
+      x = contrailPX[i] + (contrailPX[i + 1] - contrailPX[i]) * fr;
+      y = contrailPY[i] + (contrailPY[i + 1] - contrailPY[i]) * fr;
+      curIdx = i + 1;
+    }
+    /* 飞机飞过的烟团补挂一枚亮尾迹（每 contrailEvery 个采一枚，定长环形缓冲） */
+    while (contrailTrSpawn <= curIdx) {
+      if (contrailTrSpawn % contrailEvery === 0) {
+        contrailTX[contrailTrHead] = contrailPX[contrailTrSpawn];
+        contrailTY[contrailTrHead] = contrailPY[contrailTrSpawn];
+        contrailTT[contrailTrHead] = T;
+        contrailTrHead = (contrailTrHead + 1) % CONTRAIL_TRAIL;
+        if (contrailTrN < CONTRAIL_TRAIL) contrailTrN++;
+      }
+      contrailTrSpawn++;
+    }
+  }
+  /* 尾迹：淡入 0.25s → 缓淡出 4s，极轻微向上飘散 */
+  if (contrailTrN) {
+    if (!contrailPuffSpr) return;
+    const pw = contrailStep * 2.8, ph = contrailStep * 2.0;
+    ctx.globalCompositeOperation = 'source-over';
+    for (let s = 0; s < contrailTrN; s++) {
+      const idx = (contrailTrHead - 1 - s + CONTRAIL_TRAIL * 2) % CONTRAIL_TRAIL;
+      const age = T - contrailTT[idx];
+      if (age < 0 || age > 4.3) continue;
+      const k = age < 0.25 ? age / 0.25 : 1 - (age - 0.25) / 4.05;
+      const a = 0.34 * k * k;
+      if (a < 0.015) continue;
+      ctx.globalAlpha = a;
+      ctx.drawImage(contrailPuffSpr, contrailTX[idx] - pw / 2,
+        contrailTY[idx] + bgY - ph / 2 - age * 1.6, pw, ph);
+    }
+    ctx.globalAlpha = 1;
+  }
+  /* 飞机本体：机头沿路径方向平滑转动 */
+  if (writing) {
+    const dx = x - contrailLX, dy = y - contrailLY;
+    if (dx * dx + dy * dy > 0.25) {
+      const want = Math.atan2(dy, dx);
+      let diff = want - contrailAng;
+      while (diff > Math.PI) diff -= 6.2832;
+      while (diff < -Math.PI) diff += 6.2832;
+      contrailAng += diff * Math.min(1, 0.3);
+    }
+    contrailLX = x; contrailLY = y;
+    const ps = Math.max(14, Math.min(30, contrailStep * 7));
+    ctx.save();
+    ctx.translate(x, y + bgY);
+    ctx.rotate(contrailAng);
+    ctx.drawImage(planeSpr, -ps, -ps, ps * 2, ps * 2);
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
 }
 
 /* ==========================================================================
@@ -3029,6 +3256,9 @@ function draw(dt) {
     ctx.globalAlpha = 1;
   }
 
+  /* ---------- djl 专属：飞机拉烟署名 —— 静态烟字已在 bg 层里，这里只叠加再描动画 ---------- */
+  contrailDraw(bgY);
+
   /* ---------- 星尘（缓慢自转，加法混合，顺序无关紧要） ---------- */
   ctx.globalCompositeOperation = 'lighter';
   const dYaw = cam.yaw * 0.4 + T * 0.035;
@@ -4052,6 +4282,9 @@ var RP = (function () {
     var chip = document.createElement('div');
     chip.className = 'ex-hint';
     chip.innerHTML = hint.replace(/(空格|Esc|P|Enter|R)/g, '<b>$1</b>');
+    /* 有些页面左下角本来就有东西（比如 djl 的标题铭牌），让它自己抬高 */
+    var lift = parseInt(document.body.getAttribute('data-hint-bottom') || '', 10);
+    if (isFinite(lift) && lift > 0) chip.style.bottom = lift + 'px';
     document.body.appendChild(chip);
     setTimeout(function () { chip.style.transition = 'opacity 1.2s ease'; chip.style.opacity = '.18'; }, 30000);
   }
