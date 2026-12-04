@@ -2353,7 +2353,7 @@ function drawFlakeShape(x, y, r, a, rot){
 
 function drawTree(){
   drawTrunk();
-  drawPot();
+  // 花盆移出摆动变换（见 render 里 drawTree 之后），这里只画树干与树冠
   // 树冠：自下而上逐层画，每层都有松针簇边缘、积雪与明暗
   for (var i = 0; i < P.layers.length; i++){
     drawFoliageLayer(P.layers[i], i);
@@ -2981,7 +2981,7 @@ function render(){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   drawBackground();
-  snownameDraw();                         // gyff：雪坑名牌入场动画（并入静态层后立即返回，每帧零开销）
+  snownameDraw();                         // gyff：雪地刻字名牌入场动画（并入静态层后立即返回，每帧零开销）
   if (state.snowOn) drawSnow();              // 远景雪：在树后
   drawGifts(true);                          // 树后的礼物盒
 
@@ -3001,6 +3001,12 @@ function render(){
   gyffTntDraw();                            // gyff 彩蛋：烟花金色粒子短暂拼出「TNT」
   drawHalos();
   drawFloaters();
+  ctx.restore();
+
+  // 花盆放在地上，不该跟着树一起歪：移出摆动变换，只平移不旋转
+  ctx.save();
+  ctx.translate(P.x, P.y);
+  drawPot();
   ctx.restore();
 
   gyffKoiDraw();                            // gyff：锦鲤落在雪地上（屏幕坐标）
@@ -3343,7 +3349,7 @@ function resize(){
   }
   makeScenery();
   buildBackdrop();
-  snownameBuild();                        // gyff：雪坑名牌跟着新画布尺寸重生成（只在 resize 做）
+  snownameBuild();                        // gyff：雪地刻字名牌跟着新画布尺寸重刻（只在 resize 做）
   wishfwInvalidate();                     // gyff 新增：祝福烟花的采样点缓存按 W×H 缓存，尺寸变了就作废（下次触发重算）
   makeSnow();
   makeBgStars();
@@ -3879,23 +3885,29 @@ function gyffTntDraw(){
   ctx.restore();
 }
 
-/* ---------------------------- 15.9 雪坑名牌「gyff」（snowname） ---------------------------- */
-/* 本节全部为新增：标识符一律 snowname 前缀，不改动任何既有逻辑。
- * 前景雪地上用一排排雪坑拼出 gyff 的名字：
- *   1) 离屏画布用 800 字重的系统字体画小写 "gyff"，getImageData 按 8px 网格扫像素，
- *      格内墨迹覆盖率超过 0.34 就落一个雪坑，字形来自真实字体，天然就是正确笔画；
- *   2) 坑位只在启动和 resize 时算一次，当场整片预渲染进离屏画布、并入已有静态层 bgCanvas，
+/* ---------------------------- 15.9 雪地刻字名牌「高尹非非」（snowname） ---------------------------- */
+/* 本节全部归在 snowname 前缀下，不改动任何既有逻辑。
+ * 雪地上用手指拖出来的「高尹非非」——走的是真实雪地写字的路子，不是点阵圆坑：
+ *   1) 离屏画布用系统手写字体（华文行楷 → 楷体 KaiTi → 微软雅黑 逐级回退，零外部字体）
+ *      逐字画「高尹非非」：每个字各自带 ±3° 的歪斜、几像素的上下浮动和 5%~11% 的大小差，
+ *      所以是手写出来的，不是排版出来的；名字四角再描几笔小涂鸦（爱心 / 五角星 / 闪光）。
+ *   2) 拿到字形 alpha 遮罩后做一场「刻雪」的高度场运算：
+ *      盒模糊成连续雪面 → 边界按值噪声来回位移（拖拽毛边）→ 低频噪声调沟深（断口、深浅不匀）
+ *      → 沟底压低、边界一圈堆起雪棱（雪棱偏向背光侧堆）→ 由高度场算法线、按月亮方向做 Lambert
+ *      → 沟里露出深色的雪下地面，棱上是被翻出来的亮白新雪。
+ *   3) 沿字形边缘再撒一团团被甩出来的不规则小雪块（两三段弧拼的团块 + 自己的小投影）。
+ *   4) 只在启动和 resize 时算一次，当场整片预渲染进离屏画布、并入已有静态层 bgCanvas，
  *      所以默认状态下名字始终是画好的，每帧零新增开销；
- *   3) 入场效果只是叠在静态层之上的「踩雪涟漪」高光，纯装饰：它跑不跑得完都不影响名字本体可见，
+ *   5) 入场效果只是叠在静态层之上的「刻字涟漪」高光，纯装饰：跑不跑得完都不影响名字本体可见，
  *      走完即置 done，之后每帧只多一个布尔判断；
- *   4) 全程 try/catch；getImageData 返回的宽高/长度明显不对（如 tools/smoke.js 的 Canvas 桩
- *      只给 4 字节数组）就静默放弃生成，绝不崩。
+ *   6) 全程 try/catch；getImageData / putImageData 给的宽高或长度明显不对
+ *      （如 tools/smoke.js 的 Canvas 桩只给 4 字节数组）就静默放弃生成，绝不崩。
  * ⚠️ 血泪坑：headless Chrome 的 --virtual-time-budget 在截图前只泵约 20 帧 rAF
  *    （实测 state.time 停在 0.37s 就不动了）。任何「等 rAF 跑到某个时刻才把东西画出来」
  *    的逻辑，在截图验证里都会是一片空白。所以名字必须在 build 时就并入静态层，
  *    入场动画也只用 performance.now 时基、且只做叠加装饰。 */
 var snowname = {
-  pits: [],          // 坑位（屏幕坐标），已按笔画顺序排好
+  pits: [],          // 沿字形取的涟漪落点（屏幕坐标），已按刻写顺序排好，只给入场动画用
   cv: null, cx: null,// 预渲染用的离屏层
   baked: false,      // 是否已并入静态场景层（并入后每帧零开销）
   t0: -1,            // 入场涟漪起始时刻（秒，performance.now 时基）
@@ -3904,107 +3916,240 @@ var snowname = {
   lastSnd: -1        // 雪落音效节流
 };
 
-// 画一个雪坑：凹陷靠「上内壁背光暗带 + 坑内冷调渐变」，立体感靠「下缘隆起雪沿的亮弧 + 沿下落影」
-function snownamePaintPit(c, x, y, r, sd, spk){
-  var ry = r*0.62;
-  var rot = (pseudo(sd*5.31) - 0.5)*0.28;               // 每只脚印踩的角度都不一样
-  var sq  = 0.86 + 0.28*pseudo(sd*2.17);                // 有圆有扁，才像临时踩出来的
-  c.save();
-  c.globalAlpha = 0.70 + 0.18*pseudo(sd);               // 像踩在稍实的雪上，不是黑色弹孔
-  c.translate(x, y); c.rotate(rot);
-  // 1) 坑内凹陷：天光从上方来，所以上内壁最暗，往下、往外渐亮
-  var g = c.createRadialGradient(0, -ry*0.55, r*0.05, 0, ry*0.18, r*1.12);
-  g.addColorStop(0,    'rgba(52,82,122,.70)');
-  g.addColorStop(0.30, 'rgba(74,106,148,.56)');
-  g.addColorStop(0.62, 'rgba(116,150,190,.34)');
-  g.addColorStop(0.86, 'rgba(164,194,226,.14)');
-  g.addColorStop(1,    'rgba(214,232,248,0)');
-  c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, r, ry*sq, 0, 0, TAU); c.fill();
-  c.lineCap = 'round';
-  // 2) 上内壁的投影带：隆起的雪沿把天光挡在坑外，凹陷感主要靠这条
-  c.beginPath(); c.ellipse(0, -ry*0.16, r*0.84, ry*0.78*sq, 0, Math.PI*1.06, Math.PI*1.96);
-  c.strokeStyle = 'rgba(46,76,116,.38)'; c.lineWidth = Math.max(1, r*0.22); c.stroke();
-  // 3) 坑底受光：一道冷白反光，让凹陷有个"底"
-  c.beginPath(); c.ellipse(0, ry*0.36*sq, r*0.56, ry*0.30*sq, 0, Math.PI*0.12, Math.PI*0.88);
-  c.strokeStyle = 'rgba(222,238,252,.40)'; c.lineWidth = Math.max(0.8, r*0.12); c.stroke();
-  // 4) 背光侧（下缘）被挤出来的隆起雪沿：贴着坑口内侧的一道亮弧，只走底部一小段
-  c.beginPath(); c.ellipse(0, ry*0.14, r*0.98, ry*0.96*sq, 0, Math.PI*0.22, Math.PI*0.78);
-  c.strokeStyle = 'rgba(255,255,255,.74)'; c.lineWidth = Math.max(1.1, r*0.18); c.stroke();
-  // 5) 雪沿下面那道极窄的落影：把它"抬"起来的关键
-  c.beginPath(); c.ellipse(0, ry*0.42, r*1.04, ry*1.00*sq, 0, Math.PI*0.28, Math.PI*0.72);
-  c.strokeStyle = 'rgba(84,116,156,.24)'; c.lineWidth = Math.max(0.8, r*0.10); c.stroke();
-  // 6) 2~3 粒被挤出来的小雪粒
-  var ng = 2 + (pseudo(sd*3.7) > 0.55 ? 1 : 0), i;
-  for (i = 0; i < ng; i++){
-    var ga = pseudo(sd*1.7 + i*29.3)*TAU, gd = r*(1.14 + 0.46*pseudo(sd*2.9 + i*7.1));
-    var gr = Math.max(0.7, r*0.14*(0.7 + 0.6*pseudo(sd + i*11.7)));
-    c.beginPath(); c.arc(Math.cos(ga)*gd, Math.sin(ga)*gd*0.72, gr, 0, TAU);
-    c.fillStyle = 'rgba(255,255,255,.80)'; c.fill();
-  }
-  // 7) 少量坑里加一点闪
-  if (spk){
-    var qx = -r*0.26, qy = -ry*0.26, qr = r*0.26;
-    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(qx - qr, qy); c.lineTo(qx + qr, qy);
-    c.moveTo(qx, qy - qr); c.lineTo(qx, qy + qr);
-    c.stroke();
-  }
-  c.restore();
+// 稳定哈希 + 平滑值噪声：雪面的深浅不匀、沟边的毛刺都靠它，同一个位置每次重算结果一致
+function snownameVn(s){
+  var x = Math.sin(s*127.1 + 311.7)*43758.5453;
+  return x - Math.floor(x);
 }
-
-// 字体采样：把 "gyff" 画到离屏画布，按网格扫出墨迹格子的中心与包围盒
-function snownameSample(){
-  var SW = 640, SH = 260, FS = 160, CELL = 8;
-  var sc = null, sx = null, img = null;
-  try {
-    sc = document.createElement('canvas');
-    sc.width = SW; sc.height = SH;
-    sx = sc.getContext('2d');
-    if (!sx || !sx.fillText || !sx.getImageData) return null;
-    sx.clearRect(0, 0, SW, SH);
-    sx.fillStyle = '#ffffff';
-    sx.textBaseline = 'alphabetic';
-    sx.font = '800 ' + FS + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Segoe UI",sans-serif';
-    sx.fillText('gyff', 40, SH - 70);
-    img = sx.getImageData(0, 0, SW, SH);
-  } catch (e) { return null; }
-  // 桩环境 / 异常环境下 getImageData 只返回 1x1 小数组：宽高或长度不对就放弃生成
-  if (!img || !img.data || img.width !== SW || img.height !== SH ||
-      img.data.length < SW*SH*4) return null;
-  var cells = [], minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
-  var gx, gy, px, py, ink, tot, row;
-  for (gy = 0; gy < SH; gy += CELL){
-    for (gx = 0; gx < SW; gx += CELL){
-      ink = 0; tot = 0;
-      for (py = gy; py < gy + CELL && py < SH; py++){
-        row = py*SW*4;
-        for (px = gx; px < gx + CELL && px < SW; px++){
-          tot++;
-          if (img.data[row + px*4 + 3] > 110) ink++;
-        }
-      }
-      if (tot > 0 && ink/tot > 0.34){
-        var cxm = gx + CELL/2, cym = gy + CELL/2;
-        cells.push({ x: cxm, y: cym });
-        if (cxm < minX) minX = cxm;
-        if (cxm > maxX) maxX = cxm;
-        if (cym < minY) minY = cym;
-        if (cym > maxY) maxY = cym;
-      }
+function snownameCi(v, a, b){ return v < a ? a : (v > b ? b : v); }
+function snownameNoise(gx, gy, cell, seed){
+  var fx = gx/cell, fy = gy/cell;
+  var ix = Math.floor(fx), iy = Math.floor(fy);
+  var tx = fx - ix, ty = fy - iy;
+  tx = tx*tx*(3 - 2*tx); ty = ty*ty*(3 - 2*ty);
+  var a = snownameVn(ix*13.31 + iy*71.7 + seed), b = snownameVn((ix+1)*13.31 + iy*71.7 + seed);
+  var c = snownameVn(ix*13.31 + (iy+1)*71.7 + seed), d = snownameVn((ix+1)*13.31 + (iy+1)*71.7 + seed);
+  var top = a + (b - a)*tx, bot = c + (d - c)*tx;
+  return top + (bot - top)*ty;
+}
+// 可分离盒模糊（原地改 a，tmp 当横趟缓存）：把二值遮罩糊成连续起伏的雪面
+function snownameBlur(a, w, h, r, tmp){
+  var x, y, i, s, div = r*2 + 1, row;
+  for (y = 0; y < h; y++){
+    row = y*w;
+    for (x = 0; x < w; x++){
+      s = 0;
+      for (i = -r; i <= r; i++) s += a[row + snownameCi(x + i, 0, w - 1)];
+      tmp[row + x] = s/div;
     }
   }
-  if (cells.length < 24 || maxX <= minX || maxY <= minY) return null;
-  return { cells: cells, cell: CELL, minX: minX, minY: minY,
-           inkW: maxX - minX, inkH: maxY - minY };
+  for (x = 0; x < w; x++)
+    for (y = 0; y < h; y++){
+      s = 0;
+      for (i = -r; i <= r; i++) s += tmp[snownameCi(y + i, 0, h - 1)*w + x];
+      a[y*w + x] = s/div;
+    }
+}
+// 名字四角的小涂鸦：爱心 / 五角星 / 闪光，只描细边，刻出来就是一道道细沟，不抢字
+function snownameDoodle(c, mw, mh, fs, ky, padY){
+  var R = Math.min(fs*0.115, padY*0.44);                 // 留白被压小时，涂鸦跟着缩
+  var sp = [[R*1.35, padY*0.52, R, 0],
+            [mw - R*1.35, padY*0.52, R*0.86, 1],
+            [R*1.45, mh - padY*0.52, R*0.72, 2],
+            [mw - R*1.40, mh - padY*0.52, R*0.82, 1]];
+  c.lineWidth = Math.max(2, fs*0.046);
+  c.lineJoin = 'round'; c.lineCap = 'round'; c.strokeStyle = '#ffffff';
+  for (var k = 0; k < sp.length; k++){
+    var s = sp[k], r = s[2];
+    c.save();
+    c.translate(s[0], s[1]);
+    c.rotate((snownameVn(k*7.7 + 1.3) - 0.5)*0.55);
+    c.scale(1, ky);
+    c.beginPath();
+    if (s[3] === 0){                                      // 爱心
+      c.moveTo(0, r*0.72);
+      c.bezierCurveTo(-r*1.05, -r*0.10, -r*0.52, -r*0.98, 0, -r*0.36);
+      c.bezierCurveTo(r*0.52, -r*0.98, r*1.05, -r*0.10, 0, r*0.72);
+    } else if (s[3] === 1){                               // 五角星
+      for (var q = 0; q < 10; q++){
+        var an = -Math.PI/2 + q*Math.PI/5, rr = (q % 2 ? r*0.42 : r);
+        if (q) c.lineTo(Math.cos(an)*rr, Math.sin(an)*rr);
+        else c.moveTo(Math.cos(an)*rr, Math.sin(an)*rr);
+      }
+      c.closePath();
+    } else {                                              // 闪光
+      c.moveTo(0, -r); c.quadraticCurveTo(r*0.16, -r*0.16, r, 0);
+      c.quadraticCurveTo(r*0.16, r*0.16, 0, r);
+      c.quadraticCurveTo(-r*0.16, r*0.16, -r, 0);
+      c.quadraticCurveTo(-r*0.16, -r*0.16, 0, -r);
+    }
+    c.stroke();
+    c.restore();
+  }
 }
 
-// 启动与 resize 时重算坑位（只在 resize 做，不逐帧），并当场整片并入静态层
+// 字形遮罩：逐字带抖动地画进离屏画布（手写体 + 大小不一 + 行气不齐），四角再描上小涂鸦
+function snownameMask(nameW, nameH, fs, ky, padX, padY){
+  var mw = Math.round(nameW + padX*2), mh = Math.round(nameH + padY*2);
+  if (!(mw >= 32 && mh >= 32 && mw <= 8000 && mh <= 8000)) return null;
+  var cv = null, c = null;
+  try {
+    cv = document.createElement('canvas');
+    cv.width = mw; cv.height = mh;
+    c = cv.getContext('2d');
+    if (!c || !c.fillText || !c.getImageData) return null;
+    c.clearRect(0, 0, mw, mh);
+    c.fillStyle = '#ffffff'; c.strokeStyle = '#ffffff';
+    c.textBaseline = 'alphabetic';
+    var chars = '高尹非非'.split(''), adv = nameW/chars.length;
+    var baseY = mh - padY - fs*0.09;
+    for (var i = 0; i < chars.length; i++){
+      var sd = i*17.31 + 3.7;
+      var rot = (snownameVn(sd*1.71) - 0.5)*0.10;          // 手写：每个字歪 ±3°
+      var sx  = 0.95 + 0.11*snownameVn(sd*2.33);           // 字与字大小不一
+      var sy  = sx*(0.93 + 0.15*snownameVn(sd*3.17));
+      c.save();
+      c.translate(padX + adv*(i + 0.5) + (snownameVn(sd*4.73) - 0.5)*fs*0.05,
+                  baseY + (snownameVn(sd*5.91) - 0.5)*fs*0.10);
+      c.rotate(rot);
+      c.scale(sx, sy*ky);                                  // ky：平躺在雪坡上的透视压扁
+      c.font = '700 ' + fs + 'px "STXingkai","华文行楷","KaiTi","楷体","Microsoft YaHei",sans-serif';
+      c.fillText(chars[i], -fs*0.5, 0);
+      c.restore();
+    }
+    snownameDoodle(c, mw, mh, fs, ky, padY);
+  } catch (e) { return null; }
+  return { cv: cv, mw: mw, mh: mh };
+}
+
+// 刻雪：字形遮罩 → 连续雪面高度场 → 法线 + 按月亮方向的 Lambert
+// 沟里露出深色的雪下地面，沟边一圈堆起亮白雪棱（棱偏向背光侧），边缘带拖拽毛边
+function snownameGroove(M, q, fs){
+  var mw = M.mw, mh = M.mh, c = null, img = null;
+  try {
+    c = M.cv.getContext('2d');
+    img = c.getImageData(0, 0, mw, mh);
+  } catch (e) { return null; }
+  // 桩环境 / 异常环境：getImageData 给的宽高或长度不对就放弃生成，绝不崩
+  if (!img || !img.data || img.width !== mw || img.height !== mh ||
+      img.data.length < mw*mh*4) return null;
+
+  var DEPTH = 6.6, RIDGE = 2.6, RGAIN = 3.4*q, SGAIN = 1.7*q, AMB = 0.48;
+  var LX = 0.42, LY = -0.62, LZ = 0.66;                    // 月亮在画面右上方
+  var AWX = -LX, AWY = -LY, AWL = Math.sqrt(AWX*AWX + AWY*AWY) || 1;
+  AWX /= AWL; AWY /= AWL;                                  // 背光方向：推出来的雪往这边堆
+  var BLUR = clamp(Math.round(fs*0.017), 1, 3);           // 小窗口笔画细，模糊半径跟着字号走
+  var EDGE = Math.max(2, fs*0.028), LUMP = Math.max(6, fs*0.115);
+  var COREA = 0.96, RIDGEA = 0.64, ALPHA = 0.95;
+
+  var n = mw*mh, a = new Float32Array(n), tmp = new Float32Array(n);
+  var h = new Float32Array(n), rg = new Float32Array(n);
+  var x, y, i, s, o;
+  for (i = 0; i < n; i++) a[i] = img.data[i*4 + 3]/255;
+  snownameBlur(a, mw, mh, BLUR, tmp);
+  // 毛边：只在边界附近按噪声把雪面来回推，把干净的矢量边打碎
+  for (y = 0; y < mh; y++)
+    for (x = 0; x < mw; x++){
+      i = y*mw + x; s = 4*a[i]*(1 - a[i]);
+      if (s > 0.001) a[i] = clamp(a[i] + s*(snownameNoise(x, y, EDGE, 7.7) - 0.5)*0.8, 0, 1);
+    }
+  snownameBlur(a, mw, mh, 1, tmp);
+  // 深浅不匀 + 断口：低频噪声整体调制沟深
+  for (i = 0; i < n; i++)
+    a[i] = clamp(a[i]*(0.60 + 0.58*snownameNoise(i % mw, (i/mw)|0, LUMP, 3.3)), 0, 1);
+  // 高度场：沟里压低，边界堆棱
+  for (y = 0; y < mh; y++)
+    for (x = 0; x < mw; x++){
+      i = y*mw + x;
+      var gx = (a[y*mw + snownameCi(x+1, 0, mw-1)] - a[y*mw + snownameCi(x-1, 0, mw-1)])*0.5;
+      var gy = (a[snownameCi(y+1, 0, mh-1)*mw + x] - a[snownameCi(y-1, 0, mh-1)*mw + x])*0.5;
+      var gm = Math.sqrt(gx*gx + gy*gy), bias = 1;
+      if (gm > 1e-4) bias = clamp(0.5 + 0.95*((-gx/gm)*AWX + (-gy/gm)*AWY), 0, 1.6);
+      rg[i] = clamp(gm*RGAIN*(0.25 + 0.75*bias), 0, 1);
+      h[i] = -DEPTH*(0.70 + 0.55*snownameNoise(x, y, LUMP*1.7, 9.1))*a[i] + RIDGE*rg[i];
+    }
+  // 着色：法线点乘月亮方向，沟底偏暗、雪棱偏白
+  var d = img.data;
+  for (y = 0; y < mh; y++)
+    for (x = 0; x < mw; x++){
+      i = y*mw + x;
+      var nx = -(h[y*mw + snownameCi(x+1, 0, mw-1)] - h[y*mw + snownameCi(x-1, 0, mw-1)])*0.5*SGAIN;
+      var ny = -(h[snownameCi(y+1, 0, mh-1)*mw + x] - h[snownameCi(y-1, 0, mh-1)*mw + x])*0.5*SGAIN;
+      var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
+      var diff = Math.max(0, (nx*LX + ny*LY + LZ*LZ)*nl);
+      var sh = AMB + (1 - AMB)*diff;
+      var mix = clamp((a[i] - 0.10)/0.72, 0, 1), ri = rg[i];
+      var cr = 236 + (44 - 236)*mix, cg = 244 + (62 - 244)*mix, cb = 252 + (92 - 252)*mix;
+      cr += (255 - cr)*ri*0.78; cg += (255 - cg)*ri*0.78; cb += (255 - cb)*ri*0.78;
+      o = i*4;
+      d[o]     = clamp(cr*sh, 0, 255);
+      d[o + 1] = clamp(cg*sh, 0, 255);
+      d[o + 2] = clamp(cb*sh, 0, 255);
+      d[o + 3] = clamp(a[i]*COREA + ri*RIDGEA, 0, 1)*ALPHA*255;
+    }
+  var out = null, oc = null;
+  try {
+    out = document.createElement('canvas');
+    out.width = mw; out.height = mh;
+    oc = out.getContext('2d');
+    if (!oc || !oc.putImageData) return null;
+    oc.putImageData(img, 0, 0);
+  } catch (e) { return null; }
+  // 入场涟漪的落点：沿字形每隔一段取一个，只给装饰动画用，不参与本体可见性
+  var pts = [], colStep = Math.max(2, Math.round(mw/(150*q))), rowStep = Math.max(6, Math.round(9*q));
+  for (x = 0; x < mw; x += colStep)
+    for (y = 0; y < mh; y += rowStep)
+      if (a[y*mw + x] > 0.55) pts.push({ x: x, y: y });
+  return { cv: out, pts: pts };
+}
+
+// 沿字形边缘撒一团团被甩出来的小雪块：两三段弧拼的不规则团块 + 一点自己的小投影
+function snownameClumps(c, M, fs){
+  var mw = M.mw, mh = M.mh, d = null, k;
+  try {
+    var mi = M.cv.getContext('2d').getImageData(0, 0, mw, mh);
+    if (mi && mi.data && mi.width === mw && mi.height === mh && mi.data.length >= mw*mh*4) d = mi.data;
+  } catch (e) { /* 拿不到遮罩就不撒雪块，绝不崩 */ }
+  if (!d) return;
+  var lim = Math.max(18, Math.round(52*fs/122)), rad = fs*0.026, cr = fs*0.018;
+  var n = 0, tries = 0;
+  while (n < lim && tries < lim*60){
+    tries++;
+    var x = snownameVn(tries*3.11 + 5.5)*mw, y = snownameVn(tries*7.37 + 17.1)*mh;
+    var ix = snownameCi(x|0, 0, mw-1), iy = snownameCi(y|0, 0, mh-1);
+    if (d[(iy*mw + ix)*4 + 3] > 46) continue;               // 必须落在字外
+    var near = 0;
+    for (k = 0; k < 8; k++){
+      var an = k/8*TAU;
+      var jx = snownameCi((x + Math.cos(an)*rad)|0, 0, mw-1);
+      var jy = snownameCi((y + Math.sin(an)*rad)|0, 0, mh-1);
+      if (d[(jy*mw + jx)*4 + 3] > 120) near++;
+    }
+    if (near < 2 || near > 6) continue;                     // 贴着字形边，但不许压在字上
+    n++;
+    var r = cr*(0.45 + 0.95*snownameVn(tries*13.7 + 5.5));
+    c.save();
+    c.translate(x, y); c.rotate(snownameVn(tries*5.3 + 2.1)*TAU);
+    c.beginPath(); c.ellipse(-r*0.30, r*0.36, r*0.98, r*0.66, 0, 0, TAU);
+    c.fillStyle = 'rgba(96,124,160,.16)'; c.fill();
+    var lob = 2 + (snownameVn(tries*9.1) > 0.45 ? 1 : 0);
+    c.beginPath();
+    for (k = 0; k < lob; k++){
+      var an2 = k/lob*TAU + snownameVn(tries*17.3 + k)*0.7;
+      var rr = r*(0.60 + 0.55*snownameVn(tries*23.1 + k*3.3));
+      var ox = Math.cos(an2)*rr*0.45, oy = Math.sin(an2)*rr*0.45;
+      c.moveTo(ox + rr, oy); c.arc(ox, oy, rr, 0, TAU);
+    }
+    c.fillStyle = 'rgba(255,255,255,' + (0.34 + 0.24*snownameVn(tries*29.7)).toFixed(3) + ')';
+    c.fill();
+    c.restore();
+  }
+}
+
+// 启动与 resize 时重刻整片名字（只在 resize 做，不逐帧），并当场并入静态层
 function snownameBuild(){
   try {
     if (!P || !ctx) return;
-    var smp = snownameSample();
-    if (!smp){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
     // 可用带：树下礼物盒（含落地投影）之下、底部控制台面板之上
     // 实测控制台面板上边缘：1280×900 在 H-148，800×600 在 H-138，所以 -10 的余量是安全的
     var consoleGuess = (W < 640) ? 176 : 152;
@@ -4012,16 +4157,10 @@ function snownameBuild(){
     var bandBot = H - consoleGuess - 10;
     var bandH = bandBot - bandTop;
     if (bandH < 46){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
-    var aspect = smp.inkW/smp.inkH;
-    var rMaxF = 0.58 + 0.16;                            // 最下缘坑的半径系数（见下面 pits.r）
-    // 单位名字宽度占的带高比例 = 字高系数 + 上下两排坑连雪沿的余量系数
-    var padCoef = 2*(smp.cell/smp.inkW)*rMaxF*0.62;
-    // 地面透视：名字平躺在雪坡上。目标横向铺到画面宽的三四成；
-    // 带高不够时加大纵向压扁（视角越低，躺在地上的字越扁），保证两种窗口都够宽够清楚。
-    var ysq = clamp(((bandH - 8)/(W*0.34) - padCoef)*aspect, 0.30, 0.72);
-    var nameW = Math.min((bandH - 8)/(ysq/aspect + padCoef), W*0.45);
-    // 让开插在雪里的拐杖糖与小冷杉：纵向落在这条带里的景物，横向不许被名字压到
-    var maxHalf = W*0.5 - 10, oi;
+    // 让开插在雪里的拐杖糖与小冷杉：纵向落在这条带里的景物，横向不许被名字压到。
+    // 左右分开收紧成可用区间 [limL, limR]：四个字比四个字母宽得多，再按「对称取最紧的一半」算，
+    // 左边一根拐杖糖就能把整片名字挤到 31% 宽；分开收紧后右边该用的空档照样用得上。
+    var limL = 10, limR = W - 10, oi;
     var obs = [];
     if (scenery && scenery.canes){
       for (oi = 0; oi < scenery.canes.length; oi++){
@@ -4038,43 +4177,60 @@ function snownameBuild(){
     for (oi = 0; oi < obs.length; oi++){
       var ob = obs[oi];
       if (ob.bot <= bandTop || ob.top >= bandBot) continue;          // 不在这条带里，不用躲
-      var half = ob.x < W*0.5 ? (W*0.5 - (ob.x + ob.hw + 6)) : ((ob.x - ob.hw - 6) - W*0.5);
-      if (half < maxHalf) maxHalf = half;
+      if (ob.x < W*0.5){                                              // 左边的景物：名字从它右侧起
+        var lLim = ob.x + ob.hw + 6;
+        if (lLim > limL) limL = lLim;
+      } else {                                                        // 右边的景物：名字到它左侧止
+        var rLim = ob.x - ob.hw - 6;
+        if (rLim < limR) limR = rLim;
+      }
     }
-    if (maxHalf < W*0.13) maxHalf = W*0.13;                          // 再窄就没意义了，宁可让它轻擦
-    nameW = Math.min(nameW, maxHalf*2);
-    var k = nameW/smp.inkW;
-    var ky = k*ysq;                                     // 纵向缩放（透视）
-    var spacing = smp.cell*k;
-    var pad = spacing*rMaxF*0.62 + 3;                   // 最外一圈坑连雪沿的余量
-    var nameH = smp.inkH*ky;
-    var ox = W*0.5 - nameW/2, oy = bandTop + pad + Math.max(0, (bandH - 2*pad - nameH)/2);
-    var pits = [], i;
-    for (i = 0; i < smp.cells.length; i++){
-      var cl = smp.cells[i];
-      var depth = (cl.y - smp.minY)/smp.inkH;          // 0=上缘（远） 1=下缘（近）
-      pits.push({
-        x: ox + (cl.x - smp.minX)*k,
-        y: oy + (cl.y - smp.minY)*ky,
-        r: spacing*(0.58 + 0.16*depth),                 // 一点透视：越近（越下）的坑稍大
-        sd: i*7.13 + 3.7,
-        spk: pseudo(i*13.77) < 0.10
-      });
+    if (limR - limL < W*0.26){                                       // 再窄就没意义了，宁可让它轻擦
+      var lmid = (limL + limR)*0.5, lhalf = Math.max(W*0.13, (limR - limL)*0.5);
+      limL = lmid - lhalf; limR = lmid + lhalf;
     }
-    // 笔画顺序：自左向右扫过，带一点自上而下的偏移，像逐个踩过去
-    pits.sort(function(a, b){ return (a.x + a.y*0.14) - (b.x + b.y*0.14); });
-    snowname.pits = pits;
-    // 一次性把整片名字预渲染到离屏层，再并入已有静态场景层：之后每帧零新增开销，
+    // 地面透视：名字平躺在雪坡上，横向铺到画面宽的三四成；带高不够时加大纵向压扁
+    // （视角越低，躺在地上的字越扁），保证两种窗口都够宽够清楚、又都不出这条带。
+    var avail = limR - limL;
+    var nameW = Math.min(W*0.45, avail);
+    var fsCss = nameW/4.02, padX = fsCss*0.06 + 4;                   // 4.02：四个字的行气总宽
+    nameW = Math.min(nameW, avail - padX*2);                          // 留出涂鸦的横向余量
+    fsCss = nameW/4.02; padX = fsCss*0.06 + 4;
+    var inkH = fsCss*0.86;                                // 0.86：汉字实际字高
+    // 涂鸦的上下留白要先给字让路：800×600 这种窗口整条带只剩 51px，
+    // 留白再按字号给，透视压扁就会顶到 0.30 的下限，四个字糊成一条线。
+    var padY = Math.max(3, Math.min(fsCss*0.34, bandH*0.17));
+    var ysq = clamp((bandH - padY*2)/inkH, 0.30, 0.72);
+    var nameH = inkH*ysq;
+    if (nameH + padY*2 > bandH) padY = Math.max(3, (bandH - nameH)/2);  // 绝不出这条带
+    var ox = limL + padX, oy = bandTop + padY + Math.max(0, (bandH - padY*2 - nameH)/2);
+    var layerX = ox - padX, layerY = oy - padY;
+    var q = Math.max(1, Math.round(DPR || 1));
+    var M = snownameMask(nameW*q, nameH*q, fsCss*q, ysq, padX*q, padY*q);
+    if (!M){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
+    var GR = snownameGroove(M, q, fsCss*q);
+    if (!GR){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
+    // 一次性把整片刻字预渲染到离屏层，再并入已有静态场景层：之后每帧零新增开销，
     // 而且名字始终是画好的，不依赖任何动画进度（截图、rAF 被节流的环境也一定能看见）。
-    var d = Math.max(1, Math.round(DPR || 1));
-    var c = offscreen(W*d, H*d);
+    var gc = null;
+    try { gc = GR.cv.getContext('2d'); } catch (e) { gc = null; }
+    if (gc) snownameClumps(gc, M, fsCss*q);                           // 雪块撒在刻字同一层里
+    var c = offscreen(W*q, H*q);
     if (c){
-      for (i = 0; i < pits.length; i++) snownamePaintPit(c, pits[i].x, pits[i].y, pits[i].r, pits[i].sd, pits[i].spk);
+      c.drawImage(GR.cv, layerX, layerY, M.mw/q, M.mh/q);             // 1:1 设备像素贴回去
       snowname.cv = c.__cv;
       snownameCommit();
     } else {
       snowname.cv = null; snowname.cx = null;
     }
+    // 涟漪落点：自左向右扫过，带一点自上而下的偏移，像一路刻过去
+    var pits = [], i;
+    for (i = 0; i < GR.pts.length; i++){
+      pits.push({ x: layerX + GR.pts[i].x/q, y: layerY + GR.pts[i].y/q,
+                  r: fsCss*0.055, sd: i*7.13 + 3.7, spk: false });
+    }
+    pits.sort(function(a, b){ return (a.x + a.y*0.14) - (b.x + b.y*0.14); });
+    snowname.pits = pits;
   } catch (e) { snowname.pits = []; snowname.cv = null; snowname.cx = null; }
 }
 
