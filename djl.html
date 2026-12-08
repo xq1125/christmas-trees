@@ -1106,7 +1106,8 @@ function buildBackground() {
 const SNOWFLAKE_TEXT = '董杰琳';
 /* —— 层 1：雪粉（负责"字认得出"）—— 极小六角/星点密集铺满笔画，构成清晰字形，
       全部烘进静态背景层，每帧零开销。 —— */
-const SNOWFLAKE_DUST_MAX = 3400;            // 雪粉点上限
+const SNOWFLAKE_DUST_MAX = 9000;            // 雪粉点上限（门槛放低后点数会涨，上限要跟上）
+const SNOWFLAKE_INK_MIN = 10;               // 格内墨迹覆盖率门槛（%）：低到能接住汉字细笔画
 const snowflakeDustX = f32(SNOWFLAKE_DUST_MAX), snowflakeDustY = f32(SNOWFLAKE_DUST_MAX);
 const snowflakeDustR = f32(SNOWFLAKE_DUST_MAX);    // 直径 2~3.5px
 const snowflakeDustA = f32(SNOWFLAKE_DUST_MAX);    // 亮度（按墨迹覆盖率渐变）
@@ -1280,7 +1281,7 @@ function snowflakeSample(fs, step) {
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const g = c.getContext('2d');
-  g.font = '700 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
+  g.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
@@ -1341,23 +1342,27 @@ function snowflakeBuild() {
   if (!smp) return;
   const gw = smp.gw, gh = smp.gh, cov = smp.cov;
   const ink = new Uint8Array(gw * gh);
-  for (let i = 0; i < ink.length; i++) ink[i] = cov[i] >= 40 ? 1 : 0;
+  /* 墨迹门槛必须放低：step 只有 2~3px，而汉字细笔画在一个格子里最多占 33~50%。
+     原来用 40% 会把大量细笔画整段丢掉，字就"缺胳膊少腿"。
+     这里改成"格子里只要有一点真墨就落雪粉"，靠亮度渐变去区分笔画主干与细枝。 */
+  for (let i = 0; i < ink.length; i++) ink[i] = cov[i] >= SNOWFLAKE_INK_MIN ? 1 : 0;
   /* ===== 层 1：雪粉铺笔画（密、小、按覆盖率渐变透明度） ===== */
   let dn = 0;
   for (let gy = 0; gy < gh && dn < SNOWFLAKE_DUST_MAX; gy++) {
     for (let gx = 0; gx < gw && dn < SNOWFLAKE_DUST_MAX; gx++) {
       const i = gy * gw + gx;
       if (!ink[i]) continue;
-      if (snowflakeHash(gx, gy) < 0.06) continue;    // 极轻跳格，破一下网格感
+      if (snowflakeHash(gx, gy) < 0.02) continue;    // 极轻跳格，破一下网格感
       const jx = (snowflakeHash(gx + 17, gy + 3) - 0.5) * step * 0.9;
       const jy = (snowflakeHash(gx + 5, gy + 29) - 0.5) * step * 0.9;
       const x = offX + (gx + 0.5) * step + jx;
       const y = bgM + offY + (gy + 0.5) * step + jy;
-      /* 亮度按墨迹覆盖率渐变：笔画中心更实、边缘略淡 → 字形有厚度感，不像贴纸 */
-      const t = clamp((cov[i] - 40) / 55, 0, 1);
+      /* 亮度按墨迹覆盖率渐变：笔画主干更实、细枝与边缘略淡 → 字形有厚度感，
+         同时保证细笔画虽然淡但**不会整段消失** */
+      const t = clamp((cov[i] - SNOWFLAKE_INK_MIN) / 42, 0, 1);
       snowflakeDustX[dn] = x; snowflakeDustY[dn] = y;
       snowflakeDustR[dn] = 2.0 + 1.5 * snowflakeHash(gx + 63, gy + 11);   // 2~3.5px
-      snowflakeDustA[dn] = clamp(0.34 + 0.5 * t + (snowflakeHash(gx + 91, gy + 13) - 0.5) * 0.12, 0.24, 0.92);
+      snowflakeDustA[dn] = clamp(0.26 + 0.58 * t + (snowflakeHash(gx + 91, gy + 13) - 0.5) * 0.12, 0.20, 0.92);
       snowflakeDustV[dn] = (snowflakeHash(gx + 33, gy + 21) * SNOWFLAKE_DUSTV) | 0;
       dn++;
     }
