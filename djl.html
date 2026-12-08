@@ -305,7 +305,6 @@
   .rp-perf{margin:12px -22px;height:0;border-top:2px dashed rgba(255,233,168,.4);position:relative}
   .rp-perf::before,.rp-perf::after{content:"";position:absolute;top:-11px;width:20px;height:20px;border-radius:50%;background:rgba(2,7,14,.9)}
   .rp-perf::before{left:-10px}.rp-perf::after{right:-10px}
-  .rp-ck{text-align:center;font-size:11px;letter-spacing:.26em;color:#ffcfa8}
   .rp-code{margin-top:7px;font-size:clamp(19px,5vw,25px);font-weight:800;letter-spacing:.12em;color:#fff6d8;font-family:ui-monospace,Consolas,"Courier New",monospace;text-shadow:0 0 16px rgba(255,233,168,.5);user-select:all;-webkit-user-select:all;text-align:center}
   .rp-ts{margin-top:5px;text-align:center;font-size:12px;color:#e8b9a0}
   .rp-how{margin-top:11px;padding:10px 12px;border-radius:13px;background:rgba(0,0,0,.26);border:1px solid rgba(255,233,168,.22);font-size:13px;line-height:1.85;color:#ffe6cf}
@@ -452,14 +451,11 @@
     <div class="rp-amt"><span class="n" id="rpAmt">8.8</span><span class="u">元</span></div>
     <div class="rp-note" id="rpNote">手气不错！</div>
     <div class="rp-perf"></div>
-    <div class="rp-ck">兑 换 码</div>
-    <div class="rp-code" id="rpCode">XMAS-0000-88</div>
     <div class="rp-ts" id="rpTs">—</div>
     <div class="rp-how">
-      <div class="shot">📸 截图这张券发给 <b>@xq1125</b> 就能兑奖 · 一次一码</div>
+      <div class="shot">📸 <b>截图这张券</b>发给 @xq1125 就能兑奖 · 一张券一次</div>
     </div>
     <div class="rp-btns">
-      <button class="rp-btn" id="rpCopy" type="button">复制兑换码</button>
       <button class="rp-btn" id="rpIssue" type="button">提交兑奖 Issue</button>
       <button class="rp-btn ghost" id="rpClose" type="button">先收着</button>
     </div>
@@ -4461,7 +4457,7 @@ var RP = (function () {
   function stamp() {
     var d = new Date();
     function p(n) { return n < 10 ? '0' + n : '' + n; }
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   }
 
 
@@ -4510,7 +4506,7 @@ var RP = (function () {
   tktChip = document.createElement('button');
   tktChip.type = 'button';
   tktChip.className = 'rp-tkt-chip';
-  tktChip.title = '重新打开我的兑奖券（兑换码不会丢）';
+  tktChip.title = '重新打开我的兑奖券（截图就是凭证，券不会丢）';
   tktChip.addEventListener('click', replayTicket);
   document.body.appendChild(tktChip);
   paintChip();
@@ -4551,6 +4547,8 @@ var RP = (function () {
     '@keyframes rpDeal{from{opacity:0;transform:translateY(46px) scale(.86)}' +
       'to{opacity:1;transform:translateY(0) scale(1)}}' +
     '.rp-env.dealing{animation:rpDeal .5s cubic-bezier(.2,.9,.25,1) both}' +
+    '@media (prefers-reduced-motion:reduce){.rp-env.dealing{animation:none}' +
+      '.rp-card,.rp-env{transition-duration:.01ms}}' +
     '.rp-card{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;' +
       'transition:transform .5s cubic-bezier(.35,.85,.3,1)}' +
     '.rp-env.down .rp-card{transform:rotateY(180deg)}' +
@@ -4764,13 +4762,11 @@ var RP = (function () {
   function show(amount, title) {
     var a = document.getElementById('rpAmt'),
         n = document.getElementById('rpNote'),
-        c = document.getElementById('rpCode'),
         t = document.getElementById('rpTs'),
         h = document.getElementById('rpTitle');
     if (a) a.textContent = amount.toFixed(1);
     if (n) n.textContent = amount >= 8.8 ? '手气爆棚！今年就你摸到大奖了 🎉' : '差一点点就摸到 88 了 · 手气攒明年 🎄';
     if (h) h.textContent = title || '树上掉下个礼盒';
-    if (c) c.textContent = last.code;
     if (t) t.textContent = '生成时间 ' + last.ts;
     if (!wrap) return;
     wrap.classList.add('on');
@@ -4786,43 +4782,16 @@ var RP = (function () {
     setTimeout(function () { wrap.classList.remove('on'); paintChip(); }, 280);
   }
 
-  function copyText(txt, done2, fail) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(txt).then(done2, function () { legacy(); });
-        return;
-      }
-    } catch (e) {}
-    legacy();
-    function legacy() {
-      try {
-        var ta = document.createElement('textarea');
-        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        done2();
-      } catch (e) { if (fail) fail(); }
-    }
-  }
-
-  var bCopy = document.getElementById('rpCopy'),
-      bIssue = document.getElementById('rpIssue'),
+  var bIssue = document.getElementById('rpIssue'),
       bClose = document.getElementById('rpClose');
-  if (bCopy) bCopy.addEventListener('click', function () {
-    if (!last) return;
-    copyText(last.code + '｜' + last.amount.toFixed(1) + '元｜' + last.ts,
-      function () { toast('兑换码已复制，去发给 @xq1125 吧'); },
-      function () { toast('复制失败，请手动选中兑换码'); });
-  });
   if (bIssue) bIssue.addEventListener('click', function () {
     if (!last) return;
     var url = 'https://github.com/xq1125/christmas-trees/issues/new' +
-      '?title=' + encodeURIComponent('兑奖 ' + last.code) +
-      '&body=' + encodeURIComponent('兑换码：' + last.code + '\n金额：' + last.amount.toFixed(1) +
-        ' 元\n生成时间：' + last.ts + '\n来源页面：' + String(location.pathname || '').split('/').pop() +
-        '\n\n（请把兑奖券截图拖进来作为凭证）');
-    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，兑换码是 ' + last.code); }
+      '?title=' + encodeURIComponent('兑奖 ' + last.amount.toFixed(1) + ' 元 · ' + last.ts) +
+      '&body=' + encodeURIComponent('金额：' + last.amount.toFixed(1) + ' 元\n生成时间：' + last.ts +
+        '\n来源页面：' + String(location.pathname || '').split('/').pop() +
+        '\n\n（请把兑奖券截图拖进来说明里，截图就是凭证）');
+    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，截图发给 @xq1125 也行'); }
   });
   if (bClose) bClose.addEventListener('click', hide);
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
@@ -4941,9 +4910,9 @@ var RP = (function () {
    · 左上角一个低调的「退出」按钮，Esc 也能退出
    · 退出地址带 ?to=<自己的名字>，总览页收到就只显示这一棵
    · 旁边一个「↺ 重置」按钮：把这一页**彻底恢复到没人玩过的状态**
-     —— 进度、礼盒记录、兑奖券和兑换码全部清空
-   · 因为兑换码只存在本地、清掉就找不回来，重置对话框会先把当前兑换码
-     显示出来并提供「复制兑换码」，避免一键弄丢凭证
+     —— 进度、礼盒记录与兑奖券全部清空
+   · 兑奖凭证就是券面截图（券上没有兑换码了）。重置对话框会提醒先把券
+     截图存好，并提供「先存截图」直接把券打开，避免一键弄丢凭证
    · 兑奖券开着时，Esc 先关券，不会误退出/误重置
    · 左下角一枚很轻的按键提示（文案由 <body data-exit-hint="…"> 提供）
 
@@ -5086,14 +5055,14 @@ var RP = (function () {
     html += '<li>累计礼盒计数</li>';
     html += '</ul>';
     if (t) {
-      html += '<div class="rs-warn">⚠️ 你有一张<b>还没兑奖的兑奖券</b>。兑换码只存在这台设备上，' +
-        '重置后就找不回来了 —— 建议先复制走。<div class="rs-code">' + t.code + '</div>' +
+      html += '<div class="rs-warn">⚠️ 你有一张<b>还没兑奖的兑奖券</b>。它只存在这台设备上，' +
+        '重置后就找不回来了 —— 建议先把券<b>截图存好</b>（截图就是凭证）。' +
         '<div class="rs-amt">' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + ' 元' : '') +
         (t.ts ? ' · ' + t.ts : '') + '</div></div>';
     }
     html += '<div class="rs-btns">' +
       '<button class="rs-b rs-ghost" id="rsCancel" type="button">取消</button>' +
-      (t ? '<button class="rs-b" id="rsCopy" type="button">复制兑换码</button>' : '') +
+      (t ? '<button class="rs-b" id="rsCopy" type="button">先存截图</button>' : '') +
       '<button class="rs-b rs-danger" id="rsGo" type="button">确认重置</button>' +
       '</div></div>';
     mask.innerHTML = html;
@@ -5106,25 +5075,10 @@ var RP = (function () {
     if (c) c.addEventListener('click', close);
     var cp = document.getElementById('rsCopy');
     if (cp && t) cp.addEventListener('click', function () {
-      var txt = t.code + '｜' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + '元' : '') + '｜' + (t.ts || '');
-      var ok = function () { cp.textContent = '已复制 ✓'; };
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(txt).then(ok, function () { legacy(); });
-          return;
-        }
-      } catch (e) {}
-      legacy();
-      function legacy() {
-        try {
-          var ta = document.createElement('textarea');
-          ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
-          document.body.appendChild(ta); ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          ok();
-        } catch (e) { cp.textContent = '复制失败，请手动选中'; }
-      }
+      /* 券面已经没有兑换码，截图本身就是凭证：关掉对话框、把券重新打开，
+         让玩家直接截这张券，不再走剪贴板。 */
+      close();
+      setTimeout(function () { try { replayTicket(); } catch (e) {} }, 320);
     });
     var go = document.getElementById('rsGo');
     if (go) go.addEventListener('click', doReset);
@@ -5145,7 +5099,7 @@ var RP = (function () {
     r.type = 'button';
     r.className = 'ex-btn';
     r.textContent = '↺ 重置';
-    r.title = '彻底重置这一页（含礼盒记录与兑换码）';
+    r.title = '彻底重置这一页（含礼盒记录与兑奖券）';
     r.addEventListener('click', show);
     bar.appendChild(r);
   }

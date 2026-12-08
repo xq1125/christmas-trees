@@ -50,7 +50,11 @@ window.addEventListener('load', function () {
         out.push('dialog=' + (mask && mask.classList.contains('on') ? 'open' : 'NO'));
         var txt = mask ? mask.textContent.replace(/\\s+/g, ' ') : '';
         out.push('提到礼盒记录=' + (/礼盒记录/.test(txt) ? 'yes' : 'NO'));
-        out.push('显示兑换码=' + (/XMAS\\d{2}-TEST-66/.test(txt) ? 'yes' : 'NO'));
+        /* 券面已经没有兑换码，重置对话框也不再显示码：改成提醒"先把券截图
+           存好"并列出金额与生成时间。这里断言的是新行为。 */
+        out.push('提醒截图=' + (/截图/.test(txt) ? 'yes' : 'NO'));
+        out.push('显示金额=' + (/元/.test(txt) ? 'yes' : 'NO'));
+        out.push('不该再显示码=' + (/XMAS\\d{2}-/.test(txt) ? 'NO' : 'yes'));
         out.push('有复制按钮=' + (document.getElementById('rsCopy') ? 'yes' : 'NO'));
         out.push('有确认重置=' + (document.getElementById('rsGo') ? 'yes' : 'NO'));
         document.title = out.join(' | ');
@@ -62,8 +66,9 @@ window.addEventListener('load', function () {
 let bad = 0;
 for (const f of Object.keys(PAGES)) {
   const r = run(f, PROBE, PAGES[f]);
-  const ok = /dialog=open/.test(r) && /显示兑换码=yes/.test(r) &&
-             /有复制按钮=yes/.test(r) && /提到礼盒记录=yes/.test(r);
+  const ok = /dialog=open/.test(r) && /提到礼盒记录=yes/.test(r) &&
+             /提醒截图=yes/.test(r) && /不该再显示码=yes/.test(r) &&
+             /有复制按钮=yes/.test(r);
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'} ${f} → ${r}`);
 }
