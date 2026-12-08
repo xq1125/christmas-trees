@@ -453,7 +453,7 @@
     <div class="rp-perf"></div>
     <div class="rp-ts" id="rpTs">—</div>
     <div class="rp-how">
-      <div class="shot">📸 <b>截图这张券</b>发给 @xq1125 就能兑奖 · 一张券一次</div>
+      <div class="shot">📸 <b>截图这张券</b>发给创作者就能兑奖 · 一张券一次</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpIssue" type="button">提交兑奖 Issue</button>
@@ -4850,7 +4850,7 @@ var RP = (function () {
       '&body=' + encodeURIComponent('金额：' + last.amount.toFixed(1) + ' 元\n生成时间：' + last.ts +
         '\n来源页面：' + String(location.pathname || '').split('/').pop() +
         '\n\n（请把兑奖券截图拖进来说明里，截图就是凭证）');
-    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，截图发给 @xq1125 也行'); }
+    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，截图发给创作者也行'); }
   });
   if (bClose) bClose.addEventListener('click', hide);
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
