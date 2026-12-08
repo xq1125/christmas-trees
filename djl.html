@@ -4542,11 +4542,15 @@ var RP = (function () {
        位置走 left（同步写入），不走"先叠中间再等 rAF 挪开"——那样一旦标签页
        在后台、rAF 不触发，六张牌就会永远叠在一起。入场错落交给 CSS animation。 */
     '.rp-env{position:absolute;top:0;left:0;width:76px;height:100px;cursor:default;' +
-      'transition:left .46s cubic-bezier(.2,.85,.25,1),transform .46s cubic-bezier(.2,.85,.25,1),opacity .35s ease;' +
+      'transition:left .26s cubic-bezier(.3,.8,.3,1),transform .26s cubic-bezier(.3,.8,.3,1),opacity .3s ease;' +
       'perspective:640px;-webkit-perspective:640px}' +
     '@keyframes rpDeal{from{opacity:0;transform:translateY(46px) scale(.86)}' +
       'to{opacity:1;transform:translateY(0) scale(1)}}' +
     '.rp-env.dealing{animation:rpDeal .5s cubic-bezier(.2,.9,.25,1) both}' +
+    /* 减少动效兜底：dealing 用了 fill-mode: both，开了 reduce 的用户在错落
+       delay 期间会停在透明的 from 帧。浏览器不会自动禁用 CSS 动画，必须自己关。
+       注意：这条一定要留在母本里 —— 之前它只打在页面上、没回写母本，
+       结果一次整块重装就把它冲掉了。 */
     '@media (prefers-reduced-motion:reduce){.rp-env.dealing{animation:none}' +
       '.rp-card,.rp-env{transition-duration:.01ms}}' +
     '.rp-card{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;' +
@@ -4691,27 +4695,82 @@ var RP = (function () {
     pickLater(function () { startShuffle(); }, 2100 + 620 + (PICK_N - 1) * 70);
   }
 
-  /* 洗牌：每轮挑两张互换槽位，抬起来再落下，走弧线靠 transition 的缓动做 */
+  /* 洗牌：快、乱。一轮同时换两组（偶尔来一次三张循环），两张牌交错起飞、
+     飞行中抬起高度和旋转角度各不相同，所以画面是"搅在一起"而不是"从容对调"。
+     靠 transition 的缓动走弧线，不用逐帧算，每帧零开销。 */
+  function pickFly(el, slot, liftAmt, rot) {
+    el.style.left = pickSlotX(slot).toFixed(1) + 'px';
+    el.style.transform = 'translateY(' + (-liftAmt).toFixed(1) + 'px) rotate(' + rot.toFixed(1) + 'deg) scale(1.07)';
+  }
+
+  /* 注意索引方向：pickSlot 是"第 i 张牌当前占的槽位"，而随机抽到的是槽位号，
+     所以必须先用 indexOf 把槽位号换成牌序号，不能直接当数组下标用。 */
+  function swapPair(sa, sb, delay) {
+    var ia = pickSlot.indexOf(sa), ib = pickSlot.indexOf(sb);
+    if (ia < 0 || ib < 0 || ia === ib) return;
+    var ea = pickCells[ia], eb = pickCells[ib];
+    pickSlot[ia] = sb; pickSlot[ib] = sa;
+    pickLater(function () {
+      /* 两张牌抬得不一样高、往相反方向歪，交叉着飞 */
+      var h = 14 + Math.random() * 14;
+      var d = Math.random() < 0.5 ? 1 : -1;
+      ea.classList.add('lift'); eb.classList.add('lift');
+      pickFly(ea, sb, h, 7 * d);
+      pickFly(eb, sa, h * (0.6 + Math.random() * 0.7), -7 * d);
+      pickLater(function () {
+        ea.classList.remove('lift'); eb.classList.remove('lift');
+        pickPlace(ea, sb, false); pickPlace(eb, sa, false);
+      }, 105);
+    }, delay);
+  }
+
+  function cycleThree(sA, sB, sC) {
+    var iA = pickSlot.indexOf(sA), iB = pickSlot.indexOf(sB), iC = pickSlot.indexOf(sC);
+    if (iA < 0 || iB < 0 || iC < 0 || iA === iB || iB === iC || iA === iC) return;
+    /* 三张牌的槽位轮转一圈：A→B→C→A */
+    pickSlot[iA] = sC; pickSlot[iB] = sA; pickSlot[iC] = sB;
+    var cells = [pickCells[iA], pickCells[iB], pickCells[iC]];
+    var slots = [pickSlot[iA], pickSlot[iB], pickSlot[iC]];
+    for (var q = 0; q < 3; q++) {
+      (function (cell, slot, d) {
+        pickLater(function () {
+          cell.classList.add('lift');
+          pickFly(cell, slot, 16 + Math.random() * 14, (Math.random() - 0.5) * 16);
+          pickLater(function () {
+            cell.classList.remove('lift');
+            pickPlace(cell, slot, false);
+          }, 105);
+        }, d);
+      })(cells[q], slots[q], q * 22);
+    }
+  }
+
   function startShuffle() {
     pickPhase = 'shuffle';
-    var rounds = 5, per = 300;
+    var rounds = 9, per = 150;
     for (var r = 0; r < rounds; r++) {
-      pickLater((function (round) {
+      pickLater((function () {
         return function () {
-          var a = Math.floor(Math.random() * PICK_N);
-          var b = Math.floor(Math.random() * PICK_N);
-          if (a === b) b = (b + 1 + Math.floor(Math.random() * (PICK_N - 1))) % PICK_N;
-          var ia = pickSlot.indexOf(a), ib = pickSlot.indexOf(b);
-          var ea = pickCells[ia], eb = pickCells[ib];
-          pickSlot[ia] = b; pickSlot[ib] = a;
-          ea.classList.add('lift'); eb.classList.add('lift');
-          pickPlace(ea, b, true); pickPlace(eb, a, true);
-          pickLater(function () {
-            ea.classList.remove('lift'); eb.classList.remove('lift');
-            pickPlace(ea, b, false); pickPlace(eb, a, false);
-          }, 190);
+          if (Math.random() < 0.28) {
+            /* 偶尔三张循环，比单纯对调更乱 */
+            var p = [];
+            while (p.length < 3) {
+              var x = Math.floor(Math.random() * PICK_N);
+              if (p.indexOf(x) < 0) p.push(x);
+            }
+            cycleThree(p[0], p[1], p[2]);
+          } else {
+            /* 一轮两组，第二组晚 28ms 起飞，避免整齐同步 */
+            var a = Math.floor(Math.random() * PICK_N);
+            var b = Math.floor(Math.random() * PICK_N);
+            if (a === b) b = (b + 1 + Math.floor(Math.random() * (PICK_N - 1))) % PICK_N;
+            swapPair(a, b, 0);
+            var c = Math.floor(Math.random() * PICK_N);
+            var d = Math.floor(Math.random() * PICK_N);
+            if (c !== d) swapPair(c, d, 28);
+          }
         };
-      })(r), r * per);
+      })(), r * per);
     }
     pickLater(function () {
       pickPhase = 'ready';
