@@ -49,14 +49,15 @@ window.addEventListener('load', function () {
         var mask = document.querySelector('.rs-mask');
         out.push('dialog=' + (mask && mask.classList.contains('on') ? 'open' : 'NO'));
         var txt = mask ? mask.textContent.replace(/\\s+/g, ' ') : '';
-        out.push('提到礼盒记录=' + (/礼盒记录/.test(txt) ? 'yes' : 'NO'));
-        /* 券面已经没有兑换码，重置对话框也不再显示码：改成提醒"先把券截图
-           存好"并列出金额与生成时间。这里断言的是新行为。 */
-        out.push('提醒截图=' + (/截图/.test(txt) ? 'yes' : 'NO'));
-        out.push('显示金额=' + (/元/.test(txt) ? 'yes' : 'NO'));
-        out.push('不该再显示码=' + (/XMAS\\d{2}-/.test(txt) ? 'NO' : 'yes'));
-        out.push('有复制按钮=' + (document.getElementById('rsCopy') ? 'yes' : 'NO'));
-        out.push('有确认重置=' + (document.getElementById('rsGo') ? 'yes' : 'NO'));
+        /* 用户要求"不要写这么多"：现在只有一句话 + 取消/确认两个按钮 */
+        out.push('只有两个按钮=' + (mask && mask.querySelectorAll('.rs-b').length === 2 ? 'yes' : 'NO'));
+        out.push('有取消=' + (document.getElementById('rsCancel') ? 'yes' : 'NO'));
+        out.push('有确认=' + (document.getElementById('rsGo') ? 'yes' : 'NO'));
+        out.push('不该有第三按钮=' + (document.getElementById('rsCopy') ? 'NO' : 'yes'));
+        out.push('不该有清单=' + (/rs-list|<li>/.test(mask ? mask.innerHTML : '') ? 'NO' : 'yes'));
+        out.push('不该有码=' + (/XMAS\\d{2}-/.test(txt) ? 'NO' : 'yes'));
+        out.push('提到清空=' + (/清空/.test(txt) ? 'yes' : 'NO'));
+        out.push('字数=' + txt.length);
         document.title = out.join(' | ');
       }, 600);
     } catch (e) { document.title = 'ERR ' + e.message; }
@@ -66,9 +67,10 @@ window.addEventListener('load', function () {
 let bad = 0;
 for (const f of Object.keys(PAGES)) {
   const r = run(f, PROBE, PAGES[f]);
-  const ok = /dialog=open/.test(r) && /提到礼盒记录=yes/.test(r) &&
-             /提醒截图=yes/.test(r) && /不该再显示码=yes/.test(r) &&
-             /有复制按钮=yes/.test(r);
+  const ok = /dialog=open/.test(r) && /只有两个按钮=yes/.test(r) &&
+             /有取消=yes/.test(r) && /有确认=yes/.test(r) &&
+             /不该有第三按钮=yes/.test(r) && /不该有清单=yes/.test(r) &&
+             /不该有码=yes/.test(r) && /提到清空=yes/.test(r);
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'} ${f} → ${r}`);
 }

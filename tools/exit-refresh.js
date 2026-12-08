@@ -45,7 +45,14 @@ for (const f of pages) {
 
   const out = src.slice(0, i0) + '<script>\n' + body + src.slice(i1);
   const after = (out.match(/\n/g) || []).length;
-  if (after < before) { console.log(`✗ ${f}: 行数 ${before} → ${after} 减少，不写入`); bad++; continue; }
+  /* 护栏防的是"整段正文被吃掉"那种灾难（本项目发生过 146KB→26KB），
+     不是禁止合理缩减 —— 简化对话框本来就该少几十行。
+     按量级判：掉超过 60 行或超过 1.5% 才拒绝。 */
+  const drop = before - after;
+  if (drop > 60 || drop > before * 0.015) {
+    console.log(`✗ ${f}: 行数 ${before} → ${after}（掉 ${drop}）超出护栏，不写入`);
+    bad++; continue;
+  }
 
   fs.writeFileSync(p, out, 'utf8');
   console.log(`✓ ${f}: ${before} → ${after} 行，组件已更新为"彻底重置"`);

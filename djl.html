@@ -4910,9 +4910,10 @@ var RP = (function () {
    · 左上角一个低调的「退出」按钮，Esc 也能退出
    · 退出地址带 ?to=<自己的名字>，总览页收到就只显示这一棵
    · 旁边一个「↺ 重置」按钮：把这一页**彻底恢复到没人玩过的状态**
-     —— 进度、礼盒记录与兑奖券全部清空
-   · 兑奖凭证就是券面截图（券上没有兑换码了）。重置对话框会提醒先把券
-     截图存好，并提供「先存截图」直接把券打开，避免一键弄丢凭证
+     —— 进度、礼盒记录、兑奖券和兑换码全部清空
+   · 兑奖凭证就是券面截图（券上没有兑换码了）。重置框只有一句话 + 取消/确认
+     两个按钮；若这张券还没兑奖，把金额和时间并进同一句提示里，
+     不额外开警示框、也不加第三个按钮
    · 兑奖券开着时，Esc 先关券，不会误退出/误重置
    · 左下角一枚很轻的按键提示（文案由 <body data-exit-hint="…"> 提供）
 
@@ -4986,24 +4987,18 @@ var RP = (function () {
       'transform:translateY(10px);transition:transform .3s cubic-bezier(.2,.9,.25,1)}' +
     '.rs-mask.in .rs-box{transform:none}' +
     '.rs-box h3{margin:0 0 10px;font-size:17px;color:#fff6d8;letter-spacing:.03em}' +
-    '.rs-box .rs-warn{margin-top:12px;padding:10px 12px;border-radius:11px;font-size:12.5px;' +
-      'background:rgba(216,53,43,.16);border:1px solid rgba(255,150,130,.4);color:#ffd0c8;line-height:1.75}' +
-    '.rs-code{margin-top:8px;font:700 15px/1.4 ui-monospace,Consolas,"Courier New",monospace;' +
-      'color:#ffe9a8;letter-spacing:.08em;text-align:center;user-select:all;-webkit-user-select:all}' +
-    '.rs-amt{margin-top:2px;text-align:center;font-size:12.5px;color:#ffcfa8}' +
-    '.rs-btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}' +
-    '.rs-b{flex:1 1 auto;min-width:104px;font:700 13px/1 inherit;padding:10px 12px;border-radius:11px;' +
+    '.rs-line{font-size:13.5px;line-height:1.8;color:#dceaf8}' +
+    '.rs-btns{display:flex;gap:10px;margin-top:20px}' +
+    '.rs-b{flex:1 1 0;min-width:0;font:700 13px/1 inherit;padding:11px 12px;border-radius:11px;' +
       'cursor:pointer;border:1px solid rgba(255,233,168,.5);color:#2a1704;' +
       'background:linear-gradient(180deg,#fff0bd,#f5c456);' +
       'box-shadow:0 6px 16px -8px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.8);' +
       'transition:transform .16s ease,box-shadow .2s ease}' +
     '.rs-b:hover{transform:translateY(-2px)}' +
-    '.rs-b.rs-ghost{color:#ffe9a8;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));' +
-      'border-color:rgba(255,233,168,.45)}' +
-    '.rs-b.rs-danger{color:#ffd0c8;background:linear-gradient(180deg,rgba(216,53,43,.5),rgba(143,31,28,.4));' +
-      'border-color:rgba(255,150,130,.55)}' +
-    '.rs-list{margin:8px 0 0;padding-left:20px}' +
-    '.rs-list li{margin:2px 0}' +
+    '.rs-b.rs-ghost{color:#cfe3ff;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));' +
+      'border-color:rgba(255,233,168,.35)}' +
+    '.rs-b.rs-danger{color:#ffe3dc;background:linear-gradient(180deg,rgba(216,53,43,.62),rgba(143,31,28,.5));' +
+      'border-color:rgba(255,150,130,.6)}' +
     '@media (max-width:560px){.ex-hint{font-size:10.5px;padding:3px 9px}}';
   document.head.appendChild(css);
 
@@ -5044,28 +5039,30 @@ var RP = (function () {
   document.body.appendChild(mask);
 
   var open = false;
+  /* 极简确认框：一句话 + 取消/确认两个按钮。
+     用户明确要求"不要写这么多"，所以去掉了逐项清单、警示框和第三个按钮。
+     唯一保留的额外信息：如果这张券还没兑奖，把它一并写进同一句话里 ——
+     因为券只存在这台设备上、清掉就找不回来，一句话提示不算啰嗦，
+     但完全不提会让人在不知情的情况下弄丢凭证。 */
   function show() {
     var t = readTicket();
-    var html = '<div class="rs-box" role="dialog" aria-modal="true" aria-labelledby="rsTtl">' +
-      '<h3 id="rsTtl">彻底重置这一页？</h3>' +
-      '<div>会清空以下内容，<b>回到没人玩过的状态</b>：</div><ul class="rs-list">';
-    var i;
-    for (i = 0; i < progressKeys.length; i++) html += '<li>' + niceKey(progressKeys[i]) + '</li>';
-    if (TREE) html += '<li>这一棵树的礼盒记录（还能再拆一次）</li>';
-    html += '<li>累计礼盒计数</li>';
-    html += '</ul>';
-    if (t) {
-      html += '<div class="rs-warn">⚠️ 你有一张<b>还没兑奖的兑奖券</b>。它只存在这台设备上，' +
-        '重置后就找不回来了 —— 建议先把券<b>截图存好</b>（截图就是凭证）。' +
-        '<div class="rs-amt">' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + ' 元' : '') +
-        (t.ts ? ' · ' + t.ts : '') + '</div></div>';
-    }
-    html += '<div class="rs-btns">' +
-      '<button class="rs-b rs-ghost" id="rsCancel" type="button">取消</button>' +
-      (t ? '<button class="rs-b" id="rsCopy" type="button">先存截图</button>' : '') +
-      '<button class="rs-b rs-danger" id="rsGo" type="button">确认重置</button>' +
-      '</div></div>';
-    mask.innerHTML = html;
+    var what = progressKeys.length ? niceKey(progressKeys[0]) : '这一页的进度';
+    if (progressKeys.length > 1) what += '等';
+    var line = t
+      ? '会清空' + what + '、礼盒记录，还有这张还没兑奖的券（' +
+        (typeof t.amount === 'number' ? t.amount.toFixed(1) + ' 元' : '') +
+        (t.ts ? ' · ' + t.ts : '') + '）。'
+      : '会清空' + what + '和礼盒记录，回到没人玩过的状态。';
+
+    mask.innerHTML =
+      '<div class="rs-box" role="dialog" aria-modal="true" aria-labelledby="rsTtl">' +
+        '<h3 id="rsTtl">彻底重置这一页？</h3>' +
+        '<div class="rs-line">' + line + '</div>' +
+        '<div class="rs-btns">' +
+          '<button class="rs-b rs-ghost" id="rsCancel" type="button">取消</button>' +
+          '<button class="rs-b rs-danger" id="rsGo" type="button">确认重置</button>' +
+        '</div>' +
+      '</div>';
 
     open = true;
     mask.classList.add('on');
@@ -5073,13 +5070,6 @@ var RP = (function () {
 
     var c = document.getElementById('rsCancel');
     if (c) c.addEventListener('click', close);
-    var cp = document.getElementById('rsCopy');
-    if (cp && t) cp.addEventListener('click', function () {
-      /* 券面已经没有兑换码，截图本身就是凭证：关掉对话框、把券重新打开，
-         让玩家直接截这张券，不再走剪贴板。 */
-      close();
-      setTimeout(function () { try { replayTicket(); } catch (e) {} }, 320);
-    });
     var go = document.getElementById('rsGo');
     if (go) go.addEventListener('click', doReset);
   }
@@ -5099,7 +5089,7 @@ var RP = (function () {
     r.type = 'button';
     r.className = 'ex-btn';
     r.textContent = '↺ 重置';
-    r.title = '彻底重置这一页（含礼盒记录与兑奖券）';
+    r.title = '彻底重置这一页（含礼盒记录与兑换码）';
     r.addEventListener('click', show);
     bar.appendChild(r);
   }
