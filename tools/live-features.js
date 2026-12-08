@@ -6,7 +6,9 @@ const BASE = 'https://xq1125.github.io/christmas-trees/';
 const FEAT = {
   'gyff': [
     ['少年徽章（第8种饰品）', 'key:\'member\''],
-    ['雪地名字 snowname', 'snownameSample'],
+    ['雪地刻字 snowname', 'snownameBuild'],
+    ['刻字以树轴 P.x 居中', 'snownameInkBox'],
+    ['沟槽取芯与锐化', 'snownameErode'],
     ['雪坑名字内容=高尹非非', '高尹非非'],
     ['拆礼盒祝福烟花', 'wishfwStart'],
     ['摇树掉礼盒', 'giftTryDrop'],
