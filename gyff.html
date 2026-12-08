@@ -2972,6 +2972,7 @@ function update(dt){
   gyffKoiUpdate(dt);                        // gyff：锦鲤下落与落地闪光
   gyffTntUpdate(dt);                        // gyff：烟花「TNT」拼字计时
   wishfwUpdate(dt);                         // gyff 新增：拆礼盒祝福烟花「一定上岸」（不播放时首行 return）
+  snowplayUpdate(dt);                       // gyff 新增：雪地推雪 / 冰裂 / 自愈（静止且无痕迹时首行 return）
 
   if (state.hitFlash > 0) state.hitFlash = Math.max(0, state.hitFlash - dt*2.2);
 }
@@ -2982,6 +2983,7 @@ function render(){
   ctx.clearRect(0, 0, W, H);
   drawBackground();
   snownameDraw();                         // gyff：雪地刻字名牌入场动画（并入静态层后立即返回，每帧零开销）
+  snowplayDraw();                         // gyff 新增：雪地推雪 / 冰裂 / 自愈叠加层（脏标记为 false 时立即返回）
   if (state.snowOn) drawSnow();              // 远景雪：在树后
   drawGifts(true);                          // 树后的礼物盒
 
@@ -4831,6 +4833,919 @@ function wishfwSoundForm(){
   audio.bell(2637, 0.16, 0.13, 0.42);
 }
 
+/* ---------------------------- 15.11 雪地玩法「推雪 / 冰裂 / 自愈」（snowplay） ---------------------------- */
+/* 本节全部为新增：标识符一律 snowplay 前缀，15.9 的静态刻字管线一个字节都没动。
+ * 前景雪地上多了三层玩法：按住拖能把雪推向两侧（浅槽 + 两侧雪脊，拖过的地方字被新雪埋住）、
+ * 快点或快划能把雪下的冰面震裂（折线裂纹 + 分叉 + 棱角碎冰屑）、所有痕迹几秒内自己平复回原样。
+ *   1) 可变形场：覆盖整条前景雪带的低分辨率网格（格子 8 CSS px），每格六个量——
+ *      dig（被挖走的雪）/ pile（堆起来的雪脊）/ cover（被新雪埋住的程度）/
+ *      pushX,pushY（雪被推走的方向与强度）/ ck（冰面碎裂程度）。
+ *      每帧只做「3 抽头可分离模糊（= 雪自己往低处流）+ 指数衰减」，格子总数两三千，
+ *      完全静止时第一行就 return。
+ *   2) 渲染走「低分辨率场 → putImageData → 整片双线性放大」：
+ *      三张 cols×rows 小图（埋字遮罩 / 受光 / 阴影）每帧各写一次像素，
+ *      放大后就是柔滑的雪面起伏，全程零渐变、零对象新建。
+ *   3) 「埋住刻字」用的是真·回填：boot 之后闲时重画一张不含名字的静态层存下来
+ *      （buildBackdrop 是确定性的，紧接着 snownameBuild 把名字原样烘回去，画面不变），
+ *      交互时按 cover 场把这张干净雪面淡淡盖回去 —— 字不是被擦掉，是被新雪埋住；
+ *      cover 衰减完，字就一点一点重新露出来，露完和没碰过逐像素一致。
+ *   4) 裂纹与碎冰屑都是定长池（8 处裂纹 / 96 粒碎屑），播放时只改数值不新建对象。
+ *   5) 脏标记 snowplay.dirty：场、裂纹、碎屑全归零就置 false，
+ *      此后每帧只多一次布尔判断，静态画面与改动前完全相同。
+ *   6) 事件在 body 的捕获阶段接管，只有「落在前景雪带、且不在树上 / 不在景物上 /
+ *      不在礼盒上」的按下才会被截走，其余一律原样放行给 onPointerDown，
+ *      所以挂饰品、拖灯带、长按拆除、点星星、拆礼盒全部照旧。 */
+
+var SP_CELL = 4;                                   // 场格子边长（CSS 像素，和指腹宽度一个量级）
+var SP_CRACKS = 8, SP_BRANCH = 14, SP_PTV = 13;    // 裂纹池：几处 / 每处几条折线 / 每条几个顶点
+var SP_CHIPS = 96;                                 // 碎冰屑池容量
+
+var snowplay = {
+  cols: 0, rows: 0, top: 0, bot: 0, bh: 0,
+  dig: null, pile: null, cover: null, pushX: null, pushY: null, ck: null, tmp: null,
+  dragX: null, dragY: null,                      // 手指运动方向与力度（用来把底下的刻字「拖歪」）
+  i0: 0, i1: -1, j0: 0, j1: -1,                    // 有痕迹的格子范围（只放大这一块）
+  dirty: false, draws: 0, energy: 0, frozen: false,
+  act: { on: false, id: -1, x: 0, y: 0, t0: 0, moved: 0, last: 0, lastCrk: 0, crkX: 0, crkY: 0 },
+  snd: -1,
+  clean: null, cleanFail: false,
+  ghost: null,                                   // 由 snowname.pits 预渲染的「字的虚影」，用来拖歪
+  mskCv: null, mskCx: null, gskCv: null, gskCx: null,
+  covCv: null, covCx: null, covImg: null,
+  litCv: null, litCx: null, litImg: null,
+  shdCv: null, shdCx: null, shdImg: null,
+  zones: null, w: 0, h: 0, dpr: 0
+};
+
+// 裂纹池（定长，一次分配）
+var snowplayCrk = {
+  on: new Uint8Array(SP_CRACKS),
+  x: new Float32Array(SP_CRACKS), y: new Float32Array(SP_CRACKS),
+  t: new Float32Array(SP_CRACKS), life: new Float32Array(SP_CRACKS),
+  nb: new Uint8Array(SP_CRACKS),
+  n: new Uint8Array(SP_CRACKS*SP_BRANCH),
+  wd: new Float32Array(SP_CRACKS*SP_BRANCH),
+  pts: new Float32Array(SP_CRACKS*SP_BRANCH*SP_PTV*2),
+  tv: new Float32Array(SP_CRACKS*SP_BRANCH*SP_PTV)
+};
+// 碎冰屑池（定长多边形，带棱角，不是圆点）
+var snowplayChp = {
+  on: new Uint8Array(SP_CHIPS),
+  x: new Float32Array(SP_CHIPS), y: new Float32Array(SP_CHIPS),
+  vx: new Float32Array(SP_CHIPS), vy: new Float32Array(SP_CHIPS),
+  rot: new Float32Array(SP_CHIPS), vr: new Float32Array(SP_CHIPS),
+  life: new Float32Array(SP_CHIPS), max: new Float32Array(SP_CHIPS),
+  r: new Float32Array(SP_CHIPS), gy: new Float32Array(SP_CHIPS),
+  ph: new Float32Array(SP_CHIPS), nv: new Uint8Array(SP_CHIPS), land: new Uint8Array(SP_CHIPS),
+  sh: new Float32Array(SP_CHIPS*12),
+  cur: 0
+};
+
+// 逐帧只查表取色，不拼字符串（避免每帧新建对象）
+var snowplayCrkA = [], snowplayCrkH = [], snowplayCrkF = [], snowplayChpA = [], snowplayChpW = [], snowplayChpD = [];
+for (var spk = 0; spk < 12; spk++){
+  var spa = spk/11;
+  snowplayCrkA[spk] = 'rgba(16,38,62,' + (spa*0.82).toFixed(3) + ')';
+  snowplayCrkH[spk] = 'rgba(255,255,255,' + (spa*0.58).toFixed(3) + ')';
+  snowplayCrkF[spk] = 'rgba(216,242,255,' + (spa*0.34).toFixed(3) + ')';
+  snowplayChpA[spk] = 'rgba(200,232,255,' + (spa*0.96).toFixed(3) + ')';
+  snowplayChpW[spk] = 'rgba(255,255,255,' + (spa*0.98).toFixed(3) + ')';
+  snowplayChpD[spk] = 'rgba(58,96,138,' + (spa*0.75).toFixed(3) + ')';
+}
+var snowplayWet = 'rgba(112,148,190,.20)';
+
+/* ---------- 场地与场数组 ---------- */
+function snowplayLayout(){
+  if (!P) return false;
+  var consoleGuess = (W < 640) ? 176 : 152;
+  snowplay.top = Math.round(P.y + P.maxHalf*0.28 + 8);
+  snowplay.bot = Math.round(H - consoleGuess - 10);
+  snowplay.bh = snowplay.bot - snowplay.top;
+  if (snowplay.bh < 40){ snowplay.cols = 0; snowplay.rows = 0; return false; }
+  var cols = Math.ceil(W/SP_CELL) + 1, rows = Math.ceil(snowplay.bh/SP_CELL) + 1;
+  if (cols < 4 || rows < 4 || cols > 900 || rows > 400){ snowplay.cols = 0; return false; }
+  if (cols !== snowplay.cols || rows !== snowplay.rows){
+    var n = cols*rows;
+    snowplay.cols = cols; snowplay.rows = rows;
+    snowplay.dig = new Float32Array(n);
+    snowplay.pile = new Float32Array(n);
+    snowplay.cover = new Float32Array(n);
+    snowplay.pushX = new Float32Array(n);
+    snowplay.pushY = new Float32Array(n);
+    snowplay.ck = new Float32Array(n);
+    snowplay.dragX = new Float32Array(n);
+    snowplay.dragY = new Float32Array(n);
+    snowplay.tmp = new Float32Array(n);
+    snowplayMakeFieldLayers();
+  }
+  snowplay.i0 = 0; snowplay.i1 = -1; snowplay.j0 = 0; snowplay.j1 = -1;
+  snowplayBuildZones();
+  return !!snowplay.covImg;
+}
+
+// 三张低分辨率小图（埋字遮罩 / 受光 / 阴影）+ 一张全带宽的遮罩合成层
+function snowplayMakeFieldLayers(){
+  var cols = snowplay.cols, rows = snowplay.rows;
+  try {
+    var mk = function(){
+      var cv = document.createElement('canvas');
+      cv.width = cols; cv.height = rows;
+      var c = cv.getContext('2d');
+      if (!c || !c.putImageData || !c.createImageData) return null;
+      var im = c.createImageData(cols, rows);
+      if (!im || !im.data || im.width !== cols || im.height !== rows || im.data.length < cols*rows*4) return null;
+      // RGB 一次写好，逐帧只改 alpha
+      var d = im.data, o;
+      for (o = 0; o < d.length; o += 4){ d[o] = 255; d[o+1] = 255; d[o+2] = 255; d[o+3] = 0; }
+      return { cv: cv, cx: c, im: im };
+    };
+    var a = mk(), b = mk(), e = mk();
+    if (!a || !b || !e){ snowplay.covImg = null; return; }
+    snowplay.covCv = a.cv; snowplay.covCx = a.cx; snowplay.covImg = a.im;
+    snowplay.litCv = b.cv; snowplay.litCx = b.cx; snowplay.litImg = b.im;
+    snowplay.shdCv = e.cv; snowplay.shdCx = e.cx; snowplay.shdImg = e.im;
+    // 阴影层偏冷蓝（和雪丘背光面的 #93b4d3 一路），高光层偏暖白（新雪）
+    var ld = snowplay.litImg.data, sd = snowplay.shdImg.data, o2;
+    for (o2 = 0; o2 < ld.length; o2 += 4){
+      ld[o2] = 255; ld[o2+1] = 253; ld[o2+2] = 245;
+      sd[o2] = 112; sd[o2+1] = 150; sd[o2+2] = 194;
+    }
+    var mq = Math.max(1, Math.round(DPR || 1));
+    var m = offscreen(W*mq, snowplay.bh*mq);
+    if (m && m.__cv){ snowplay.mskCv = m.__cv; snowplay.mskCx = m; }
+    else { snowplay.mskCv = null; snowplay.mskCx = null; }
+    var g2 = offscreen(W*mq, snowplay.bh*mq);
+    if (g2 && g2.__cv){ snowplay.gskCv = g2.__cv; snowplay.gskCx = g2; }
+    else { snowplay.gskCv = null; snowplay.gskCx = null; }
+  } catch (err){ snowplay.covImg = null; }
+}
+
+// 雪带里被景物占住的方块（拐杖糖 / 小冷杉 / 树下礼盒），这些地方不抢来推雪
+function snowplayBuildZones(){
+  var z = [];
+  try {
+    if (scenery && scenery.canes){
+      for (var oi = 0; oi < scenery.canes.length; oi++){
+        var cn = scenery.canes[oi], cwh = cn.h*0.082, cl = Math.abs(cn.lean)*cn.h*0.62;
+        z.push(cn.x - cwh - cl - 6, cn.y - cn.h*0.70 - cwh*2.4, cn.x + cwh*3.6 + cl + 6, cn.y + 8);
+      }
+    }
+    if (scenery && scenery.bushes){
+      for (var bi = 0; bi < scenery.bushes.length; bi++){
+        var bu = scenery.bushes[bi];
+        z.push(bu.x - bu.w*1.0 - 6, bu.y - bu.h*1.2, bu.x + bu.w*1.0 + 6, bu.y + bu.w*0.24);
+      }
+    }
+    if (scenery && scenery.gifts){
+      for (var gi = 0; gi < scenery.gifts.length; gi++){
+        var gf = scenery.gifts[gi];
+        z.push(gf.x - gf.w*1.06 - 6, gf.y - gf.h - 6, gf.x + gf.w*0.82 + 6, gf.y + gf.w*0.30 + 8);
+      }
+    }
+  } catch (e){ z.length = 0; }
+  snowplay.zones = z;
+}
+
+function snowplayBlocked(x, y){
+  var z = snowplay.zones;
+  if (!z) return false;
+  for (var i = 0; i < z.length; i += 4)
+    if (x > z[i] && x < z[i+2] && y > z[i+1] && y < z[i+3]) return true;
+  return false;
+}
+
+// 这一点归不归雪地玩法？（只在前景雪带内抢，树上 / 礼盒上 / 景物上一律放行）
+function snowplayTake(x, y){
+  if (!snowplay.cols && !snowplayLayout()) return false;
+  if (!snowplay.cols) return false;
+  if (y < snowplay.top + 2 || y > snowplay.bot - 2) return false;
+  if (x < 4 || x > W - 4) return false;
+  if (y < P.y + P.potH + 2) return false;
+  try {
+    var p = screenToTree(x, y);
+    if (pointInPoly(p.x, p.y, P.poly)) return false;
+    if (hitOrnament(x, y) >= 0) return false;
+    if (rpHit({ x: x, y: y })) return false;
+  } catch (e){ return false; }
+  if (snowplayBlocked(x, y)) return false;
+  return true;
+}
+
+// 闲时把「不含刻字的干净雪面」存一份下来，用来做「被雪埋住 / 重新露出」
+function snowplayEnsure(){
+  if (snowplay.clean || snowplay.cleanFail) return;
+  try {
+    if (!bgCanvas || !snowname.baked) { snowplay.cleanFail = true; return; }
+    if (typeof buildBackdrop !== 'function' || typeof snownameBuild !== 'function') { snowplay.cleanFail = true; return; }
+    var q = Math.max(1, Math.round(DPR || 1));
+    var withName = bgCanvas, before = snowname.pits.length;
+    buildBackdrop();                                  // 确定性重画：此刻 bgCanvas 没有名字
+    var base = bgCanvas;
+    var c = offscreen(W*q, H*q);
+    if (!base || !c || !c.drawImage){
+      bgCanvas = withName; snowplay.cleanFail = true; return;
+    }
+    c.drawImage(base, 0, 0, W, H);
+    snownameBuild();                                  // 立刻把名字原样烘回去，画面与之前一致
+    if (before > 0 && snowname.pits.length === 0){
+      bgCanvas = withName; snowplay.cleanFail = true; return;
+    }
+    snowplay.clean = c.__cv;
+    snowplayBuildGhost();
+  } catch (e){ snowplay.clean = null; snowplay.cleanFail = true; }
+}
+
+// 用入场涟漪那批落点（就在字形沟槽里）预渲染一份「字的虚影」：
+// 推雪时把它顺着手指方向错开几像素盖上去，底下的刻字看起来就是被拖歪了，而不是被擦掉。
+function snowplayBuildGhost(){
+  try {
+    snowplay.ghost = null;
+    if (!snowname.pits || snowname.pits.length < 8) return;
+    var q = Math.max(1, Math.round(DPR || 1));
+    var spr = offscreen(64, 64);                      // 一枚软边小圆斑，只建一次
+    if (!spr || !spr.__cv) return;
+    var gr = spr.createRadialGradient(32, 32, 2, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(30,52,82,0.62)');
+    gr.addColorStop(0.55, 'rgba(30,52,82,0.30)');
+    gr.addColorStop(1, 'rgba(30,52,82,0)');
+    spr.fillStyle = gr; spr.fillRect(0, 0, 64, 64);
+    var c = offscreen(W*q, snowplay.bh*q);
+    if (!c || !c.__cv) return;
+    c.clearRect(0, 0, W, snowplay.bh);
+    for (var i = 0; i < snowname.pits.length; i++){
+      var p = snowname.pits[i], rr = p.r*1.5;
+      c.drawImage(spr.__cv, p.x - rr, p.y - snowplay.top - rr, rr*2, rr*2);
+    }
+    snowplay.ghost = c.__cv;
+  } catch (e){ snowplay.ghost = null; }
+}
+
+function snowplayReset(){
+  if (snowplay.dig){
+    snowplay.dig.fill(0); snowplay.pile.fill(0); snowplay.cover.fill(0);
+    snowplay.pushX.fill(0); snowplay.pushY.fill(0); snowplay.ck.fill(0);
+    snowplay.dragX.fill(0); snowplay.dragY.fill(0);
+  }
+  snowplayCrk.on.fill(0);
+  snowplayChp.on.fill(0);
+  snowplay.act.on = false;
+  snowplay.dirty = false; snowplay.energy = 0;
+  snowplay.i0 = 0; snowplay.i1 = -1; snowplay.j0 = 0; snowplay.j1 = -1;
+}
+
+function snowplayInvalidate(){
+  snowplayReset();
+  snowplay.clean = null; snowplay.cleanFail = false;
+  snowplay.ghost = null;
+  snowplay.cols = 0; snowplay.rows = 0;
+}
+
+/* ---------- 推雪：沿拖拽线段盖一圈「挖 / 堆 / 埋 / 推」 ---------- */
+function snowplayStamp(x0, y0, x1, y1, power){
+  if (!snowplay.cols) return;
+  var cell = SP_CELL, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover,
+      pxa = snowplay.pushX, pya = snowplay.pushY;
+  var dx = x1 - x0, dy = y1 - y0, L = Math.sqrt(dx*dx + dy*dy);
+  var ux = 0, uy = 0;
+  if (L > 0.001){ ux = dx/L; uy = dy/L; }
+  var nx = -uy, ny = ux;                              // 垂直于运动方向：雪往这两侧堆
+  var R = cell*2.6, R2 = R*R;
+  var steps = Math.ceil(L/(cell*0.7)); if (steps < 1) steps = 1; if (steps > 60) steps = 60;
+  var str = power;
+  for (var s = 0; s < steps; s++){
+    var fx = x0 + dx*(s + 0.5)/steps, fy = y0 + dy*(s + 0.5)/steps;
+    var ci0 = Math.max(0, Math.floor((fx - R)/cell)), ci1 = Math.min(cols - 1, Math.ceil((fx + R)/cell));
+    var rj0 = Math.max(0, Math.floor((fy - top - R)/cell)), rj1 = Math.min(rows - 1, Math.ceil((fy + R - top)/cell));
+    for (var j = rj0; j <= rj1; j++){
+      var cy = top + j*cell + cell*0.5, row = j*cols;
+      for (var i = ci0; i <= ci1; i++){
+        var cxp = i*cell + cell*0.5;
+        var ox = cxp - fx, oy = cy - fy;
+        var d2 = ox*ox + oy*oy;
+        if (d2 > R2) continue;
+        var d = Math.sqrt(d2);
+        var along = ox*ux + oy*uy;                     // 顺运动方向的分量
+        var across = ox*nx + oy*ny;                    // 垂直分量：正负就是左右两侧
+        // 一点点不规则：手指划过粉雪不会留下两条笔直的棱（波长放大，免得成波浪裙边）
+        var nz = 0.78 + 0.44*snownameNoise(cxp, cy, R*3.4, 3.3);
+        var f = Math.exp(-d2/(R*R*0.15));              // 沟芯：约 8px 宽
+        var idx = row + i;
+        // 沟：中心最深，尾端拖得更长
+        var back = clamp(1 + along/(R*1.5), 0.30, 1.45);
+        var vd = dig[idx] + f*back*str*0.85*nz;
+        dig[idx] = vd > 1.2 ? 1.2 : vd;
+        // 脊：贴在 |across| ≈ 0.72R 的两条侧棱上，且偏在手指后方 → 方向感就来自这里
+        var rr = Math.abs(across) - R*0.72;
+        var g = Math.exp(-(rr*rr)/(R*R*0.055)) * f * (along < R*0.35 ? 1 : 0.32) * nz;
+        // 前端挤压：运动方向正前方堆一小坨
+        var hf = along - R*0.6, hq = (hf*hf)/(R*R*0.16) + (across*across)/(R*R*0.5);
+        var head = hq < 6 ? Math.exp(-hq) : 0;
+        var vp = pile[idx] + (g*1.7 + head*0.8)*str;
+        pile[idx] = vp > 1.5 ? 1.5 : vp;
+        // 埋：翻起来的雪和两侧雪脊一起把底下的刻字盖住（封顶，不许把字全糊没）
+        var vc = cov[idx] + (f*0.62 + g*1.05 + head*0.5)*str;
+        cov[idx] = vc > 1.05 ? 1.05 : vc;
+        // 推走的方向：垂直向两侧 + 一点顺着手指走
+        var side = across < 0 ? -1 : 1;
+        var pm = g*1.15 + f*0.30 + head*0.55;
+        var vpx = pxa[idx] + (nx*side*0.85 + ux*0.55)*pm*str;
+        var vpy = pya[idx] + (ny*side*0.85 + uy*0.55)*pm*str;
+        pxa[idx] = vpx < -1.6 ? -1.6 : (vpx > 1.6 ? 1.6 : vpx);
+        pya[idx] = vpy < -1.6 ? -1.6 : (vpy > 1.6 ? 1.6 : vpy);
+        // 记下手指自己的方向：底下的字要顺着这个方向被拖歪
+        var dm = (f + g*1.2 + head*0.7)*str;
+        var vdx = snowplay.dragX[idx] + ux*dm, vdy = snowplay.dragY[idx] + uy*dm;
+        snowplay.dragX[idx] = vdx > 1.6 ? 1.6 : (vdx < -1.6 ? -1.6 : vdx);
+        snowplay.dragY[idx] = vdy > 1.6 ? 1.6 : (vdy < -1.6 ? -1.6 : vdy);
+      }
+    }
+    if (snowplay.i1 < snowplay.i0){ snowplay.i0 = ci0; snowplay.i1 = ci1; snowplay.j0 = rj0; snowplay.j1 = rj1; }
+    else {
+      if (ci0 < snowplay.i0) snowplay.i0 = ci0;
+      if (ci1 > snowplay.i1) snowplay.i1 = ci1;
+      if (rj0 < snowplay.j0) snowplay.j0 = rj0;
+      if (rj1 > snowplay.j1) snowplay.j1 = rj1;
+    }
+  }
+  snowplay.dirty = true;
+}
+
+/* ---------- 冰裂：主裂纹 5~9 条 + 1~2 级分叉，全是折线 ---------- */
+function snowplayCrack(px0, py0, power){
+  if (!snowplay.cols) return;
+  var ci = -1, oldest = 0, minRem = 1e9, i;
+  for (i = 0; i < SP_CRACKS; i++){
+    if (!snowplayCrk.on[i]){ ci = i; break; }
+    var rem = snowplayCrk.life[i] - snowplayCrk.t[i];
+    if (rem < minRem){ minRem = rem; oldest = i; }
+  }
+  if (ci < 0) ci = oldest;
+  var ysq = 0.52;                                     // 雪地是斜着看的：竖直方向压扁
+  var nb = 5 + Math.floor(Math.random()*5);           // 5~9 条主裂纹
+  if (nb > SP_BRANCH - 3) nb = SP_BRANCH - 3;
+  var R0 = 25 + 30*power;
+  var a0 = Math.random()*TAU;
+  var b = 0;
+  for (i = 0; i < nb && b < SP_BRANCH - 1; i++){
+    var ang = a0 + i/nb*TAU + (Math.random() - 0.5)*(TAU/nb)*0.85;
+    var len = R0*(0.50 + Math.random()*0.45);
+    var steps = 4 + Math.floor(Math.random()*4);
+    var bo = (ci*SP_BRANCH + b)*SP_PTV;
+    var n = snowplayBranchFill(bo, px0, py0, ang, len/steps, steps, ysq);
+    snowplayCrk.n[ci*SP_BRANCH + b] = n;
+    snowplayCrk.wd[ci*SP_BRANCH + b] = 1;
+    b++;
+    // 一级分叉：从这条的一半处岔出去，方向偏 0.6~1.3 rad，短一截
+    if (b < SP_BRANCH - 1 && Math.random() < 0.82 && n > 3){
+      var fk = 1 + Math.floor(Math.random()*(n - 2));
+      var fx = snowplayCrk.pts[(bo + fk)*2], fy = snowplayCrk.pts[(bo + fk)*2 + 1];
+      var f2 = snowplayBranchFill((ci*SP_BRANCH + b)*SP_PTV, fx, fy,
+              ang + (Math.random() < 0.5 ? -1 : 1)*(0.6 + Math.random()*0.7),
+              len/steps*0.72, 3 + Math.floor(Math.random()*3), ysq);
+      snowplayCrk.n[ci*SP_BRANCH + b] = f2;
+      snowplayCrk.wd[ci*SP_BRANCH + b] = 0.7;
+      b++;
+      // 二级分叉：偶尔再来一叉
+      if (b < SP_BRANCH && f2 > 3 && Math.random() < 0.4){
+        var gk = 1 + Math.floor(Math.random()*(f2 - 2));
+        var bo2 = (ci*SP_BRANCH + (b - 1))*SP_PTV;
+        var gx = snowplayCrk.pts[(bo2 + gk)*2], gy = snowplayCrk.pts[(bo2 + gk)*2 + 1];
+        var f3 = snowplayBranchFill((ci*SP_BRANCH + b)*SP_PTV, gx, gy,
+                ang + (Math.random() < 0.5 ? -1 : 1)*1.15, len/steps*0.5, 2 + Math.floor(Math.random()*2), ysq);
+        snowplayCrk.n[ci*SP_BRANCH + b] = f3;
+        snowplayCrk.wd[ci*SP_BRANCH + b] = 0.5;
+        b++;
+      }
+    }
+  }
+  snowplayCrk.on[ci] = 1;
+  snowplayCrk.x[ci] = px0; snowplayCrk.y[ci] = py0;
+  snowplayCrk.t[ci] = 0; snowplayCrk.life[ci] = 2.4 + 1.4*Math.random();
+  snowplayCrk.nb[ci] = b;
+  // 冰面碎裂场：以作用点为中心糊一片，跟着场一起衰减
+  var cell = SP_CELL, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var rr = R0*1.15;
+  var i0 = Math.max(0, Math.floor((px0 - rr)/cell)), i1 = Math.min(cols - 1, Math.ceil((px0 + rr)/cell));
+  var j0 = Math.max(0, Math.floor((py0 - top - rr)/cell)), j1 = Math.min(rows - 1, Math.ceil((py0 + rr - top)/cell));
+  for (var j = j0; j <= j1; j++){
+    var cy = top + j*cell + cell*0.5;
+    for (var ii = i0; ii <= i1; ii++){
+      var cxp = ii*cell + cell*0.5;
+      var ddx = (cxp - px0)/rr, ddy = (cy - py0)/(rr*ysq);
+      var qq = ddx*ddx + ddy*ddy;
+      if (qq > 1) continue;
+      var v = snowplay.ck[j*cols + ii] + (1 - qq)*(0.26 + 0.22*power);
+      snowplay.ck[j*cols + ii] = v > 0.9 ? 0.9 : v;
+    }
+  }
+  if (snowplay.i1 < snowplay.i0){ snowplay.i0 = i0; snowplay.i1 = i1; snowplay.j0 = j0; snowplay.j1 = j1; }
+  else {
+    if (i0 < snowplay.i0) snowplay.i0 = i0;
+    if (i1 > snowplay.i1) snowplay.i1 = i1;
+    if (j0 < snowplay.j0) snowplay.j0 = j0;
+    if (j1 > snowplay.j1) snowplay.j1 = j1;
+  }
+  snowplay.dirty = true;
+  snowplayChipsBurst(px0, py0, 7 + Math.round(6*power));
+  // 脆响：复用页面已有的 audio.noise / audio.bell，绝不新建 AudioContext
+  audio.noise(0.075, 0.070);
+  audio.bell(rand(1850, 2750), 0, 0.075, 0.17);
+  audio.tone(rand(150, 210), 0, 0.11, 0.045, 'triangle', 0);
+}
+
+// 一条折线：平时顺着原方向崩出去，偶尔来一个猛拐 —— 冰裂是「直段 + 硬折」，不是画波浪
+function snowplayBranchFill(bo, x, y, ang, step, steps, ysq){
+  if (steps > SP_PTV - 1) steps = SP_PTV - 1;
+  var pts = snowplayCrk.pts, tv = snowplayCrk.tv, a = ang, k;
+  pts[bo*2] = x; pts[bo*2 + 1] = y; tv[bo] = 0;
+  for (k = 1; k <= steps; k++){
+    var r1 = Math.random();
+    a += r1 < 0.30 ? (Math.random() < 0.5 ? -1 : 1)*(0.42 + Math.random()*0.55)   // 硬折
+                   : (Math.random() - 0.5)*0.20;                                  // 基本走直线
+    var sl = step*(0.70 + Math.random()*0.62);
+    x += Math.cos(a)*sl;
+    y += Math.sin(a)*sl*ysq;
+    pts[(bo + k)*2] = x; pts[(bo + k)*2 + 1] = y;
+    tv[bo + k] = k/steps;
+  }
+  return steps + 1;
+}
+
+/* ---------- 碎冰屑：带棱角的小多边形，迸出、下落、落地、融化 ---------- */
+function snowplayChipsBurst(x, y, cnt){
+  for (var t = 0; t < cnt; t++){
+    var i = -1, k;
+    for (k = 0; k < SP_CHIPS; k++){
+      var cix = (snowplayChp.cur + k) % SP_CHIPS;
+      if (!snowplayChp.on[cix]){ i = cix; break; }
+    }
+    if (i < 0){ i = snowplayChp.cur; snowplayChp.cur = (i + 1) % SP_CHIPS; }
+    var a = rand(-Math.PI*0.92, -Math.PI*0.08), sp = rand(74, 232);
+    snowplayChp.on[i] = 1;
+    snowplayChp.x[i] = x + rand(-4, 4); snowplayChp.y[i] = y + rand(-3, 3);
+    snowplayChp.vx[i] = Math.cos(a)*sp*0.95; snowplayChp.vy[i] = Math.sin(a)*sp;
+    snowplayChp.rot[i] = rand(0, TAU); snowplayChp.vr[i] = rand(-7, 7);
+    snowplayChp.max[i] = rand(1.5, 2.9); snowplayChp.life[i] = snowplayChp.max[i];
+    snowplayChp.r[i] = rand(2.2, 5.4)*(P ? P.scale : 1);
+    snowplayChp.gy[i] = y + rand(4, 15);
+    snowplayChp.ph[i] = rand(0, TAU); snowplayChp.land[i] = 0;
+    var nv = 4 + (Math.random() < 0.5 ? 1 : 0);
+    snowplayChp.nv[i] = nv;
+    for (var v = 0; v < nv; v++){
+      var va = v/nv*TAU + rand(-0.30, 0.30);
+      var vr = rand(0.52, 1.18);
+      snowplayChp.sh[i*12 + v*2] = Math.cos(va)*vr;
+      snowplayChp.sh[i*12 + v*2 + 1] = Math.sin(va)*vr;
+    }
+  }
+  snowplay.dirty = true;
+}
+
+/* ---------- 每帧：场扩散 + 衰减（= 慢慢修复成原样） ---------- */
+function snowplayStep(dt){
+  var cols = snowplay.cols, rows = snowplay.rows, tmp = snowplay.tmp;
+  if (snowplay.i1 < snowplay.i0) return 0;
+  // 只算有痕迹的那一小块（往外多留两格给扩散），格子再密也不会摊满全带
+  var a0 = snowplay.i0 > 2 ? snowplay.i0 - 2 : 0;
+  var a1 = snowplay.i1 < cols - 3 ? snowplay.i1 + 2 : cols - 1;
+  var b0 = snowplay.j0 > 2 ? snowplay.j0 - 2 : 0;
+  var b1 = snowplay.j1 < rows - 3 ? snowplay.j1 + 2 : rows - 1;
+  var k = clamp(dt*60, 0, 2)*0.11;                    // 混合系数：3 抽头模糊 = 雪往低处流
+  snowplayBlur(snowplay.dig, tmp, cols, rows, a0, a1, b0, b1, k);
+  snowplayBlur(snowplay.pile, tmp, cols, rows, a0, a1, b0, b1, k);
+  snowplayBlur(snowplay.cover, tmp, cols, rows, a0, a1, b0, b1, k*0.85);
+  snowplayBlur(snowplay.pushX, tmp, cols, rows, a0, a1, b0, b1, k);
+  snowplayBlur(snowplay.pushY, tmp, cols, rows, a0, a1, b0, b1, k);
+  snowplayBlur(snowplay.ck, tmp, cols, rows, a0, a1, b0, b1, k*0.7);
+  var eD = Math.exp(-dt/1.30), eP = Math.exp(-dt/1.55), eC = Math.exp(-dt/1.05);
+  var eV = Math.exp(-dt/1.60), eK = Math.exp(-dt/1.20);
+  var energy = 0, any = 0;
+  var i0 = cols, i1 = -1, j0 = rows, j1 = -1;
+  var dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover,
+      pxa = snowplay.pushX, pya = snowplay.pushY, ck = snowplay.ck,
+      dxa = snowplay.dragX, dya = snowplay.dragY;
+  for (var j = b0; j <= b1; j++){
+    var row = j*cols;
+    for (var i = a0; i <= a1; i++){
+      var idx = row + i;
+      var dg = dig[idx]*eD;  if (dg < 0.012) dg = 0;  dig[idx] = dg;
+      var pl = pile[idx]*eP; if (pl < 0.012) pl = 0;  pile[idx] = pl;
+      var cv = cov[idx]*eC;  if (cv < 0.012) cv = 0;  cov[idx] = cv;
+      var vx = pxa[idx]*eV;  if (vx > -0.012 && vx < 0.012) vx = 0;  pxa[idx] = vx;
+      var vy = pya[idx]*eV;  if (vy > -0.012 && vy < 0.012) vy = 0;  pya[idx] = vy;
+      var kv = ck[idx]*eK;   if (kv < 0.012) kv = 0;   ck[idx] = kv;
+      var gx = dxa[idx]*eV;  if (gx > -0.012 && gx < 0.012) gx = 0;  dxa[idx] = gx;
+      var gy = dya[idx]*eV;  if (gy > -0.012 && gy < 0.012) gy = 0;  dya[idx] = gy;
+      if (dg || pl || cv || kv || vx || vy || gx || gy){
+        if (i < i0) i0 = i; if (i > i1) i1 = i;
+        if (j < j0) j0 = j; if (j > j1) j1 = j;
+        energy += dg + pl + cv + kv + (vx < 0 ? -vx : vx) + (vy < 0 ? -vy : vy);
+        any = 1;
+      }
+    }
+  }
+  if (any){ snowplay.i0 = i0; snowplay.i1 = i1; snowplay.j0 = j0; snowplay.j1 = j1; }
+  else { snowplay.i1 = -1; }
+  snowplay.energy = energy;
+  return any;
+}
+
+// 3 抽头可分离模糊（[1,2,1]/4）：抹尖角、把雪脊往沟里回填；只算 [a0..a1]×[b0..b1]
+function snowplayBlur(a, tmp, cols, rows, a0, a1, b0, b1, k){
+  var x, y, row, s, i;
+  for (y = b0; y <= b1; y++){
+    row = y*cols;
+    for (x = a0; x <= a1; x++){
+      s = a[row + (x > 0 ? x - 1 : x)] + a[row + x]*2 + a[row + (x < cols - 1 ? x + 1 : x)];
+      tmp[row + x] = s*0.25;
+    }
+  }
+  for (x = a0; x <= a1; x++){
+    for (y = b0; y <= b1; y++){
+      var y0 = (y > 0 ? y - 1 : y)*cols, y1 = (y < rows - 1 ? y + 1 : y)*cols;
+      s = (tmp[y0 + x] + tmp[y*cols + x]*2 + tmp[y1 + x])*0.25;
+      i = y*cols + x;
+      a[i] = a[i] + (s - a[i])*k;
+    }
+  }
+}
+
+function snowplayUpdate(dt){
+  if (snowplay.w !== W || snowplay.h !== H || snowplay.dpr !== DPR){
+    snowplay.w = W; snowplay.h = H; snowplay.dpr = DPR;
+    snowplayInvalidate();
+    snowplayLayout();
+    return;
+  }
+  if (!snowplay.dirty && !snowplay.act.on) return;
+  if (snowplay.frozen) return;             // 截图探针用：冻住状态（正常玩法永远是 false）
+  if (!snowplay.cols) return;
+  var any = snowplayStep(dt);
+  var live = 0, i;
+  for (i = 0; i < SP_CRACKS; i++){
+    if (!snowplayCrk.on[i]) continue;
+    snowplayCrk.t[i] += dt;
+    if (snowplayCrk.t[i] >= snowplayCrk.life[i]) snowplayCrk.on[i] = 0; else live = 1;
+  }
+  for (i = 0; i < SP_CHIPS; i++){
+    if (!snowplayChp.on[i]) continue;
+    snowplayChp.life[i] -= dt*(snowplayChp.land[i] ? 1.35 : 1);
+    if (snowplayChp.life[i] <= 0){ snowplayChp.on[i] = 0; continue; }
+    if (!snowplayChp.land[i]){
+      snowplayChp.vy[i] += 380*dt;
+      snowplayChp.vx[i] *= (1 - 1.1*dt);
+      snowplayChp.x[i] += snowplayChp.vx[i]*dt;
+      snowplayChp.y[i] += snowplayChp.vy[i]*dt;
+      snowplayChp.rot[i] += snowplayChp.vr[i]*dt;
+      if (snowplayChp.y[i] >= snowplayChp.gy[i]){
+        snowplayChp.y[i] = snowplayChp.gy[i];
+        snowplayChp.vy[i] = -snowplayChp.vy[i]*0.30;
+        snowplayChp.vx[i] *= 0.5; snowplayChp.vr[i] *= 0.35;
+        if (Math.abs(snowplayChp.vy[i]) < 14){ snowplayChp.vy[i] = 0; snowplayChp.vx[i] = 0; snowplayChp.land[i] = 1; }
+      }
+    }
+    live = 1;
+  }
+  if (!any && !live && !snowplay.act.on) snowplay.dirty = false;
+}
+
+/* ---------- 每帧叠加绘制（脏标记为 false 时第一行就返回） ---------- */
+function snowplayDraw(){
+  if (!snowplay.dirty || !snowplay.cols || !ctx || snowplay.i1 < snowplay.i0) return;
+  if (!snowplay.covImg || !snowplay.litImg || !snowplay.shdImg) return;
+  snowplay.draws++;
+  var cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top, n = cols*rows;
+  var o, idx;
+  var ci = snowplay.covImg.data, li = snowplay.litImg.data, si = snowplay.shdImg.data;
+  for (o = 3; o < n*4; o += 4){ ci[o] = 0; li[o] = 0; si[o] = 0; }
+  // 高度场 → 法线 → 按月亮方向 Lambert（和 15.9 同一套光照，推出来的雪才和刻字一个光源）
+  var tmp = snowplay.tmp, dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover, ck = snowplay.ck;
+  for (idx = 0; idx < n; idx++) tmp[idx] = pile[idx]*2.6 - dig[idx]*4.6;
+  var LX = 0.42, LY = -0.62, SG = 0.62;
+  var i0 = snowplay.i0, i1 = snowplay.i1, j0 = snowplay.j0, j1 = snowplay.j1;
+  var dgs = 0, dgy = 0, dw = 0;                     // 拖拽方向的加权平均（把字拖歪用）
+  var dxa = snowplay.dragX, dya = snowplay.dragY;
+  for (var j = j0; j <= j1; j++){
+    var jc = j*cols, jm = (j > 0 ? j - 1 : 0)*cols, jp = (j < rows - 1 ? j + 1 : rows - 1)*cols;
+    for (var i = i0; i <= i1; i++){
+      idx = jc + i;
+      var dg = dig[idx], pl = pile[idx], cv = cov[idx], kv = ck[idx];
+      if (!dg && !pl && !cv && !kv) continue;
+      var im = i > 0 ? i - 1 : i, ip = i < cols - 1 ? i + 1 : i;
+      var nx = -(tmp[jc + ip] - tmp[jc + im])*0.5*SG;
+      var ny = -(tmp[jp + i] - tmp[jm + i])*0.5*SG;
+      var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
+      // 只取光照的水平分量做「有符号朝向」：坡再陡也不会两边一起发黑，
+      // 迎光那面亮、背光那面蓝，沟和棱的立体感全靠这一正一负
+      var s = (nx*LX + ny*LY)*nl;
+      var mag = pl + dg;
+      // 被翻松的雪整体比压实的雪面更亮，所以沟和脊都要提亮一档；
+      // 明暗差只留给两侧壁面（有符号朝向），沟底不再糊成一条黑槽
+      var lit = (s > 0 ? s*2.0 : 0)*clamp(mag*1.4, 0, 1) + pl*0.20 + dg*0.26;
+      var shd = (s < 0 ? -s*1.7 : 0)*clamp(mag*1.4, 0, 1) + dg*0.05 + kv*0.14;
+      var o4 = idx*4;
+      li[o4 + 3] = clamp(lit, 0, 1)*232;
+      si[o4 + 3] = clamp(shd, 0, 1)*190;
+      ci[o4 + 3] = clamp(cv*1.05, 0, 0.88)*255;
+      var wgt = dg + pl + cv;
+      dgs += dxa[idx]*wgt; dgy += dya[idx]*wgt; dw += wgt;
+    }
+  }
+  snowplay.covCx.putImageData(snowplay.covImg, 0, 0);
+  snowplay.litCx.putImageData(snowplay.litImg, 0, 0);
+  snowplay.shdCx.putImageData(snowplay.shdImg, 0, 0);
+
+  // 放大范围（格子 → 屏幕），往外多留两格让衰减的边缘也接得上
+  var sc0 = i0, sc1 = (i1 + 2 > cols ? cols : i1 + 2);
+  var ss0 = j0, ss1 = (j1 + 2 > rows ? rows : j1 + 2);
+  var sx = sc0*SP_CELL, sy = top + ss0*SP_CELL;
+  var sw = (sc1 - sc0)*SP_CELL, sh = (ss1 - ss0)*SP_CELL;
+  if (sx < 0) sw += sx, sx = 0;
+  if (sx + sw > W) sw = W - sx;
+  if (sy < top) sh += (sy - top), sy = top;
+  if (sy + sh > snowplay.bot) sh = snowplay.bot - sy;
+  if (sw <= 0 || sh <= 0) return;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+
+  // 1) 被新雪埋住的刻字：把「干净雪面」按 cover 场淡淡盖回去（不是擦除，是埋住）
+  var q = Math.max(1, Math.round(DPR || 1));
+  if (snowplay.clean && snowplay.mskCx && snowplay.mskCv){
+    var mc = snowplay.mskCx;
+    mc.setTransform(q, 0, 0, q, 0, 0);
+    mc.clearRect(sx, sy - top, sw, sh);
+    mc.globalCompositeOperation = 'source-over';
+    mc.globalAlpha = 1;
+    mc.drawImage(snowplay.clean, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy - top, sw, sh);
+    mc.globalCompositeOperation = 'destination-in';
+    mc.drawImage(snowplay.covCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy - top, sw, sh);
+    mc.globalCompositeOperation = 'source-over';
+    ctx.drawImage(snowplay.mskCv, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy, sw, sh);
+  }
+  // 1b) 拖歪的虚影：同一份 cover 遮罩，把「字的虚影」顺着手指方向错开几像素盖上去
+  if (snowplay.ghost && snowplay.gskCx && snowplay.gskCv && dw > 0.05){
+    var ox = clamp(dgs/dw, -1.6, 1.6)*5.2, oy = clamp(dgy/dw, -1.6, 1.6)*5.2;
+    if (ox || oy){
+      var gc2 = snowplay.gskCx;
+      gc2.setTransform(q, 0, 0, q, 0, 0);
+      gc2.clearRect(sx, sy - top, sw, sh);
+      gc2.globalCompositeOperation = 'source-over';
+      gc2.globalAlpha = 1;
+      gc2.drawImage(snowplay.ghost, sx*q, (sy - top)*q, sw*q, sh*q, sx + ox, sy - top + oy, sw, sh);
+      gc2.globalCompositeOperation = 'destination-in';
+      gc2.drawImage(snowplay.covCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy - top, sw, sh);
+      gc2.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.85;
+      ctx.drawImage(snowplay.gskCv, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy, sw, sh);
+      ctx.globalAlpha = 1;
+    }
+  }
+  // 2) 雪面阴影 + 受光（低分辨率整片放大 = 柔滑的雪脊）
+  ctx.drawImage(snowplay.shdCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy, sw, sh);
+  ctx.drawImage(snowplay.litCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy, sw, sh);
+  ctx.restore();
+
+  snowplayDrawCracks();
+  snowplayDrawChips();
+}
+
+// 裂纹路径：只取 t ∈ [lo,hi] 那一段（hi 随愈合从 1 收到 0 = 从末端往中心冻回去）
+function snowplayCrackPath(c, lo, hi){
+  var pts = snowplayCrk.pts, tv = snowplayCrk.tv;
+  var nb = snowplayCrk.nb[c], started, v, bo, n, b, t;
+  for (b = 0; b < nb; b++){
+    bo = (c*SP_BRANCH + b)*SP_PTV;
+    n = snowplayCrk.n[c*SP_BRANCH + b];
+    started = false;
+    for (v = 0; v < n; v++){
+      t = tv[bo + v];
+      if (t > hi) break;
+      if (t < lo) continue;
+      if (started) ctx.lineTo(pts[(bo + v)*2], pts[(bo + v)*2 + 1]);
+      else { ctx.moveTo(pts[(bo + v)*2], pts[(bo + v)*2 + 1]); started = true; }
+    }
+  }
+}
+
+function snowplayDrawCracks(){
+  for (var c = 0; c < SP_CRACKS; c++){
+    if (!snowplayCrk.on[c]) continue;
+    var u = snowplayCrk.t[c]/snowplayCrk.life[c];
+    if (u > 1) u = 1;
+    var frac = 1 - (u*0.55 + u*u*0.45);               // 愈合：裂缝从末端往中心收
+    if (frac <= 0.02) continue;
+    var a = 1 - u*u*0.85;
+    var ka = clamp(Math.round(a*11), 0, 11);
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // 缝内偏暗：主体这条暗缝要压得住，冰才像裂开了
+    ctx.beginPath(); snowplayCrackPath(c, 0, frac);
+    ctx.strokeStyle = snowplayCrkA[ka]; ctx.lineWidth = 1.7; ctx.stroke();
+    // 冰的断面反光：只往光源方向错开一点点，描一条细亮边，别把暗缝盖掉
+    ctx.beginPath(); snowplayCrackPath(c, 0, frac);
+    ctx.translate(-1.0, -1.3);
+    ctx.strokeStyle = snowplayCrkH[ka]; ctx.lineWidth = 0.7; ctx.stroke();
+    // 愈合前沿结霜：裂缝收到哪里白霜就填到哪里，再一起淡掉（淡得比裂缝快，不留一团白斑）
+    if (frac > 0.06){
+      var fa = clamp(Math.round((1 - u)*(1 - u)*8), 0, 11);
+      ctx.beginPath(); snowplayCrackPath(c, frac - 0.30, frac);
+      ctx.strokeStyle = snowplayCrkF[fa]; ctx.lineWidth = 2.2; ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function snowplayDrawChips(){
+  for (var i = 0; i < SP_CHIPS; i++){
+    if (!snowplayChp.on[i]) continue;
+    var lf = snowplayChp.life[i], mx = snowplayChp.max[i];
+    var a = lf < mx*0.45 ? lf/(mx*0.45) : 1;
+    var tw = 0.70 + 0.30*Math.sin(lf*16 + snowplayChp.ph[i]);
+    var ka = clamp(Math.round(a*tw*11), 0, 11);
+    var rr = snowplayChp.r[i]*(lf < mx*0.32 ? lf/(mx*0.32) : 1);
+    if (rr < 0.35) continue;
+    var x = snowplayChp.x[i], y = snowplayChp.y[i];
+    if (snowplayChp.land[i] && lf < mx*0.6){
+      ctx.fillStyle = snowplayWet;
+      ctx.beginPath(); ctx.ellipse(x, y + rr*0.5, rr*1.5, rr*0.55, 0, 0, TAU); ctx.fill();
+    }
+    var nv = snowplayChp.nv[i], so = i*12;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(snowplayChp.rot[i]);
+    ctx.beginPath();
+    ctx.moveTo(snowplayChp.sh[so]*rr, snowplayChp.sh[so + 1]*rr);
+    for (var v = 1; v < nv; v++) ctx.lineTo(snowplayChp.sh[so + v*2]*rr, snowplayChp.sh[so + v*2 + 1]*rr);
+    ctx.closePath();
+    ctx.fillStyle = snowplayChpA[ka]; ctx.fill();
+    if (rr > 1.4){
+      ctx.strokeStyle = snowplayChpD[ka]; ctx.lineWidth = 1.0; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(snowplayChp.sh[so]*rr, snowplayChp.sh[so + 1]*rr);
+      for (var v2 = 1; v2 < nv; v2++) ctx.lineTo(snowplayChp.sh[so + v2*2]*rr, snowplayChp.sh[so + v2*2 + 1]*rr);
+      ctx.closePath();
+      ctx.strokeStyle = snowplayChpW[ka]; ctx.lineWidth = 0.6; ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+/* ---------- 事件：只在前景雪带内抢，其余原样放行 ---------- */
+function snowplayPos(ev){
+  try { return getPos(ev); } catch (e){ return null; }
+}
+
+function snowplayDown(ev){
+  if (!ev || ev.target !== canvas) return;
+  if (ev.button !== 0) return;
+  var pos = snowplayPos(ev);
+  if (!pos || !snowplayTake(pos.x, pos.y)) return;
+  ev.stopPropagation();                    // 捕获阶段截走：onPointerDown 完全看不到这个点
+  try { canvas.setPointerCapture && canvas.setPointerCapture(ev.pointerId); } catch (e){ /* 忽略 */ }
+  audio.init();
+  snowplayEnsure();
+  var now = snownameNow();
+  snowplay.act.on = true; snowplay.act.id = ev.pointerId;
+  snowplay.act.x = pos.x; snowplay.act.y = pos.y;
+  snowplay.act.t0 = now; snowplay.act.last = now; snowplay.act.moved = 0;
+  snowplay.act.lastCrk = now; snowplay.act.crkX = pos.x; snowplay.act.crkY = pos.y;
+  snowplayStamp(pos.x, pos.y, pos.x, pos.y, 0.5);
+  snowplay.dirty = true;
+}
+
+function snowplayMove(ev){
+  if (!snowplay.act.on || !ev) return;
+  if (ev.pointerId !== snowplay.act.id) return;
+  // 键已经松开（例如在窗口外松的手）：别再跟着鼠标推雪
+  if (ev.buttons !== undefined && !(ev.buttons & 1)){ snowplay.act.on = false; return; }
+  var pos = snowplayPos(ev);
+  if (!pos) return;
+  var now = snownameNow();
+  var dt = now - snowplay.act.last; if (dt < 0.001) dt = 0.001;
+  var dx = pos.x - snowplay.act.x, dy = pos.y - snowplay.act.y;
+  var L = Math.sqrt(dx*dx + dy*dy);
+  if (L < 0.4) return;
+  var spd = L/dt;
+  snowplay.act.moved += L;
+  // 越拖越狠，但封顶；慢拖也推得动
+  var str = clamp(0.34 + spd/1500, 0.34, 1.0);
+  snowplayStamp(snowplay.act.x, snowplay.act.y, pos.x, pos.y, str);
+  snowplay.act.x = pos.x; snowplay.act.y = pos.y; snowplay.act.last = now;
+  // 沙沙的推雪声：节流，复用 audio.noise
+  if (now - snowplay.snd > 0.11){ snowplay.snd = now; audio.noise(0.05, 0.018); }
+  // 快速划过 → 冰面炸裂（限速，别一路拖一路炸）
+  if (spd > 900 && now - snowplay.act.lastCrk > 0.20 &&
+      dist(pos.x, pos.y, snowplay.act.crkX, snowplay.act.crkY) > 26){
+    snowplay.act.lastCrk = now; snowplay.act.crkX = pos.x; snowplay.act.crkY = pos.y;
+    snowplayCrack(pos.x, pos.y, clamp(spd/1700, 0.4, 1));
+  }
+}
+
+function snowplayUp(ev){
+  if (!snowplay.act.on || !ev) return;
+  if (ev.pointerId !== snowplay.act.id) return;
+  var pos = snowplayPos(ev) || { x: snowplay.act.x, y: snowplay.act.y };
+  var now = snownameNow();
+  snowplay.act.on = false;
+  // 快速点击 = 砸冰：位移很小、按得短，就在这一点炸一发
+  if (snowplay.act.moved < 14 && now - snowplay.act.t0 < 0.42){
+    var quick = clamp(1 - (now - snowplay.act.t0)/0.42, 0.35, 1);
+    snowplayCrack(pos.x, pos.y, 0.55 + 0.45*quick);
+  }
+}
+
+function snowplayCancel(ev){
+  if (!snowplay.act.on) return;
+  if (ev && ev.pointerId !== snowplay.act.id) return;
+  snowplay.act.on = false;
+}
+
+function snowplayBind(){
+  try {
+    var host = canvas && canvas.parentNode ? canvas.parentNode : document.body;
+    if (!host || !host.addEventListener) return;
+    host.addEventListener('pointerdown', snowplayDown, true);
+    host.addEventListener('pointermove', snowplayMove, true);
+    host.addEventListener('pointerup', snowplayUp, true);
+    host.addEventListener('pointercancel', snowplayCancel, true);
+    window.addEventListener('resize', snowplayInvalidate);
+    window.addEventListener('orientationchange', snowplayInvalidate);
+  } catch (e){ /* 绑定失败就当没这个玩法，绝不影响原页面 */ }
+}
+
+// boot 之后闲时把干净雪面准备好，免得第一次推雪时卡一下（最多试 6 次就放弃，绝不无限重试）
+var snowplayWarmTries = 0;
+function snowplayWarm(){
+  try {
+    if (snowplay.clean || snowplay.cleanFail) return;
+    if (!bgCanvas || !snowname.baked){
+      if (++snowplayWarmTries < 6) setTimeout(snowplayWarm, 900);
+      return;
+    }
+    snowplayEnsure();
+  } catch (e){ /* 忽略 */ }
+}
+
+snowplayLayout();
+snowplayBind();
+try { setTimeout(snowplayWarm, 1800); } catch (e){ /* 忽略 */ }
+
+// 只给 tools/test-snowplay.js 用的探针（新增全局，snowplay 前缀，不参与渲染）
+try {
+  window.snowplayDbg = {
+    stats: function(){
+      var push = 0, cov = 0, crk = 0, dg = 0, pl = 0, i;
+      if (snowplay.cols){
+        for (i = 0; i < snowplay.cols*snowplay.rows; i++){
+          dg += snowplay.dig[i]; pl += snowplay.pile[i]; cov += snowplay.cover[i]; crk += snowplay.ck[i];
+          push += Math.abs(snowplay.pushX[i]) + Math.abs(snowplay.pushY[i]);
+        }
+      }
+      var nc = 0, nh = 0;
+      for (i = 0; i < SP_CRACKS; i++) if (snowplayCrk.on[i]) nc++;
+      for (i = 0; i < SP_CHIPS; i++) if (snowplayChp.on[i]) nh++;
+      return { dig: +dg.toFixed(2), pile: +pl.toFixed(2), push: +push.toFixed(2),
+               cover: +cov.toFixed(2), crack: +crk.toFixed(2),
+               bursts: nc, chips: nh, dirty: !!snowplay.dirty, draws: snowplay.draws,
+               cols: snowplay.cols, rows: snowplay.rows, top: snowplay.top, bot: snowplay.bot,
+               clean: !!snowplay.clean };
+    },
+    step: function(dt){ snowplayUpdate(dt || 0.016); },
+    tick: function(dt){ update(dt || 0.016); render(); },
+    freeze: function(f){ snowplay.frozen = !!f; },
+    take: function(x, y){ return snowplayTake(x, y); },
+    load: function(){ return { sparks: sparks.length, halos: halos.length, floaters: floaters.length,
+                               snow: snowflakes.length, ornaments: ornaments.length, strings: strings.length }; },
+    reset: function(){ snowplayReset(); },
+    ink: function(){
+      try {
+        if (!ctx || !ctx.getImageData || !snowplay.bh) return null;
+        var q = Math.max(1, Math.round(DPR || 1));
+        var y0 = Math.round(snowplay.top*q), h0 = Math.round(snowplay.bh*q), w0 = Math.round(W*q);
+        var im = ctx.getImageData(0, y0, w0, h0);
+        if (!im || !im.data || im.width < 2 || im.height < 2) return null;
+        var lo = im.width, hi = -1, t0 = im.height, b0 = -1, cnt = 0;
+        for (var y = 0; y < im.height; y++){
+          var row = y*im.width*4;
+          for (var x = 0; x < im.width; x++){
+            var o = row + x*4;
+            if (im.data[o] + im.data[o + 1] + im.data[o + 2] < 430){
+              cnt++;
+              if (x < lo) lo = x; if (x > hi) hi = x;
+              if (y < t0) t0 = y; if (y > b0) b0 = y;
+            }
+          }
+        }
+        if (hi < lo) return null;
+        return { l: lo/q, r: hi/q, t: t0/q + snowplay.top, b: b0/q + snowplay.top,
+                 cx: (lo + hi)/2/q, cy: (t0 + b0)/2/q + snowplay.top, n: cnt };
+      } catch (e){ return null; }
+    }
+  };
+} catch (e){ /* 探针挂不上就算了 */ }
+
 /* ---------------------------- 16. 启动 ---------------------------- */
 function boot(){
   // 先定好画布尺寸与树形，再读存档（饰品的尺寸依赖 P.scale）
@@ -4992,39 +5907,89 @@ var RP = (function () {
 
   /* ============ 抽红包：礼盒里一排红包，玩家自己挑一个 ============ */
   var PICK_N = 6, pickWrap = null, pickCells = [], pendingTitle = '';
+  /* 牌面展示的六个奖池档位（只是"奖池里有什么"，不代表每张牌的值） */
+  var PICK_FACE = ['0.52', '6.6', '8.8', '18.8', '66.6', '88'];
+  var pickPhase = 'idle';      /* idle → deal → show → flip → shuffle → ready → picked */
+  var pickTimers = [];
+  var pickSlot = [];           /* 第 i 张牌当前占的槽位 */
+  var pickGeo = { cw: 76, ch: 100, gap: 12, x0: 0 };
+
+  function pickLater(fn, ms) { pickTimers.push(setTimeout(fn, ms)); }
+  function pickClear() {
+    for (var i = 0; i < pickTimers.length; i++) clearTimeout(pickTimers[i]);
+    pickTimers.length = 0;
+  }
 
   var pickCss = document.createElement('style');
   pickCss.textContent =
     '.rp-pick{position:fixed;inset:0;z-index:59;display:none;align-items:center;justify-content:center;' +
-      'padding:20px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.6),rgba(2,7,14,.9));' +
+      'padding:20px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.62),rgba(2,7,14,.9));' +
       'backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .3s ease}' +
     '.rp-pick.on{display:flex}.rp-pick.in{opacity:1}' +
-    '.rp-pick-box{width:min(540px,94vw);text-align:center}' +
+    '.rp-pick-box{width:min(560px,94vw);text-align:center}' +
     '.rp-pick-t{font-size:20px;font-weight:800;color:#fff6d8;text-shadow:0 2px 10px rgba(0,0,0,.6);margin-bottom:8px}' +
-    '.rp-pick-s{font-size:13px;color:#ffcfa8;margin-bottom:20px;line-height:1.75}' +
+    '.rp-pick-s{font-size:13px;color:#ffcfa8;margin-bottom:18px;line-height:1.75;min-height:2.6em}' +
     '.rp-pick-s b{color:#ffd970}' +
-    '.rp-pick-row{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}' +
-    '.rp-env{position:relative;width:74px;height:96px;border-radius:9px;cursor:pointer;' +
-      'background:linear-gradient(168deg,#d8443a,#b0241f 55%,#8f1f1c);' +
-      'border:1.5px solid rgba(255,233,168,.75);' +
-      'box-shadow:0 8px 20px -8px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.22);' +
-      'transition:transform .22s cubic-bezier(.2,.9,.25,1),box-shadow .22s,opacity .35s}' +
-    '.rp-env::before{content:"";position:absolute;inset:5px;border:1px dashed rgba(255,233,168,.35);border-radius:6px}' +
-    '.rp-env::after{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;' +
-      'border-radius:50%;background:radial-gradient(circle at 34% 30%,#fff6d8,#f5c456 60%,#cf8f1c);' +
-      'box-shadow:0 0 10px rgba(245,196,86,.6)}' +
-    '.rp-env .fu{position:absolute;left:50%;top:50%;transform:translate(-50%,-54%);z-index:2;' +
-      'font-size:13px;font-weight:800;color:#8f1f1c}' +
-    '.rp-env:hover{transform:translateY(-7px) rotate(-2deg);' +
-      'box-shadow:0 16px 28px -10px rgba(245,196,86,.7),inset 0 1px 0 rgba(255,255,255,.25)}' +
-    '.rp-env.gone{opacity:0;transform:scale(.86) translateY(10px);pointer-events:none}' +
-    '.rp-env.picked{animation:rpTear .64s ease forwards;pointer-events:none}' +
-    '@keyframes rpTear{0%{transform:translateY(0) rotate(0)}' +
-      '22%{transform:translateY(-12px) rotate(-6deg) scale(1.1)}' +
-      '46%{transform:translateY(4px) rotate(4deg) scale(1.18)}' +
-      '100%{transform:translateY(-6px) rotate(0deg) scale(1.36);opacity:0}}' +
-    '.rp-pick-x{margin-top:18px;font-size:12px;color:#8fa8c6}' +
-    '@media (max-width:520px){.rp-env{width:58px;height:78px}}';
+    /* 牌桌：绝对定位，方便做发牌 / 洗牌位移 */
+    '.rp-pick-row{position:relative;height:112px;margin:0 auto}' +
+    /* 每张牌：外层负责位置与抬起，内层负责 3D 翻转。
+       位置走 left（同步写入），不走"先叠中间再等 rAF 挪开"——那样一旦标签页
+       在后台、rAF 不触发，六张牌就会永远叠在一起。入场错落交给 CSS animation。 */
+    '.rp-env{position:absolute;top:0;left:0;width:76px;height:100px;cursor:default;' +
+      'transition:left .46s cubic-bezier(.2,.85,.25,1),transform .46s cubic-bezier(.2,.85,.25,1),opacity .35s ease;' +
+      'perspective:640px;-webkit-perspective:640px}' +
+    '@keyframes rpDeal{from{opacity:0;transform:translateY(46px) scale(.86)}' +
+      'to{opacity:1;transform:translateY(0) scale(1)}}' +
+    '.rp-env.dealing{animation:rpDeal .5s cubic-bezier(.2,.9,.25,1) both}' +
+    '.rp-card{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;' +
+      'transition:transform .5s cubic-bezier(.35,.85,.3,1)}' +
+    '.rp-env.down .rp-card{transform:rotateY(180deg)}' +
+    '.rp-face,.rp-back{position:absolute;inset:0;border-radius:11px;backface-visibility:hidden;' +
+      '-webkit-backface-visibility:hidden;overflow:hidden}' +
+    /* 正面：奖池档位牌 */
+    '.rp-face{background:linear-gradient(168deg,#f3f7ff,#dfe9f7 58%,#c6d6ea);' +
+      'border:1.5px solid rgba(255,233,168,.8);' +
+      'box-shadow:0 8px 20px -8px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.9)}' +
+    '.rp-face::before{content:"";position:absolute;inset:5px;border:1px solid rgba(143,31,28,.28);border-radius:7px}' +
+    '.rp-face .rp-tag{position:absolute;left:0;right:0;top:7px;font-size:9.5px;letter-spacing:.16em;color:#a8352c}' +
+    '.rp-face .rp-amt{position:absolute;left:0;right:0;top:50%;transform:translateY(-52%);' +
+      'font:800 21px/1 "PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#8f1f1c;' +
+      'text-shadow:0 1px 0 rgba(255,255,255,.85)}' +
+    '.rp-face .rp-amt i{font-style:normal;font-size:11px;margin-left:2px;opacity:.75}' +
+    '.rp-face .rp-jp{position:absolute;left:0;right:0;bottom:8px;font-size:10px;color:#c08a24;letter-spacing:.1em}' +
+    /* 背面：红包 */
+    '.rp-back{transform:rotateY(180deg);' +
+      'background:linear-gradient(168deg,#e0574a 0%,#c22f26 46%,#8f1f1c 100%);' +
+      'border:1.5px solid rgba(255,233,168,.8);' +
+      'box-shadow:0 8px 20px -8px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.28)}' +
+    '.rp-back::before{content:"";position:absolute;inset:5px;border:1px dashed rgba(255,233,168,.4);border-radius:7px}' +
+    /* 红包封口的那道弧 + 金带，让它更像红包而不是一块红纸 */
+    '.rp-back::after{content:"";position:absolute;left:0;right:0;top:0;height:34px;' +
+      'background:linear-gradient(180deg,rgba(255,233,168,.22),rgba(255,233,168,0));' +
+      'border-bottom:1px solid rgba(255,233,168,.34);' +
+      'border-radius:11px 11px 46% 46%/11px 11px 18px 18px}' +
+    '.rp-seal{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%);z-index:2;' +
+      'width:30px;height:30px;border-radius:50%;' +
+      'background:radial-gradient(circle at 34% 30%,#fff6d8,#f5c456 58%,#c9861b);' +
+      'box-shadow:0 2px 8px rgba(0,0,0,.45),0 0 12px rgba(245,196,86,.55);' +
+      'font:800 15px/30px "PingFang SC","Microsoft YaHei",serif;color:#8f1f1c;text-align:center}' +
+    /* 抬起 / 洗牌 / 选中 */
+    '.rp-env.lift{z-index:5}' +
+    '.rp-env.ready{cursor:pointer}' +
+    '.rp-env.ready:hover .rp-card{transform:rotateY(180deg) translateY(-9px) rotate(-2.5deg) scale(1.05)}' +
+    '.rp-env.ready:hover{z-index:6}' +
+    '.rp-env.gone{opacity:0;transform:translateY(14px) scale(.9);pointer-events:none}' +
+    '.rp-env.win .rp-card{transform:rotateY(0deg) translateY(-14px) scale(1.16)}' +
+    '.rp-env.win{z-index:8;transition:transform .3s}' +
+    '.rp-env.win .rp-face{box-shadow:0 18px 34px -12px rgba(245,196,86,.85),inset 0 1px 0 rgba(255,255,255,.9);' +
+      'border-color:#ffe9a8}' +
+    '.rp-pick-x{margin-top:16px;font-size:12px;color:#8fa8c6;min-height:1.5em}' +
+    '.rp-pick-x b{color:#ffd970;font-weight:700}' +
+    '@keyframes rpBob{0%,100%{margin-top:0}50%{margin-top:-4px}}' +
+    '.rp-env.ready .rp-card{animation:rpBob 2.6s ease-in-out infinite}' +
+    '@media (max-width:520px){.rp-pick-row{height:92px}.rp-env{width:58px;height:78px}' +
+      '.rp-face .rp-amt{font-size:16px}.rp-seal{width:24px;height:24px;font-size:12px;line-height:24px}' +
+      '.rp-back::after{height:26px}}';
   document.head.appendChild(pickCss);
 
   pickWrap = document.createElement('div');
@@ -5032,45 +5997,160 @@ var RP = (function () {
   pickWrap.innerHTML =
     '<div class="rp-pick-box">' +
       '<div class="rp-pick-t">礼盒里躺着一排红包</div>' +
-      '<div class="rp-pick-s">挑一个拆开 —— 这六个里面藏着 <b>88 元大奖</b><br>手气好不好，就看你点哪个</div>' +
+      '<div class="rp-pick-s"></div>' +
       '<div class="rp-pick-row"></div>' +
-      '<div class="rp-pick-x">点红包即可拆开 · 按 Esc 先不拆</div>' +
+      '<div class="rp-pick-x"></div>' +
     '</div>';
   document.body.appendChild(pickWrap);
+
+  var PICK_SUB_SHOW = '六个档位都在里面，最大 <b>88 元</b><br>看清楚 —— 待会儿翻过来洗乱，摸到哪张看手气';
+  var PICK_SUB_SHUF = '洗牌中…<b>盯紧了</b> 😌';
+  var PICK_SUB_READY = '挑一个拆开 —— 这六个里面藏着 <b>88 元大奖</b><br>手气好不好，就看你点哪个';
+
+  function pickSetSub(html) { var el = pickWrap.querySelector('.rp-pick-s'); if (el) el.innerHTML = html; }
+  function pickSetX(html) { var el = pickWrap.querySelector('.rp-pick-x'); if (el) el.innerHTML = html; }
+
+  /* 量一次牌桌，算出每张牌的宽度与槽位横坐标 */
+  function pickMeasure() {
+    var row = pickWrap.querySelector('.rp-pick-row');
+    var w = row.clientWidth || row.offsetWidth || 520;
+    var narrow = w < 430;
+    var cw = narrow ? 58 : 76, gap = narrow ? 8 : 12;
+    while (cw > 40 && (cw * PICK_N + gap * (PICK_N - 1)) > w) { cw -= 2; gap = Math.max(6, gap - 1); }
+    var total = cw * PICK_N + gap * (PICK_N - 1);
+    pickGeo = { cw: cw, ch: Math.round(cw * 100 / 76), gap: gap, x0: Math.max(0, (w - total) / 2) };
+    row.style.height = (pickGeo.ch + 14) + 'px';
+  }
+  function pickSlotX(s) { return pickGeo.x0 + s * (pickGeo.cw + pickGeo.gap); }
+  function pickPlace(el, s, lift) {
+    el.style.left = pickSlotX(s).toFixed(1) + 'px';
+    el.style.transform = lift ? 'translateY(-16px) scale(1.06)' : 'translateY(0) scale(1)';
+  }
 
   function showPicker(title) {
     var row = pickWrap.querySelector('.rp-pick-row');
     row.innerHTML = '';
-    pickCells = [];
+    pickCells = []; pickSlot = [];
+    pickClear();
+    pickPhase = 'deal';
+    pendingTitle = title;
+    openFlag = true;                       /* 让页面知道开奖流程进行中（暂停、收礼盒） */
+
+    /* 必须先让浮层可见再量宽：display:none 时 clientWidth 是 0，
+       会退到 520 的兜底值，窄屏下牌就缩不下来、直接溢出视口 */
+    pickWrap.classList.add('on');
+    pickMeasure();
+    pickSetSub(PICK_SUB_SHOW);
+    pickSetX('');
+
     for (var i = 0; i < PICK_N; i++) {
       var e = document.createElement('div');
       e.className = 'rp-env';
-      e.innerHTML = '<span class="fu">福</span>';
-      e.addEventListener('click', function () { choose(this); });
+      e.innerHTML =
+        '<div class="rp-card">' +
+          '<div class="rp-face">' +
+            '<div class="rp-tag">奖池档位</div>' +
+            '<div class="rp-amt">' + PICK_FACE[i] + '<i>元</i></div>' +
+            (PICK_FACE[i] === '88' ? '<div class="rp-jp">👑 大奖</div>' : '') +
+          '</div>' +
+          '<div class="rp-back"><span class="rp-seal">福</span></div>' +
+        '</div>';
+      /* 位置同步写入槽位；入场错落用 CSS animation 的 delay 做，
+         不依赖 requestAnimationFrame —— 后台标签页里 rAF 不跑，
+         靠 rAF 设位置会让六张牌永远叠在一起 */
+      e.style.width = pickGeo.cw + 'px';
+      e.style.height = pickGeo.ch + 'px';
+      e.style.animationDelay = (i * 70) + 'ms';
+      e.classList.add('dealing');
+      pickPlace(e, i, false);
+      e.addEventListener('click', function () { if (pickPhase === 'ready') choose(this); });
       row.appendChild(e);
       pickCells.push(e);
+      pickSlot.push(i);
     }
-    pendingTitle = title;
-    openFlag = true;                       /* 让页面知道开奖流程进行中（暂停、收礼盒） */
-    pickWrap.classList.add('on');
+
     requestAnimationFrame(function () { pickWrap.classList.add('in'); });
+
+    /* 发牌 → 亮牌面 → 翻面 → 洗牌 → 可抽 */
+    pickLater(function () { pickPhase = 'show'; }, 760);
+    pickLater(function () {
+      pickPhase = 'flip';
+      pickSetSub(PICK_SUB_SHUF);
+      for (var i = 0; i < pickCells.length; i++) {
+        (function (el, d) { pickLater(function () { el.classList.add('down'); }, d); })(pickCells[i], i * 70);
+      }
+    }, 2100);
+    pickLater(function () { startShuffle(); }, 2100 + 620 + (PICK_N - 1) * 70);
   }
+
+  /* 洗牌：每轮挑两张互换槽位，抬起来再落下，走弧线靠 transition 的缓动做 */
+  function startShuffle() {
+    pickPhase = 'shuffle';
+    var rounds = 5, per = 300;
+    for (var r = 0; r < rounds; r++) {
+      pickLater((function (round) {
+        return function () {
+          var a = Math.floor(Math.random() * PICK_N);
+          var b = Math.floor(Math.random() * PICK_N);
+          if (a === b) b = (b + 1 + Math.floor(Math.random() * (PICK_N - 1))) % PICK_N;
+          var ia = pickSlot.indexOf(a), ib = pickSlot.indexOf(b);
+          var ea = pickCells[ia], eb = pickCells[ib];
+          pickSlot[ia] = b; pickSlot[ib] = a;
+          ea.classList.add('lift'); eb.classList.add('lift');
+          pickPlace(ea, b, true); pickPlace(eb, a, true);
+          pickLater(function () {
+            ea.classList.remove('lift'); eb.classList.remove('lift');
+            pickPlace(ea, b, false); pickPlace(eb, a, false);
+          }, 190);
+        };
+      })(r), r * per);
+    }
+    pickLater(function () {
+      pickPhase = 'ready';
+      pickSetSub(PICK_SUB_READY);
+      pickSetX('点红包即可拆开 · 按 <b>Esc</b> 先不拆');
+      for (var i = 0; i < pickCells.length; i++) pickCells[i].classList.add('ready');
+    }, rounds * per + 300);
+  }
+
   function hidePicker() {
+    pickClear();
+    pickPhase = 'idle';
+    pickSetX('');
     pickWrap.classList.remove('in');
     setTimeout(function () { pickWrap.classList.remove('on'); }, 260);
   }
+
   function choose(el) {
     if (done(TREE)) { toast('这份礼物已经拆过啦 🎁'); hidePicker(); openFlag = false; return; }
-    for (var i = 0; i < pickCells.length; i++) { if (pickCells[i] !== el) pickCells[i].classList.add('gone'); }
-    el.classList.add('picked');
+    pickPhase = 'picked';
+    pickClear();
+    pickSetX('');
+
     var amount = pick();
+    var txt = amount.toFixed(2).replace(/\.?0+$/, '');
+    /* 抽中的这张：牌面换成真实结果，再翻回来 —— 洗牌已经把位置打乱，
+       所以这里翻出来的就是"你摸到的那张"，不会和刚才亮的档位对不上 */
+    var amt = el.querySelector('.rp-amt');
+    if (amt) amt.innerHTML = txt + '<i>元</i>';
+    var tag = el.querySelector('.rp-tag');
+    if (tag) tag.textContent = '你摸到的';
+    var jp = el.querySelector('.rp-jp');
+    if (jp) jp.parentNode.removeChild(jp);
+
+    for (var i = 0; i < pickCells.length; i++) {
+      if (pickCells[i] !== el) { pickCells[i].classList.remove('ready'); pickCells[i].classList.add('gone'); }
+    }
+    el.classList.remove('ready');
+    el.classList.remove('down');
+    el.classList.add('win');
+
     set(K_DONE + TREE, '1');
     set(K_ALL, drawnCount());
     last = { amount: amount, code: code(amount), ts: stamp(), tree: TREE, title: pendingTitle };
     saveTicket();
-    setTimeout(function () { hidePicker(); show(amount, pendingTitle); }, 660);
+    setTimeout(function () { hidePicker(); show(amount, pendingTitle); }, 900);
   }
-
   function show(amount, title) {
     var a = document.getElementById('rpAmt'),
         n = document.getElementById('rpNote'),
