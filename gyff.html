@@ -403,7 +403,7 @@
     <div class="rp-perf"></div>
     <div class="rp-ts" id="rpTs">—</div>
     <div class="rp-how">
-      <div class="shot">📸 <b>截图这张券</b>发给 @xq1125 就能兑奖 · 一张券一次</div>
+      <div class="shot">📸 <b>截图这张券</b>发给创作者就能兑奖 · 一张券一次</div>
     </div>
     <div class="rp-btns">
       <button class="rp-btn" id="rpIssue" type="button">提交兑奖 Issue</button>
@@ -3889,37 +3889,47 @@ function gyffTntDraw(){
   ctx.restore();
 }
 
-/* ---------------------------- 15.9 雪地刻字名牌「高尹非非」（snowname） ---------------------------- */
+/* ---------------------------- 15.9 前景冰地「冰面 / 冰蚀名字 / 一片片雪」（snowname） ---------------------------- */
 /* 本节全部归在 snowname 前缀下，不改动任何既有逻辑。
- * 雪地上用手指拖出来的「高尹非非」——走的是真实雪地写字的路子，不是点阵圆坑：
- *   1) 离屏画布用系统手写字体（华文行楷 → 楷体 KaiTi → 微软雅黑 逐级回退，零外部字体）
- *      逐字画「高尹非非」：每个字各自带 ±3° 的歪斜、几像素的上下浮动和 5%~11% 的大小差，
- *      所以是手写出来的，不是排版出来的；名字四角再描几笔小涂鸦（爱心 / 五角星 / 闪光）。
- *   2) 拿到字形 alpha 遮罩后做一场「刻雪」的高度场运算：
- *      窄窗口盒模糊只抹平矢量锯齿 → 边界按两层值噪声来回位移（长波拖拽毛边 + 雪粒碎口）
- *      → 锐化把过渡带压回 1px 左右（边缘利落，不再像炭笔在雪上洇开）
- *      → 覆盖场往里收 1~2px 得到沟槽本体，收掉的那一圈留给雪棱 → 低频噪声调沟深（断口、深浅不匀）
- *      → 沟底压低、足迹外沿堆一圈又窄又亮的雪棱（雪棱偏向背光侧堆）→ 由高度场算法线、按月亮方向做 Lambert
- *      → 沟里露出深色的雪下地面，棱上是被翻出来的亮白新雪。
- *   3) 沿字形边缘再撒一团团被甩出来的不规则小雪块（两三段弧拼的团块 + 自己的小投影）。
- *   4) 只在启动和 resize 时算一次，当场整片预渲染进离屏画布、并入已有静态层 bgCanvas，
- *      所以默认状态下名字始终是画好的，每帧零新增开销；
- *   5) 入场效果只是叠在静态层之上的「刻字涟漪」高光，纯装饰：跑不跑得完都不影响名字本体可见，
- *      走完即置 done，之后每帧只多一个布尔判断；
- *   6) 全程 try/catch；getImageData / putImageData 给的宽高或长度明显不对
- *      （如 tools/smoke.js 的 Canvas 桩只给 4 字节数组）就静默放弃生成，绝不崩。
+ * 地面不是雪毯，是一整片**冰**；冰上散落着**一片片**雪；「高尹非非」蚀刻在**冰面里**、被雪片盖着。
+ * 三层全部在 build 时烘进静态层，每帧零开销：
+ *   1) 冰面 iceCv：冷调渐变 + 冰内流纹 + 月面反光带与碎钻式亮点 + 本来就有的细小裂纹，
+ *      上沿是一条噪声化的「冰岸」线（不是一条直边），和上面的雪坡自然接上。
+ *      光源沿用页面里的月亮方向（画面右上 LX=0.42, LY=-0.62），和 15.11 推出来的雪同一套光照。
+ *   2) 名字蚀刻：字形遮罩 → 窄窗盒模糊 → 边界值噪声毛边 → 锐化 → 取芯腐蚀 →
+ *      高度场（槽底压低 + 槽边冰棱）→ 法线 Lambert。对象从「雪上沟槽」换成「冰里凿刻」：
+ *      槽比周围冰更暗、槽边一条亮白冰棱、槽面附着高频噪声筛出来的冰屑颗粒，
+ *      一眼看得出是刻进冰里，而不是堆在面上。
+ *      以 P.x 为轴的居中、真实墨迹包围盒精校、景物数据驱动避让、自适应透视压扁——原样保留。
+ *   3) 雪片 snowCv：离散的一片片。12 枚预渲染团块瓦片（角度噪声出不规则轮廓 + 穹顶高度场 +
+ *      受光背光 + 参差边 + 一圈偏在背光侧的接触投影），按低频密度噪声成片撒在冰面上，
+ *      越靠下越大、留出露冰的空隙；同时把每片的覆盖量溅进 cov0 场（网格由本节统一持有），
+ *      15.11 靠 cov0 判断「这一点到底有没有雪」——点雪=推、点冰=碎。
+ *   4) 烘进 bgCanvas 的顺序：冰面（含蚀刻）→ 雪片。于是静止时看到的就是「冰上盖着一片片雪」，
+ *      把雪片推开就露出冰、露出刻在冰里的名字。
+ *   5) 只在启动和 resize 时算一次；全程 try/catch；getImageData / putImageData 给的宽高或长度
+ *      明显不对（如 tools/smoke.js 的 Canvas 桩只给 4 字节数组）就静默放弃生成，绝不崩。
  * ⚠️ 血泪坑：headless Chrome 的 --virtual-time-budget 在截图前只泵约 20 帧 rAF
  *    （实测 state.time 停在 0.37s 就不动了）。任何「等 rAF 跑到某个时刻才把东西画出来」
- *    的逻辑，在截图验证里都会是一片空白。所以名字必须在 build 时就并入静态层，
+ *    的逻辑，在截图验证里都会是一片空白。所以三层必须在 build 时就烘进静态层，
  *    入场动画也只用 performance.now 时基、且只做叠加装饰。 */
 var snowname = {
-  pits: [],          // 沿字形取的涟漪落点（屏幕坐标），已按刻写顺序排好，只给入场动画用
-  cv: null, cx: null,// 预渲染用的离屏层
-  baked: false,      // 是否已并入静态场景层（并入后每帧零开销）
-  t0: -1,            // 入场涟漪起始时刻（秒，performance.now 时基）
-  dur: 1.25,         // 涟漪走完一遍的时长
-  done: false,       // 涟漪放完了：每帧立即返回
-  lastSnd: -1        // 雪落音效节流
+  pits: [],          // 入场冰面反光的落点（屏幕坐标），自左向右排好，只给装饰动画用
+  cv: null, cx: null,// 旧字段：现在不再单独建整幅层，保留以免别处引用落空
+  baked: false,      // 三层是否已并入静态场景层（并入后每帧零开销）
+  t0: -1,            // 入场反光起始时刻（秒，performance.now 时基）
+  dur: 1.25,         // 反光扫完一遍的时长
+  done: false,       // 反光放完了：每帧立即返回
+  lastSnd: -1,       // 音效节流
+  ice: null,         // 冰面 + 蚀刻名字（交互时按 dig 场盖回去 = 露冰）
+  snow: null,        // 雪片层（堆起来的雪垄按 pile 场从这里取样，才有"一片片"的质感）
+  etch: null,        // 只有名字冰棱高光的薄层（砸开的冰坑里加对比，让名字更好读）
+  cov0: null,        // 场分辨率的初始雪覆盖（0~1），判定「点雪=推 / 点冰=碎」
+  cell: 4, cols: 0, rows: 0,   // 场网格由本节统一持有，15.11 直接沿用
+  top: 0, h: 0, iceH: 0,       // 冰层起点、可交互高度、实际铺到画布底的高度
+  box: null,         // 名字真实墨迹包围盒（屏幕坐标）
+  geom: null,        // 名字几何，给可读性探针独立复算字形遮罩用
+  patches: 0, cover: 0
 };
 
 // 稳定哈希 + 平滑值噪声：雪面的深浅不匀、沟边的毛刺都靠它，同一个位置每次重算结果一致
@@ -4052,9 +4062,10 @@ function snownameMask(nameW, nameH, fs, ky, padX, padY){
   return { cv: cv, mw: mw, mh: mh };
 }
 
-// 刻雪：字形遮罩 → 连续雪面高度场 → 法线 + 按月亮方向的 Lambert
-// 沟里露出深色的雪下地面，沟边一圈堆起亮白雪棱（棱偏向背光侧），边缘带拖拽毛边
-function snownameGroove(M, q, fs){
+// 冰里凿刻：字形遮罩 → 高度场 → 法线 + 按月亮方向的 Lambert
+// 槽底比周围冰更暗、槽边一条亮白冰棱、槽面附着冰屑 —— 一眼看得出刻在冰里，不是堆在面上。
+// 顺带输出「只有冰棱高光」的薄层：15.11 砸开冰坑时按 ck 场盖回去，坑里的名字立刻更好读。
+function snownameEtch(M, q, fs){
   var mw = M.mw, mh = M.mh, c = null, img = null;
   try {
     c = M.cv.getContext('2d');
@@ -4064,19 +4075,22 @@ function snownameGroove(M, q, fs){
   if (!img || !img.data || img.width !== mw || img.height !== mh ||
       img.data.length < mw*mh*4) return null;
 
-  var DEPTH = 7.8, RIDGE = 3.2, RGAIN = 4.6*q, SGAIN = 1.5*q, AMB = 0.34;
+  var DEPTH = 7.2, RIDGE = 4.4, RGAIN = 5.4*q, SGAIN = 1.75*q, AMB = 0.24;
   var LX = 0.42, LY = -0.62, LZ = 0.66;                    // 月亮在画面右上方
   var AWX = -LX, AWY = -LY, AWL = Math.sqrt(AWX*AWX + AWY*AWY) || 1;
-  AWX /= AWL; AWY /= AWL;                                  // 背光方向：推出来的雪往这边堆
-  // 「太糊」的主因就是原来那两趟盒模糊：fs≈140 时半径到 3，两趟下来过渡带宽到 8~10px，
-  // 笔画整个失焦，看着像炭笔洇开而不是刻出来的。现在只糊一次窄窗口，
-  // 靠 SHARP 把过渡带重新压回 1px 左右 —— 连续雪面留着，锐度也回来了。
-  var BLUR = fs >= 60 ? 2 : 1;                             // 只抹平矢量边的锯齿
-  var SHARP = 4.0;                                         // 边缘锐化：过渡带 5px → ~1.2px
-  var EDGE = Math.max(3, fs*0.05), LUMP = Math.max(7, fs*0.13);
-  var EDGEAMP = 0.68;                                      // 毛边位移幅度（原来 0.8 配 8~10px 宽过渡带会把整条边啃掉）
-  var NARROW = snownameCi(Math.round(fs/95), 1, 3);        // 沟槽往里收几像素，笔画之间留雪面
-  var COREA = 0.97, RIDGEA = 0.9, ALPHA = 0.96;
+  AWX /= AWL; AWY /= AWL;                                  // 背光方向：冰棱往迎光侧堆
+  // 冰是崩出来的、不是划出来的：毛边比刻雪短、锐化更狠，槽壁才利落。
+  var BLUR = fs >= 60 ? 2 : 1;                            // 只抹平矢量边的锯齿
+  var SHARP = 4.4;                                        // 过渡带压到 ~1px
+  var EDGE = Math.max(3, fs*0.042), LUMP = Math.max(6, fs*0.10);
+  var EDGEAMP = 0.50;
+  var NARROW = snownameCi(Math.round(fs/170), 0, 2);       // 槽芯只往里收一点点：收多了整条笔画
+                                                           // 就只剩一圈亮边、中间一道细线，看着像
+                                                           // "描了个轮廓"而不是"凿开了一道槽"
+  var GRAIN = Math.max(2, fs*0.020);                       // 冰屑颗粒尺度
+  var COREA = 1.0, RIDGEA = 0.95, ALPHA = 0.99;
+  // 冰的基色（和 snownameIce 渐变的中段对齐）与槽底色：槽必须比周围明显更暗
+  var BR = 58, BG = 112, BB = 146, DR = 10, DG = 36, DB = 58;
 
   var n = mw*mh, a = new Float32Array(n), tmp = new Float32Array(n);
   var cov = new Float32Array(n);
@@ -4084,36 +4098,43 @@ function snownameGroove(M, q, fs){
   var x, y, i, s, o, k;
   for (i = 0; i < n; i++) a[i] = img.data[i*4 + 3]/255;
   snownameBlur(a, mw, mh, BLUR, tmp);
-  // 毛边：只在边界附近按噪声把雪面来回推，把干净的矢量边打碎（只抖边，不啃笔画）。
-  // 粗一层是手指拖出来的长波起伏，细一层是雪粒崩掉的碎口，两层叠着才像手刻的。
+  // 毛边：只在边界附近按噪声把槽口来回崩碎（只抖边，不啃笔画）。粗一层是凿偏，细一层是冰口。
   for (y = 0; y < mh; y++)
     for (x = 0; x < mw; x++){
       i = y*mw + x; s = 4*a[i]*(1 - a[i]);
       if (s > 0.001) a[i] = clamp(a[i] + s*((snownameNoise(x, y, EDGE, 7.7) - 0.5)
-                    + (snownameNoise(x, y, EDGE*0.42, 21.3) - 0.5)*0.6)*EDGEAMP, 0, 1);
+                    + (snownameNoise(x, y, EDGE*0.34, 21.3) - 0.5)*0.7)*EDGEAMP, 0, 1);
     }
-  // 锐化：把过渡带压窄，笔画边缘才利落
   for (i = 0; i < n; i++) a[i] = clamp((a[i] - 0.5)*SHARP + 0.5, 0, 1);
-  // cov = 字形足迹（决定 alpha 和雪棱落在哪一圈）；a = 往里收过的沟槽本体（决定暗沟有多窄）
+  // cov = 字形足迹（决定 alpha 和冰棱落在哪一圈）；a = 往里收过的槽芯（决定暗槽有多窄）
   for (i = 0; i < n; i++) cov[i] = a[i];
   for (k = 0; k < NARROW; k++) snownameErode(a, mw, mh, tmp);
-  // 高度场：沟里压低，足迹外沿堆一圈又窄又亮的雪棱
+  // 高度场：槽芯压低，足迹外沿崩一圈又窄又亮的冰棱（棱偏在迎光一侧）
   for (y = 0; y < mh; y++)
     for (x = 0; x < mw; x++){
       i = y*mw + x;
       var gx = (cov[y*mw + snownameCi(x+1, 0, mw-1)] - cov[y*mw + snownameCi(x-1, 0, mw-1)])*0.5;
       var gy = (cov[snownameCi(y+1, 0, mh-1)*mw + x] - cov[snownameCi(y-1, 0, mh-1)*mw + x])*0.5;
       var gm = Math.sqrt(gx*gx + gy*gy), bias = 1;
-      if (gm > 1e-4) bias = clamp(0.34 + 1.22*((-gx/gm)*AWX + (-gy/gm)*AWY), 0, 1.7);
-      // 只留梯度最陡的那一圈（-0.22 起阈、1.7 增益）：雪棱才窄，不会和沟底糊成一片
-      rg[i] = clamp((gm*RGAIN - 0.22)*1.7, 0, 1)*(0.25 + 0.75*bias);
-      dep[i] = 0.58 + 0.50*snownameNoise(x, y, LUMP*1.7, 9.1)
-                    + 0.22*snownameNoise(x, y, LUMP*0.55, 13.7);   // 沟深不匀：手劲有轻有重，还有小块浅坑
+      if (gm > 1e-4) bias = clamp(0.28 + 1.34*((-gx/gm)*AWX + (-gy/gm)*AWY), 0, 1.8);
+      // 只留梯度最陡的那一圈（-0.18 起阈、2.0 增益）：冰棱才窄，不会和槽底糊成一片
+      rg[i] = clamp((gm*RGAIN - 0.18)*2.0, 0, 1)*(0.16 + 0.84*bias);
+      dep[i] = 0.55 + 0.55*snownameNoise(x, y, LUMP*1.6, 9.1)
+                    + 0.28*snownameNoise(x, y, LUMP*0.42, 13.7);   // 凿痕深浅不匀：手劲有轻有重
       h[i] = -DEPTH*dep[i]*a[i] + RIDGE*rg[i];
     }
-  // 着色：法线点乘月亮方向。点乘结果再除以 LZ，平面正好等于 1，
-  // 这样背光墙能压到 AMB（沟底更实）、迎光墙能过曝（雪棱更亮），明暗差才拉得开。
+  // 着色：法线点乘月亮方向。除以 LZ 让平面正好等于 1，背光壁压到 AMB、迎光壁过曝，明暗差才拉得开。
   var d = img.data;
+  var out = null, oc = null, hcv = null, hic = null, himg = null, hd = null;
+  try {
+    hcv = document.createElement('canvas');
+    hcv.width = mw; hcv.height = mh;
+    hic = hcv.getContext('2d');
+    himg = hic.createImageData(mw, mh);
+    if (!himg || !himg.data || himg.width !== mw || himg.height !== mh ||
+        himg.data.length < mw*mh*4){ himg = null; hd = null; }
+    else hd = himg.data;
+  } catch (e){ himg = null; hd = null; }
   for (y = 0; y < mh; y++)
     for (x = 0; x < mw; x++){
       i = y*mw + x;
@@ -4121,74 +4142,345 @@ function snownameGroove(M, q, fs){
       var ny = -(h[snownameCi(y+1, 0, mh-1)*mw + x] - h[snownameCi(y-1, 0, mh-1)*mw + x])*0.5*SGAIN;
       var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
       var diff = Math.max(0, (nx*LX + ny*LY + LZ*LZ)*nl)/LZ;
-      if (diff > 1.45) diff = 1.45;
+      if (diff > 1.5) diff = 1.5;
       var sh = AMB + (1 - AMB)*diff;
-      var mix = clamp((a[i]*dep[i] - 0.12)/0.74, 0, 1), ri = rg[i];
-      var cr = 232 + (34 - 232)*mix, cg = 242 + (52 - 242)*mix, cb = 252 + (86 - 252)*mix;
-      cr += (255 - cr)*ri*0.86; cg += (255 - cg)*ri*0.86; cb += (255 - cb)*ri*0.86;
+      // 凿到多深由"芯"和"足迹"里更足的那个决定：只认芯的话，笔画外圈那半像素宽的
+      // 边缘 alpha 低、颜色又几乎就是冰的基色，等于没刻 —— 客观量下来点亮率就卡在 0.84 上不去。
+      var drive = a[i] > cov[i]*0.72 ? a[i] : cov[i]*0.72;
+      var mix = clamp((drive*dep[i] - 0.05)/0.42, 0, 1), ri = rg[i];
+      // 槽底：从冰的基色压向更暗的凿口，再整体乘光照。冰是半透明的，槽不能涂成纯黑。
+      var cr = (BR + (DR - BR)*mix)*sh, cg = (BG + (DG - BG)*mix)*sh, cb = (BB + (DB - BB)*mix)*sh;
+      // 冰屑：高频噪声筛出的亮点，让槽面是"毛的"而不是"平涂的"
+      var gr = 0;
+      if (a[i] > 0.12){
+        var gv = snownameNoise(x, y, GRAIN, 31.7);
+        gr = gv > 0.78 ? clamp((gv - 0.78)*4.4*a[i], 0, 1) : 0;
+      }
+      cr += (232 - cr)*gr*0.52; cg += (246 - cg)*gr*0.52; cb += (255 - cb)*gr*0.52;
+      // 冰棱：又窄又亮，几乎纯白，是整片名字最"冰"的地方
+      cr += (255 - cr)*ri*0.94; cg += (255 - cg)*ri*0.94; cb += (252 - cb)*ri*0.88;
       o = i*4;
-      d[o]     = clamp(cr*sh, 0, 255);
-      d[o + 1] = clamp(cg*sh, 0, 255);
-      d[o + 2] = clamp(cb*sh, 0, 255);
+      d[o]     = clamp(cr, 0, 255);
+      d[o + 1] = clamp(cg, 0, 255);
+      d[o + 2] = clamp(cb, 0, 255);
       d[o + 3] = clamp(cov[i]*COREA + ri*RIDGEA, 0, 1)*ALPHA*255;
+      if (hd){
+        hd[o] = 255; hd[o + 1] = 255; hd[o + 2] = 252;
+        hd[o + 3] = clamp(ri*0.95 + gr*0.30, 0, 1)*255;
+      }
     }
-  var out = null, oc = null;
   try {
     out = document.createElement('canvas');
     out.width = mw; out.height = mh;
     oc = out.getContext('2d');
     if (!oc || !oc.putImageData) return null;
     oc.putImageData(img, 0, 0);
+    if (himg) hic.putImageData(himg, 0, 0);
   } catch (e) { return null; }
-  // 入场涟漪的落点：沿字形每隔一段取一个，只给装饰动画用，不参与本体可见性
+  // 入场反光的落点：沿字形每隔一段取一个，只给装饰动画用，不参与本体可见性
   var pts = [], colStep = Math.max(2, Math.round(mw/(150*q))), rowStep = Math.max(6, Math.round(9*q));
   for (x = 0; x < mw; x += colStep)
     for (y = 0; y < mh; y += rowStep)
       if (a[y*mw + x] > 0.55) pts.push({ x: x, y: y });
-  return { cv: out, pts: pts };
+  return { cv: out, hi: himg ? hcv : null, pts: pts };
 }
 
-// 沿字形边缘撒一团团被甩出来的小雪块：两三段弧拼的不规则团块 + 一点自己的小投影
-function snownameClumps(c, M, fs){
-  var mw = M.mw, mh = M.mh, d = null, k;
+// 冰岸路径：上沿那条噪声化的不规则线（dy 用来错开描阴影与亮边，画完要重新起一条路径）
+function snownameShore(c, pts, step, dy){
+  c.beginPath();
+  c.moveTo(0, pts[0] + dy);
+  for (var i = 1; i < pts.length; i++) c.lineTo(i*step, pts[i] + dy);
+}
+
+// 冰面本体：冷调渐变 + 冰内云斑 + 流纹 + 月面反光带与碎钻高光 + 本来就有的细小裂纹。
+// 只在 build 时画一次、烘进静态层，每帧零开销。
+function snownameIce(c, W, HH){
+  var i, k, x, o, step = 6, pts = [];
+  for (x = 0; x <= W + step; x += step)
+    pts.push(9 + 8*snownameNoise(x, 3.7, 86, 5.3) + 4.5*snownameNoise(x, 11.1, 27, 9.1)
+               + 2*snownameNoise(x, 5.5, 11, 17.3));
+  c.save();
+  snownameShore(c, pts, step, 0);
+  c.lineTo(W + step, HH); c.lineTo(0, HH); c.closePath();
+  c.clip();
+
+  var g = c.createLinearGradient(0, 0, 0, HH);
+  g.addColorStop(0, '#22506d'); g.addColorStop(0.28, '#2d6280');
+  g.addColorStop(0.62, '#3a7793'); g.addColorStop(1, '#48889f');
+  c.fillStyle = g; c.fillRect(0, 0, W, HH);
+
+  // 冰内云斑：两层低频噪声写成一张 48×10 的小图再整片放大，糊出冰里透出来的深浅
   try {
-    var mi = M.cv.getContext('2d').getImageData(0, 0, mw, mh);
-    if (mi && mi.data && mi.width === mw && mi.height === mh && mi.data.length >= mw*mh*4) d = mi.data;
-  } catch (e) { /* 拿不到遮罩就不撒雪块，绝不崩 */ }
-  if (!d) return;
-  var lim = Math.max(14, Math.round(34*fs/122)), rad = fs*0.026, cr = fs*0.0145;
-  var n = 0, tries = 0;
-  while (n < lim && tries < lim*60){
-    tries++;
-    var x = snownameVn(tries*3.11 + 5.5)*mw, y = snownameVn(tries*7.37 + 17.1)*mh;
-    var ix = snownameCi(x|0, 0, mw-1), iy = snownameCi(y|0, 0, mh-1);
-    if (d[(iy*mw + ix)*4 + 3] > 46) continue;               // 必须落在字外
-    var near = 0;
-    for (k = 0; k < 8; k++){
-      var an = k/8*TAU;
-      var jx = snownameCi((x + Math.cos(an)*rad)|0, 0, mw-1);
-      var jy = snownameCi((y + Math.sin(an)*rad)|0, 0, mh-1);
-      if (d[(jy*mw + jx)*4 + 3] > 120) near++;
+    var nw = 48, nh = 10;
+    var tc = document.createElement('canvas'); tc.width = nw; tc.height = nh;
+    var tx = tc.getContext('2d');
+    var tim = tx.createImageData(nw, nh);
+    if (tim && tim.data && tim.data.length >= nw*nh*4){
+      for (y = 0; y < nh; y++) for (x = 0; x < nw; x++){
+        var v = snownameNoise(x/nw*W, y/nh*HH, 120, 4.1)*0.62
+              + snownameNoise(x/nw*W, y/nh*HH, 44, 12.7)*0.38;
+        o = (y*nw + x)*4;
+        tim.data[o] = 152; tim.data[o+1] = 206; tim.data[o+2] = 236;
+        tim.data[o+3] = clamp((v - 0.40)*0.62, 0, 1)*255;
+      }
+      tx.putImageData(tim, 0, 0);
+      c.globalAlpha = 0.55; c.drawImage(tc, 0, 0, W, HH); c.globalAlpha = 1;
     }
-    if (near < 2 || near > 6) continue;                     // 贴着字形边，但不许压在字上
-    n++;
-    var r = cr*(0.45 + 0.95*snownameVn(tries*13.7 + 5.5));
-    c.save();
-    c.translate(x, y); c.rotate(snownameVn(tries*5.3 + 2.1)*TAU);
-    c.beginPath(); c.ellipse(-r*0.30, r*0.36, r*0.98, r*0.66, 0, 0, TAU);
-    c.fillStyle = 'rgba(96,124,160,.16)'; c.fill();
-    var lob = 2 + (snownameVn(tries*9.1) > 0.45 ? 1 : 0);
-    c.beginPath();
-    for (k = 0; k < lob; k++){
-      var an2 = k/lob*TAU + snownameVn(tries*17.3 + k)*0.7;
-      var rr = r*(0.60 + 0.55*snownameVn(tries*23.1 + k*3.3));
-      var ox = Math.cos(an2)*rr*0.45, oy = Math.sin(an2)*rr*0.45;
-      c.moveTo(ox + rr, oy); c.arc(ox, oy, rr, 0, TAU);
-    }
-    c.fillStyle = 'rgba(255,255,255,' + (0.34 + 0.24*snownameVn(tries*29.7)).toFixed(3) + ')';
-    c.fill();
-    c.restore();
+  } catch (e){ /* 拿不到像素就少一层云斑，绝不崩 */ }
+
+  // 冰的流纹：十几条几乎水平的长弧，一亮一暗交替，若隐若现
+  c.lineCap = 'round';
+  for (i = 0; i < 16; i++){
+    var yy = 14 + (HH - 20)*(i + snownameNoise(i*13.1, 7.7, 5, 2.3))/16;
+    var amp = 3 + 7*snownameNoise(i*7.3, 2.1, 3, 8.9);
+    c.beginPath(); c.moveTo(-20, yy);
+    for (x = 0; x <= W + 20; x += 60) c.lineTo(x, yy + Math.sin(x*0.006 + i)*amp*0.5);
+    c.strokeStyle = i % 3 ? 'rgba(196,232,250,.055)' : 'rgba(12,40,62,.075)';
+    c.lineWidth = 1 + 2.6*snownameNoise(i*3.7, 9.1, 4, 5.5);
+    c.stroke();
   }
+
+  // 月面反光：一条竖着的亮带 + 带上一串碎钻式横向高光，冰的"光泽"全靠这两样
+  var mx = (scenery && scenery.moon) ? scenery.moon.x : W*0.9;
+  var gg = c.createLinearGradient(mx - W*0.20, 0, mx + W*0.10, 0);
+  gg.addColorStop(0, 'rgba(174,222,248,0)');
+  gg.addColorStop(0.45, 'rgba(186,232,255,.16)');
+  gg.addColorStop(0.72, 'rgba(214,244,255,.10)');
+  gg.addColorStop(1, 'rgba(174,222,248,0)');
+  c.fillStyle = gg; c.fillRect(mx - W*0.20, 0, W*0.30, HH);
+  for (i = 0; i < 34; i++){
+    var fy = 8 + (HH - 12)*Math.pow(snownameVn(i*5.71 + 1.3), 1.35);
+    var fx = mx + (snownameVn(i*9.31 + 4.7) - 0.5)*W*0.16 + Math.sin(fy*0.05)*6;
+    var fw = 3 + 16*snownameVn(i*3.13 + 8.9);
+    var fa = (0.05 + 0.16*snownameVn(i*7.77 + 2.3))*(1 - fy/HH*0.45);
+    c.fillStyle = 'rgba(232,248,255,' + fa.toFixed(3) + ')';
+    c.beginPath(); c.ellipse(fx, fy, fw, Math.max(0.7, fw*0.13), 0, 0, TAU); c.fill();
+  }
+  // 斜向一道宽反光（天空倒影）
+  c.save();
+  c.translate(W*0.30, HH*0.42); c.rotate(-0.16);
+  var sg = c.createLinearGradient(0, -HH*0.5, 0, HH*0.5);
+  sg.addColorStop(0, 'rgba(190,230,250,0)');
+  sg.addColorStop(0.5, 'rgba(198,236,255,.075)');
+  sg.addColorStop(1, 'rgba(190,230,250,0)');
+  c.fillStyle = sg; c.fillRect(-W, -HH*0.5, W*2, HH);
+  c.restore();
+
+  // 本来就有的细小裂纹：暗线 + 重新起一条路径错开描的亮边，比 15.11 砸出来的浅得多
+  for (i = 0; i < 7; i++){
+    var ax = W*snownameVn(i*11.3 + 2.7), ay = 12 + (HH - 24)*snownameVn(i*6.7 + 5.1);
+    var aa = (snownameVn(i*3.9) - 0.5)*2.4, seg = 4 + Math.floor(snownameVn(i*8.1)*4);
+    var lxs = [], lys = [];
+    var lx = ax, ly = ay;
+    lxs.push(lx); lys.push(ly);
+    for (k = 0; k < seg; k++){
+      aa += (snownameVn(i*17.1 + k*3.3) - 0.5)*0.9;
+      var sl = 14 + 26*snownameVn(i*5.3 + k);
+      lx += Math.cos(aa)*sl; ly += Math.sin(aa)*sl*0.42;
+      lxs.push(lx); lys.push(ly);
+    }
+    c.beginPath(); c.moveTo(lxs[0], lys[0]);
+    for (k = 1; k < lxs.length; k++) c.lineTo(lxs[k], lys[k]);
+    c.strokeStyle = 'rgba(10,34,56,.20)'; c.lineWidth = 0.9; c.stroke();
+    c.beginPath(); c.moveTo(lxs[0] + 0.6, lys[0] + 1.0);
+    for (k = 1; k < lxs.length; k++) c.lineTo(lxs[k] + 0.6, lys[k] + 1.0);
+    c.strokeStyle = 'rgba(206,238,255,.13)'; c.lineWidth = 0.7; c.stroke();
+  }
+  c.restore();
+
+  // 岸线：先描一道压进冰面的浅影，再描一条亮白的冰沿
+  snownameShore(c, pts, step, 1.6);
+  c.strokeStyle = 'rgba(12,40,62,.26)'; c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke();
+  snownameShore(c, pts, step, 0);
+  c.strokeStyle = 'rgba(222,246,255,.46)'; c.lineWidth = 1.3; c.stroke();
+}
+
+// 一枚雪片瓦片：角度噪声出不规则轮廓（不是圆），穹顶高度场给凹陷与受光，边缘参差，
+// 外圈还有一道偏在背光侧的接触投影。12 枚瓦片反复用，靠旋转 / 缩放 / 透明度拉开差异。
+function snownamePatchTile(seed, R){
+  var S = Math.round(R*2 + 14);
+  if (!(S >= 8 && S <= 620)) return null;
+  var cv = null, c = null, im = null;
+  try {
+    cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    c = cv.getContext('2d');
+    if (!c || !c.createImageData) return null;
+    im = c.createImageData(S, S);
+  } catch (e) { return null; }
+  if (!im || !im.data || im.width !== S || im.height !== S || im.data.length < S*S*4) return null;
+  var d = im.data, cc = S*0.5;
+  var LX = 0.42, LY = -0.62, LZ = 0.62, GS = 1.7;
+  // 轮廓 = 两三瓣大起伏 + 一瓣中起伏 + 一点点高频。
+  // ⚠️ 高频那一项一定要压得很小（≤0.05）：调大就长成一朵雪花 / 一枚星芒，
+  // 看着像"贴上去的图标"而不是"地上的一片雪"。
+  var lob = 2 + (snownameVn(seed*3.7) > 0.4 ? 1 : 0);
+  var ph1 = snownameVn(seed*5.1)*TAU, ph2 = snownameVn(seed*7.9)*TAU, ph3 = snownameVn(seed*19.3)*TAU;
+  var wob = 0.13 + 0.11*snownameVn(seed*11.3);
+  var wob2 = 0.05 + 0.05*snownameVn(seed*23.7);
+  var fine = 0.028 + 0.022*snownameVn(seed*13.1);
+  var h = new Float32Array(S*S), gap = new Float32Array(S*S);
+  var x, y, i, o;
+  for (y = 0; y < S; y++)
+    for (x = 0; x < S; x++){
+      var dx = x - cc, dy = (y - cc)*1.16;                 // 斜着看：竖方向再压一点
+      var an = Math.atan2(dy, dx), dd = Math.sqrt(dx*dx + dy*dy);
+      var rr = R*(1 - wob - wob2*0.6
+                     + wob*Math.sin(an*lob + ph1)
+                     + wob2*Math.sin(an*(lob + 2) + ph2)
+                     + fine*Math.sin(an*7 + ph3));
+      if (rr < R*0.42) rr = R*0.42;
+      i = y*S + x;
+      gap[i] = dd - rr;
+      var t = 1 - dd/rr; if (t < 0) t = 0;
+      // 边缘的参差靠"波长约 R/3 的慢噪声"调制陡度，不是逐像素抖 —— 逐像素抖就是锯齿星芒
+      var rag = 0.72 + 0.28*snownameNoise(x, y, Math.max(4, R*0.34), seed*1.7 + 3.3);
+      var cut = t*3.0*rag; if (cut > 1) cut = 1;
+      h[i] = Math.pow(cut, 0.72);
+    }
+  for (y = 0; y < S; y++)
+    for (x = 0; x < S; x++){
+      i = y*S + x; o = i*4;
+      var hv = h[i];
+      if (hv > 0.004){
+        var xl = h[y*S + (x > 0 ? x - 1 : x)], xr = h[y*S + (x < S - 1 ? x + 1 : x)];
+        var yu = h[(y > 0 ? y - 1 : y)*S + x], yd = h[(y < S - 1 ? y + 1 : y)*S + x];
+        var nx = -(xr - xl)*0.5*GS, ny = -(yd - yu)*0.5*GS;
+        var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
+        var dp = nx*LX + ny*LY;
+        var diff = Math.max(0, (dp + LZ*LZ)*nl)/LZ;
+        if (diff > 1.5) diff = 1.5;
+        var base = 0.76 + 0.24*diff;
+        var cr = 176 + (255 - 176)*base, cg = 202 + (255 - 202)*base, cb = 226 + (255 - 226)*base;
+        // 背光一侧压成冷蓝：和 15.9 冰面、15.11 雪垄同一套明暗规矩
+        var back = clamp(-dp*nl, 0, 1);
+        cr -= (cr - 132)*back*0.52; cg -= (cg - 172)*back*0.52; cb -= (cb - 206)*back*0.38;
+        // 顶脊上迎光的那道更亮
+        var crest = clamp((hv - 0.62)*2.6, 0, 1)*clamp(diff - 0.92, 0, 1);
+        cr += (255 - cr)*crest*0.8; cg += (255 - cg)*crest*0.8; cb += (255 - cb)*crest*0.7;
+        d[o] = clamp(cr, 0, 255); d[o + 1] = clamp(cg, 0, 255); d[o + 2] = clamp(cb, 0, 255);
+        d[o + 3] = clamp(hv*1.22, 0, 1)*255;
+      } else {
+        // 接触投影：贴着轮廓外圈，且只落在背光一侧
+        var sd = gap[i];
+        if (sd > 0 && sd < R*0.40){
+          var side = -(dx*LX + dy*LY);
+          if (side > 0){
+            var sa = (1 - sd/(R*0.40))*0.30*clamp(side/(R*0.5), 0, 1);
+            d[o] = 20; d[o + 1] = 46; d[o + 2] = 74; d[o + 3] = clamp(sa, 0, 1)*255;
+          }
+        }
+      }
+    }
+  try { c.putImageData(im, 0, 0); } catch (e){ return null; }
+  return cv;
+}
+
+// 这一点是不是压在景物（拐杖糖 / 小冷杉 / 礼盒）上？雪片不许盖住它们。
+function snownameInZone(x, y, zones){
+  for (var i = 0; i < zones.length; i++){
+    var z = zones[i];
+    if (x > z.l - 6 && x < z.r + 6 && y > z.top - 6 && y < z.bot + 6) return true;
+  }
+  return false;
+}
+
+// 一片片雪：按低频密度噪声成片撒在冰面上，大小 / 朝向 / 透明度各不相同，
+// 留出露冰的空隙；撒到覆盖率达到 target 就停。同时把覆盖量溅进 cov0（场分辨率），
+// 15.11 靠它判断「这一点到底有没有雪」—— 点雪=推、点冰=碎。
+// iceTop 是冰层起点（比可交互带 bandTop 更高，好让冰岸落在名字上方），两者之差
+// 就是"层内 y"到"网格 y"的换算量，溅 cov0 时必须换算，否则覆盖场和画面错开几十像素。
+function snownamePatches(W, HH, iceTop, bandTop, cell, cols, rows, zones, target, nb){
+  var q = Math.max(1, Math.round(DPR || 1));
+  var c = offscreen(W*q, HH*q);
+  if (!c) return null;
+  var cov = new Float32Array(cols*rows), total = cols*rows;
+  var ys = iceTop - bandTop;
+  // 单片基准半径：HH 的 0.16、上限 26px。再大就会互相糊成一片连续毯，
+  // "一片片"这个要求就白做了（第一版取 0.30/44px，肉眼结果就是一地星芒）。
+  var TR = snownameCi(Math.round(HH*0.16), 11, 26);
+  var tiles = [], k;
+  for (k = 0; k < 12; k++){
+    var t = snownamePatchTile(k*7.31 + 1.7, TR*q);
+    if (t) tiles.push(t);
+  }
+  if (!tiles.length) return null;
+  var covered = 0, n = 0, tries = 0, maxTries = 14000;
+  while (tries < maxTries && covered < total*target){
+    tries++;
+    var px = snownameVn(tries*3.11 + 5.5)*W;
+    var py = snownameVn(tries*7.37 + 17.1)*HH;
+    // 疏密：两层密度噪声 → 成片聚集的地方 + 零星的地方；靠冰岸处稍加密，接住冰与雪坡的交界
+    var dens = snownameNoise(px, py, 168, 11.3)*0.62 + snownameNoise(px, py, 54, 27.7)*0.38;
+    if (py < HH*0.10) dens += (0.10 - py/HH)*1.1;
+    // 名字那一块要**故意撒得稀一点、小一点**：全盖死玩家就不知道要去推雪，一点不盖又没有发现的乐趣。
+    // u = 到名字框的带符号距离折算：框外 mg 像素以外 u=1（照常撒），框内 u→0（撒到六成、缩到七成）。
+    // ⚠️ 方向别写反：先前按"离外扩边界的距离"算，越往框中心 u 越大，打折只打在框边一圈。
+    // ⚠️ 幅度也别一次打满：框内压到 0.2 时 nameCover 直接掉到 0.04（等于没盖），
+    //    而且整带覆盖率永远够不到 target，撒片循环会一路跑满 maxTries、片数暴涨到 5584。
+    var scb = 1;
+    if (nb){
+      var mg = 26;
+      var dd0 = Math.min(Math.min(px - nb.l, nb.r - px), Math.min(py - nb.t, nb.b - py));
+      if (dd0 > -mg){
+        var u0 = clamp(-dd0/mg, 0, 1);
+        dens *= 0.78 + 0.22*u0;
+        scb = 0.86 + 0.14*u0;
+      }
+    }
+    if (snownameVn(tries*13.7 + 2.9) > dens*1.25 + 0.06) continue;
+    if (snownameInZone(px, iceTop + py, zones)) continue;
+    var sc = (0.32 + 1.15*snownameVn(tries*17.3 + 4.1))*(0.84 + 0.30*py/HH)*scb;
+    var R = TR*sc;
+    if (R < 5) continue;
+    var tile = tiles[(tries*7 + 3) % tiles.length], S = tile.width;
+    var al = 0.62 + 0.32*snownameVn(tries*23.1 + 6.7);
+    c.save();
+    c.globalAlpha = al;
+    c.translate(px, py);
+    c.rotate((snownameVn(tries*29.7 + 1.1) - 0.5)*1.4);
+    c.scale(sc, sc*(0.78 + 0.20*snownameVn(tries*31.3)));
+    c.drawImage(tile, -S/(2*q), -S/(2*q), S/q, S/q);      // 瓦片是设备像素，1:1 贴
+    c.restore();
+    n++;
+    var pyg = py + ys;                                     // 层内 y → 网格 y
+    // 名字框换算到网格坐标（溅 cov0 用的是网格），下面按"格子离名字框中心多远"打折覆盖量。
+    // 只降低撒片密度是不够的：框外的大片雪半径一大，照样把名字糊住了
+    //（实测 nameCover 只从 0.843 掉到 0.841）。必须直接在覆盖量上打折。
+    var nbl = nb ? nb.l : 0, nbr = nb ? nb.r : 0,
+        nbt = nb ? nb.t + ys : 0, nbb = nb ? nb.b + ys : 0, mgc = 20;
+    var i0 = Math.max(0, Math.floor((px - R)/cell)), i1 = Math.min(cols - 1, Math.ceil((px + R)/cell));
+    var j0 = Math.max(0, Math.floor((pyg - R)/cell)), j1 = Math.min(rows - 1, Math.ceil((pyg + R)/cell));
+    for (var j = j0; j <= j1; j++){
+      var cy = j*cell + cell*0.5;
+      for (var i = i0; i <= i1; i++){
+        var cxp = i*cell + cell*0.5;
+        var ddx = (cxp - px)/R, ddy = (cy - pyg)/(R*0.86);
+        var qq = ddx*ddx + ddy*ddy;
+        if (qq > 1.15) continue;
+        var fct = 1;
+        if (nb){
+          var dd1 = Math.min(Math.min(cxp - nbl, nbr - cxp), Math.min(cy - nbt, nbb - cy));
+          if (dd1 > -mgc) fct = 0.82 + 0.18*clamp(-dd1/mgc, 0, 1);
+        }
+        var idx = j*cols + i, before = cov[idx];
+        var nv = before + (1 - qq*0.72)*al*1.15*fct;
+        if (nv > 1) nv = 1;
+        cov[idx] = nv;
+        if (before < 0.35 && nv >= 0.35) covered++;
+      }
+    }
+  }
+  // 零星小片：不计覆盖，专门打碎空隙边缘，免得露冰的地方太"干净"
+  for (k = 0; k < 150; k++){
+    var sx = snownameVn(k*17.13 + 71.3)*W, sy = snownameVn(k*29.31 + 13.7)*HH;
+    if (snownameInZone(sx, iceTop + sy, zones)) continue;
+    var sr = 2.5 + 6*snownameVn(k*7.7 + 3.1);
+    c.globalAlpha = 0.24 + 0.30*snownameVn(k*11.7 + 9.3);
+    c.fillStyle = '#e6f3ff';
+    c.beginPath(); c.ellipse(sx, sy, sr, sr*0.62, snownameVn(k*5.3)*TAU, 0, TAU); c.fill();
+  }
+  c.globalAlpha = 1;
+  return { cv: c.__cv, cov: cov, cover: total > 0 ? covered/total : 0, n: n };
 }
 
 // 名字几何：宽度 → 字号 / 留白 / 透视压扁 / 层尺寸，并把层起点摆到「水平中心 = cx」上。
@@ -4254,19 +4546,37 @@ function snownameInkBox(M){
   return { l: lo, r: hi, t: t0, b: b0 };
 }
 
-// 启动与 resize 时重刻整片名字（只在 resize 做，不逐帧），并当场并入静态层
+// 启动与 resize 时重烘整片前景：冰面 → 冰蚀名字 → 一片片雪，三层一起并入静态层。
+// 只在 resize 做，不逐帧；顺带把 15.11 的场网格与初始覆盖 cov0 一起备好。
 function snownameBuild(){
   try {
     if (!P || !ctx) return;
-    // 可用带：树下礼物盒（含落地投影）之下、底部控制台面板之上
+    snowname.baked = false;
+    snowname.ice = null; snowname.snow = null; snowname.etch = null;
+    snowname.cov0 = null; snowname.box = null; snowname.geom = null;
+    snowname.pits = []; snowname.cv = null; snowname.cx = null;
+    snowname.patches = 0; snowname.cover = 0;
+    snowplayInvalidate();                       // 静态层重烘，动态场一起作废
+    // 可交互带：树下礼物盒（含落地投影）之下、底部控制台面板之上；冰面本体一直铺到画布底，
+    // 免得在控制台上方露出一条"冰到此为止"的横边。
     // 实测控制台面板上边缘：1280×900 在 H-148，800×600 在 H-138，所以 -10 的余量是安全的
     var consoleGuess = (W < 640) ? 176 : 152;
-    var bandTop = P.y + P.maxHalf*0.28 + 8;
-    var bandBot = H - consoleGuess - 10;
+    var bandTop = Math.round(P.y + P.maxHalf*0.28 + 8);
+    var bandBot = Math.round(H - consoleGuess - 10);
     var bandH = bandBot - bandTop;
-    if (bandH < 46){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
-    // 让开插在雪里的拐杖糖、小冷杉与礼物盒：纵向落进这条带的景物，不许被名字压到。
-    // 这里只收集景物自己的矩形（照 paintCane / paintBush / drawGift 的真实画法算）。
+    // 冰层起点比可交互带再往上抬 34px：冰岸那条不规则上沿必须落在名字**上方**，
+    // 否则岸线正好横切第一行字（第一版就是这样，「高」字头顶被啃掉一块）。
+    // 交互带和场网格仍然从 bandTop 起算，只有静态层多铺高一截。
+    var iceTop = Math.min(bandTop - 34, Math.round(P.y + P.potH + 10));
+    if (iceTop > bandTop - 8) iceTop = Math.max(0, bandTop - 8);
+    var iceH = H - iceTop;
+    if (bandH < 46 || iceH < 60){ return; }
+    // 场网格由本节持有、15.11 直接沿用：两套网格必须严格对齐，否则 cov0 和 dig 对不上号
+    var cell = 4;
+    var cols = Math.ceil(W/cell) + 1, rows = Math.ceil(bandH/cell) + 1;
+    if (cols < 4 || rows < 4 || cols > 900 || rows > 400) return;
+    // 让开插在雪里的拐杖糖、小冷杉与礼物盒：纵向落进这条带的景物，不许被名字压到，
+    // 也不许被雪片盖住。这里只收集景物自己的矩形（照 paintCane / paintBush / drawGift 的真实画法算）。
     // 拐杖糖的细杆和顶上的钩分开记：合成一个大矩形会白白吃掉十几像素的可用宽度。
     var oi, zones = [];
     if (scenery && scenery.canes){
@@ -4294,18 +4604,14 @@ function snownameBuild(){
     }
     var zt = [];
     for (oi = 0; oi < zones.length; oi++)
-      if (zones[oi].bot > bandTop && zones[oi].top < bandBot) zt.push(zones[oi]);
+      if (zones[oi].bot > bandTop && zones[oi].top < H) zt.push(zones[oi]);
     zones = zt;
 
     // —— 以树轴 P.x 为中心排布（别改回贴着避让区间左端排！）——
     // 树才是画面的视觉锚点，所以名字连四角涂鸦一起，水平中心对齐 P.x（树体原点 = 树的视觉中轴）。
-    // 以前是 ox = limL + padX 的左对齐：左边一根拐杖糖就能把整片名字顶到 x≈680，比树轴偏右 40px，
-    // 看着就是「没居中」。现在的顺序：
-    //   1) 以 P.x 为中心先排；
-    //   2) 压到景物就整体左右平移到最近的不相交位置（左右各试，平移量取最小）；
+    // 顺序：1) 以 P.x 为中心先排；2) 压到景物就整体左右平移到最近的不相交位置（左右各试，平移量取最小）；
     //   3) 平移超过 6px 才适度收窄宽度重排，宽度下限画面宽的 34%；
     //   4) 收到下限还放不下，就取平移最小的那一档（宁可轻擦一点，也不整体歪到一边去）。
-    // 涂鸦画在遮罩层里、左右对称，跟着整层一起平移，所以始终以树轴对称分布。
     var pick = null;
     for (var tw = 0; tw <= 11; tw++){
       var candW = W*(0.45 - tw*0.01);
@@ -4325,10 +4631,9 @@ function snownameBuild(){
     var nameW = pick.G.nameW, fsCss = pick.G.fsCss, padX = pick.G.padX, padY = pick.G.padY;
     var ysq = pick.G.ysq, nameH = pick.G.nameH;
     var layerX = pick.G.layerX + pick.sh, layerY = pick.G.layerY;
-    var ox = layerX + padX, oy = layerY + padY;
     var q = Math.max(1, Math.round(DPR || 1));
     var M = snownameMask(nameW*q, nameH*q, fsCss*q, ysq, padX*q, padY*q);
-    if (!M){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
+    if (!M) return;
     // 遮罩画好了，再按量出来的真实墨迹范围校一次居中与避让：字形的左右边距先前是估的，
     // 量出来才准 —— 估宽了会白白多平移几像素，估窄了会真压到景物。
     // 这次直接把「墨迹中心」按在 P.x 上（不是层中心），逐字抖动造成的那点不对称也一并抹掉。
@@ -4336,49 +4641,74 @@ function snownameBuild(){
     var G1 = { layerX: P.x - (IB.l + IB.r)/(2*q), inkL: IB.l/q, inkR: IB.r/q,
                inkT: layerY + IB.t/q, inkB: layerY + IB.b/q };
     var sh1 = snownameShift(G1, zones, W);
-    if (sh1 !== null){ layerX = G1.layerX + sh1; ox = layerX + padX; }
-    var GR = snownameGroove(M, q, fsCss*q);
-    if (!GR){ snowname.pits = []; snowname.cv = null; snowname.cx = null; return; }
-    // 一次性把整片刻字预渲染到离屏层，再并入已有静态场景层：之后每帧零新增开销，
-    // 而且名字始终是画好的，不依赖任何动画进度（截图、rAF 被节流的环境也一定能看见）。
-    var gc = null;
-    try { gc = GR.cv.getContext('2d'); } catch (e) { gc = null; }
-    if (gc) snownameClumps(gc, M, fsCss*q);                           // 雪块撒在刻字同一层里
-    var c = offscreen(W*q, H*q);
-    if (c){
-      c.drawImage(GR.cv, layerX, layerY, M.mw/q, M.mh/q);             // 1:1 设备像素贴回去
-      snowname.cv = c.__cv;
-      snownameCommit();
-    } else {
-      snowname.cv = null; snowname.cx = null;
-    }
-    // 涟漪落点：自左向右扫过，带一点自上而下的偏移，像一路刻过去
+    if (sh1 !== null) layerX = G1.layerX + sh1;
+    var GR = snownameEtch(M, q, fsCss*q);
+    if (!GR) return;
+    // 层 1 + 层 3：先画冰面本体，再把蚀刻名字按 1:1 设备像素贴进冰里
+    // （蚀刻层的 y 要按 iceTop 换算 —— 冰层是从 iceTop 起铺的，不是从 bandTop）
+    var ic = offscreen(W*q, iceH*q);
+    if (!ic) return;
+    snownameIce(ic, W, iceH);
+    ic.drawImage(GR.cv, layerX, layerY - iceTop, M.mw/q, M.mh/q);
+    // 冰棱薄层：只含名字的高光，砸开的冰坑里按 ck 场盖回去，名字立刻更好读
+    var ec = offscreen(W*q, iceH*q);
+    if (ec && GR.hi) ec.drawImage(GR.hi, layerX, layerY - iceTop, M.mw/q, M.mh/q);
+    else ec = null;
+    // 层 2：一片片雪（同时溅出 cov0）。初始覆盖定 0.72：
+    // 再低就"一片片的雪"变成稀稀拉拉几团、地面还是冰为主，看不出"盖着名字"；
+    // 再高就盖成连续雪毯、回到用户说的那块"感觉不对"的东西上去了。
+    // 0.72 留得住 28% 的露冰空隙，名字也还剩边缘能隐约辨出。
+    var snb = { l: layerX, r: layerX + IB.r/q,
+                t: layerY - iceTop + IB.t/q, b: layerY - iceTop + IB.b/q };
+    var sn = snownamePatches(W, iceH, iceTop, bandTop, cell, cols, rows, zones, 0.72, snb);
+    if (!sn) return;
+    snowname.ice = ic.__cv;
+    snowname.etch = ec ? ec.__cv : null;
+    snowname.snow = sn.cv;
+    snowname.cov0 = sn.cov;
+    snowname.cover = sn.cover;
+    snowname.patches = sn.n;
+    snowname.cell = cell; snowname.cols = cols; snowname.rows = rows;
+    snowname.top = iceTop; snowname.h = bandH; snowname.iceH = iceH;
+    snowname.box = { l: layerX + IB.l/q, r: layerX + IB.r/q,
+                     t: layerY + IB.t/q, b: layerY + IB.b/q };
+    snowname.geom = { fs: fsCss, ysq: ysq, padX: padX, padY: padY, nameW: nameW, nameH: nameH,
+                      layerX: layerX, layerY: layerY, mw: M.mw/q, mh: M.mh/q, q: q,
+                      mask: M.cv };            // 遮罩留着：可读性探针要拿它和冰面像素对一遍
+    // 入场反光的落点：自左向右扫过，像月光在冰面上一路滑过去
     var pits = [], i;
-    for (i = 0; i < GR.pts.length; i++){
+    for (i = 0; i < GR.pts.length; i++)
       pits.push({ x: layerX + GR.pts[i].x/q, y: layerY + GR.pts[i].y/q,
-                  r: fsCss*0.055, sd: i*7.13 + 3.7, spk: false });
-    }
+                  r: fsCss*0.055, sd: i*7.13 + 3.7 });
     pits.sort(function(a, b){ return (a.x + a.y*0.14) - (b.x + b.y*0.14); });
     snowname.pits = pits;
-  } catch (e) { snowname.pits = []; snowname.cv = null; snowname.cx = null; }
+    snownameCommit();
+  } catch (e) {
+    snowname.ice = null; snowname.snow = null; snowname.etch = null; snowname.cov0 = null;
+    snowname.pits = []; snowname.cv = null; snowname.cx = null; snowname.baked = false;
+  }
 }
 
-// 把预渲染好的整片名字并入已有静态场景层 bgCanvas；并入成功后每帧不再有任何新增绘制
+// 把烘好的冰面（含蚀刻名字）与一片片雪按顺序并入已有静态场景层 bgCanvas；
+// 并入成功后每帧不再有任何新增绘制，静止画面与改动前逐像素一致。
 function snownameCommit(){
-  if (!snowname.cv) return;
+  if (!snowname.ice || !bgCanvas) return;
   try {
-    if (bgCanvas && bgCanvas.getContext){
-      // bc 的变换是 DPR 倍，按逻辑尺寸 W×H 画正好铺满整张 bgCanvas
-      var bc = bgCanvas.getContext('2d');
-      if (bc && bc.drawImage){ bc.save(); bc.drawImage(snowname.cv, 0, 0, W, H); bc.restore(); }
+    // bc 的变换是 DPR 倍，按逻辑尺寸画正好 1:1 对上设备像素
+    var bc = bgCanvas.getContext('2d');
+    if (bc && bc.drawImage){
+      bc.save();
+      bc.drawImage(snowname.ice, 0, snowname.top, W, snowname.iceH);
+      if (snowname.snow) bc.drawImage(snowname.snow, 0, snowname.top, W, snowname.iceH);
+      bc.restore();
+      snowname.baked = true;
     }
-  } catch (e) { /* 静态层不可用就放弃名牌，绝不连累主场景 */ }
-  if (bgCanvas) snowname.baked = true;
+  } catch (e) { /* 静态层不可用就放弃这片冰，绝不连累主场景 */ }
   snowname.cv = null; snowname.cx = null;
 }
 
-// 每帧入口：名字本体已在 build 时并入静态层，这里只剩「入场涟漪」这一层纯装饰叠加。
-// 涟漪走完（或压根没机会走）就置 done，之后每帧只多一个布尔判断，零开销。
+// 每帧入口：三层已在 build 时并入静态层，这里只剩「入场冰面反光」这一层纯装饰叠加。
+// 反光走完（或压根没机会走）就置 done，之后每帧只多一个布尔判断，零开销。
 function snownameDraw(){
   if (snowname.done || !snowname.baked || !snowname.pits.length) return;
   var now = snownameNow();
@@ -4386,20 +4716,21 @@ function snownameDraw(){
   var el = now - snowname.t0, total = snowname.pits.length;
   if (el >= snowname.dur + 0.4){ snowname.done = true; return; }
   if (el < 0) return;
-  // 按笔画顺序，在「当前刚踩下的那只脚」附近点一圈极淡的雪光
+  // 按笔画顺序，在「当前刚扫到的那一处」点一圈极淡的冷光：像月光在冰上滑过去，
+  // 顺带把被雪盖住的名字位置先暗示一下 —— 玩家才知道该去哪儿推雪。
   var head = clamp(Math.floor(el/snowname.dur*total), 0, total - 1);
-  for (var k = -2; k <= 6; k++){
+  for (var k = -2; k <= 5; k++){
     var idx = head + k;
     if (idx < 0 || idx >= total) continue;
-    var f = 1 - Math.abs(k)/7;
-    var p = snowname.pits[idx], rr = p.r*2.6;
+    var f = 1 - Math.abs(k)/6;
+    var p = snowname.pits[idx], rr = p.r*2.4;
     var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rr);
-    g.addColorStop(0, 'rgba(255,255,255,' + (0.55*f).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
+    g.addColorStop(0, 'rgba(226,246,255,' + (0.40*f).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(226,246,255,0)');
     ctx.save(); ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, TAU); ctx.fill(); ctx.restore();
   }
-  // 极轻的雪落音：复用 audio.noise（内部已按 ready / soundOn 兜底），节流播放，绝不新建 AudioContext
+  // 极轻的冰面风声：复用 audio.noise（内部已按 ready / soundOn 兜底），节流播放，绝不新建 AudioContext
   if (el < snowname.dur && now - snowname.lastSnd > 0.14){
     snowname.lastSnd = now;
     audio.noise(0.05, 0.015);
@@ -4835,60 +5166,64 @@ function wishfwSoundForm(){
   audio.bell(2637, 0.16, 0.13, 0.42);
 }
 
-/* ---------------------------- 15.11 雪地玩法「推雪 / 冰裂 / 自愈」（snowplay） ---------------------------- */
-/* 本节全部为新增：标识符一律 snowplay 前缀，15.9 的静态刻字管线一个字节都没动。
- * 前景雪地上多了三层玩法：按住拖能把雪推向两侧（浅槽 + 两侧雪脊，拖过的地方字被新雪埋住）、
- * 快点或快划能把雪下的冰面震裂（折线裂纹 + 分叉 + 棱角碎冰屑）、所有痕迹几秒内自己平复回原样。
- *   1) 可变形场：覆盖整条前景雪带的低分辨率网格（格子 8 CSS px），每格六个量——
- *      dig（被挖走的雪）/ pile（堆起来的雪脊）/ cover（被新雪埋住的程度）/
- *      pushX,pushY（雪被推走的方向与强度）/ ck（冰面碎裂程度）。
+/* ---------------------------- 15.11 冰地玩法「推雪 / 砸冰 / 自愈」（snowplay） ---------------------------- */
+/* 本节全部归在 snowplay 前缀下。前景冰地上三层玩法：鼠标 / 手指划过把雪片推向两侧堆成雪垄、
+ * 露出冰和刻在冰里的名字；点在**已经露出的**冰上砸出放射状裂纹；所有痕迹几秒内自己平复回原样。
+ *   1) 可变形场：网格沿用 15.9 烘 cov0 时那套（cell / cols / rows 由 snowname 持有，两套必须对齐），
+ *      每格四个量 —— dig（本格雪被推走了几成）/ pile（从别处推过来堆起的量）/
+ *      wet（刚扫开的水光，慢慢和一直露着的趋同）/ ck（冰面碎裂程度）。
+ *      推雪是**守恒**的：一格最多只能推走它自己有的那么多，堆出去的量按 dig*cov0 算，
+ *      所以是"推开"而不是"擦除"，在本来就露着的冰上拖也堆不出雪来。
  *      每帧只做「3 抽头可分离模糊（= 雪自己往低处流）+ 指数衰减」，格子总数两三千，
  *      完全静止时第一行就 return。
- *   2) 渲染走「低分辨率场 → putImageData → 整片双线性放大」：
- *      三张 cols×rows 小图（埋字遮罩 / 受光 / 阴影）每帧各写一次像素，
- *      放大后就是柔滑的雪面起伏，全程零渐变、零对象新建。
- *   3) 「埋住刻字」用的是真·回填：boot 之后闲时重画一张不含名字的静态层存下来
- *      （buildBackdrop 是确定性的，紧接着 snownameBuild 把名字原样烘回去，画面不变），
- *      交互时按 cover 场把这张干净雪面淡淡盖回去 —— 字不是被擦掉，是被新雪埋住；
- *      cover 衰减完，字就一点一点重新露出来，露完和没碰过逐像素一致。
- *   4) 裂纹与碎冰屑都是定长池（8 处裂纹 / 96 粒碎屑），播放时只改数值不新建对象。
+ *   2) 渲染走「低分辨率场 → putImageData → 双线性放大」，而且只放大脏矩形：
+ *      dig 场当遮罩把 15.9 的冰面层（含蚀刻名字）盖回去 = 露冰；
+ *      pile 场当遮罩从 15.9 的雪片层取样 = 堆出来的雪垄带"一片片"的质感，不是一条白糊；
+ *      再由 pile/dig 合成高度场算一次法线，同一张小图里按坡向写暖白受光 / 冷蓝背光；
+ *      wet 场把冰面再叠一遍 lighter = 刚扫开的地方更亮；ck 场把冰棱薄层盖回去 = 坑里名字更清楚。
+ *      四张遮罩共用一张临时层逐趟合成，全程零渐变新建、零对象新建。
+ *   3) 点雪还是点冰，看的是 cov0：那一点剩的雪（初始覆盖 × 还没推走的比例）低于 SP_ICE_MAX
+ *      才算"已经露出的冰"，才允许砸；否则走推雪分支。这条区分很重要 —— 否则玩家永远打不到冰。
+ *   4) 裂纹与碎冰都是定长池（8 处裂纹 / 96 粒碎冰），播放时只改数值不新建对象。
  *   5) 脏标记 snowplay.dirty：场、裂纹、碎屑全归零就置 false，
  *      此后每帧只多一次布尔判断，静态画面与改动前完全相同。
- *   6) 事件在 body 的捕获阶段接管，只有「落在前景雪带、且不在树上 / 不在景物上 /
+ *   6) 事件在捕获阶段接管，只有「落在前景雪带、且不在树上 / 不在景物上 /
  *      不在礼盒上」的按下才会被截走，其余一律原样放行给 onPointerDown，
  *      所以挂饰品、拖灯带、长按拆除、点星星、拆礼盒全部照旧。 */
 
 var SP_CELL = 4;                                   // 场格子边长（CSS 像素，和指腹宽度一个量级）
 var SP_CRACKS = 8, SP_BRANCH = 14, SP_PTV = 13;    // 裂纹池：几处 / 每处几条折线 / 每条几个顶点
 var SP_CHIPS = 96;                                 // 碎冰屑池容量
+var SP_SPK = 10;                                   // 每处裂纹坑里撒几粒碎冰渣
+var SP_ICE_MAX = 0.26;                             // 那一点剩的雪低于这个数才算"露出的冰"，才允许砸
 
 var snowplay = {
-  cols: 0, rows: 0, top: 0, bot: 0, bh: 0,
-  dig: null, pile: null, cover: null, pushX: null, pushY: null, ck: null, tmp: null,
-  dragX: null, dragY: null,                      // 手指运动方向与力度（用来把底下的刻字「拖歪」）
+  cols: 0, rows: 0, top: 0, bot: 0, bh: 0, cell: SP_CELL,
+  dig: null, pile: null, wet: null, ck: null, tmp: null,
   i0: 0, i1: -1, j0: 0, j1: -1,                    // 有痕迹的格子范围（只放大这一块）
   dirty: false, draws: 0, energy: 0, frozen: false,
   act: { on: false, id: -1, x: 0, y: 0, t0: 0, moved: 0, last: 0, lastCrk: 0, crkX: 0, crkY: 0 },
   snd: -1,
-  clean: null, cleanFail: false,
-  ghost: null,                                   // 由 snowname.pits 预渲染的「字的虚影」，用来拖歪
-  mskCv: null, mskCx: null, gskCv: null, gskCx: null,
-  covCv: null, covCx: null, covImg: null,
-  litCv: null, litCx: null, litImg: null,
-  shdCv: null, shdCx: null, shdImg: null,
+  scr: null, scrCx: null,                          // 脏矩形合成用的唯一一张临时层，逐趟复用
+  digCv: null, digCx: null, digImg: null,
+  pileCv: null, pileCx: null, pileImg: null,
+  ckCv: null, ckCx: null, ckImg: null,
+  shlCv: null, shlCx: null, shlImg: null,          // 雪垄明暗：同一张图里按坡向写暖白 / 冷蓝
   zones: null, w: 0, h: 0, dpr: 0
 };
 
-// 裂纹池（定长，一次分配）
+// 裂纹池（定长，一次分配）：折线顶点 + 坑里那圈碎冰渣的偏移
 var snowplayCrk = {
   on: new Uint8Array(SP_CRACKS),
   x: new Float32Array(SP_CRACKS), y: new Float32Array(SP_CRACKS),
   t: new Float32Array(SP_CRACKS), life: new Float32Array(SP_CRACKS),
-  nb: new Uint8Array(SP_CRACKS),
+  nb: new Uint8Array(SP_CRACKS), r: new Float32Array(SP_CRACKS),
   n: new Uint8Array(SP_CRACKS*SP_BRANCH),
   wd: new Float32Array(SP_CRACKS*SP_BRANCH),
   pts: new Float32Array(SP_CRACKS*SP_BRANCH*SP_PTV*2),
-  tv: new Float32Array(SP_CRACKS*SP_BRANCH*SP_PTV)
+  tv: new Float32Array(SP_CRACKS*SP_BRANCH*SP_PTV),
+  sx: new Float32Array(SP_CRACKS*SP_SPK), sy: new Float32Array(SP_CRACKS*SP_SPK),
+  sr: new Float32Array(SP_CRACKS*SP_SPK), sa: new Float32Array(SP_CRACKS*SP_SPK)
 };
 // 碎冰屑池（定长多边形，带棱角，不是圆点）
 var snowplayChp = {
@@ -4905,81 +5240,78 @@ var snowplayChp = {
 
 // 逐帧只查表取色，不拼字符串（避免每帧新建对象）
 var snowplayCrkA = [], snowplayCrkH = [], snowplayCrkF = [], snowplayChpA = [], snowplayChpW = [], snowplayChpD = [];
+var snowplayPitA = [], snowplaySpkA = [], snowplayCrkL = [];
 for (var spk = 0; spk < 12; spk++){
   var spa = spk/11;
-  snowplayCrkA[spk] = 'rgba(16,38,62,' + (spa*0.82).toFixed(3) + ')';
-  snowplayCrkH[spk] = 'rgba(255,255,255,' + (spa*0.58).toFixed(3) + ')';
+  snowplayCrkA[spk] = 'rgba(14,36,58,' + (spa*0.52).toFixed(3) + ')';
+  snowplayCrkH[spk] = 'rgba(240,252,255,' + (spa*0.94).toFixed(3) + ')';
+  snowplayCrkL[spk] = 'rgba(206,236,252,' + (spa*0.13).toFixed(3) + ')';
   snowplayCrkF[spk] = 'rgba(216,242,255,' + (spa*0.34).toFixed(3) + ')';
-  snowplayChpA[spk] = 'rgba(200,232,255,' + (spa*0.96).toFixed(3) + ')';
+  snowplayChpA[spk] = 'rgba(196,232,255,' + (spa*0.96).toFixed(3) + ')';
   snowplayChpW[spk] = 'rgba(255,255,255,' + (spa*0.98).toFixed(3) + ')';
-  snowplayChpD[spk] = 'rgba(58,96,138,' + (spa*0.75).toFixed(3) + ')';
+  snowplayChpD[spk] = 'rgba(48,86,126,' + (spa*0.78).toFixed(3) + ')';
+  snowplayPitA[spk] = 'rgba(216,240,253,' + (spa*0.26).toFixed(3) + ')';
+  snowplaySpkA[spk] = 'rgba(240,251,255,' + (spa*0.88).toFixed(3) + ')';
 }
 var snowplayWet = 'rgba(112,148,190,.20)';
 
 /* ---------- 场地与场数组 ---------- */
+// 网格沿用 15.9 烘 cov0 时那套：cell / cols / rows 一律从 snowname 取，绝不自己另算一套，
+// 否则 dig 场和初始覆盖场错开半格，「点雪=推 / 点冰=碎」就会判到隔壁格子去。
 function snowplayLayout(){
   if (!P) return false;
   var consoleGuess = (W < 640) ? 176 : 152;
   snowplay.top = Math.round(P.y + P.maxHalf*0.28 + 8);
   snowplay.bot = Math.round(H - consoleGuess - 10);
   snowplay.bh = snowplay.bot - snowplay.top;
-  if (snowplay.bh < 40){ snowplay.cols = 0; snowplay.rows = 0; return false; }
-  var cols = Math.ceil(W/SP_CELL) + 1, rows = Math.ceil(snowplay.bh/SP_CELL) + 1;
-  if (cols < 4 || rows < 4 || cols > 900 || rows > 400){ snowplay.cols = 0; return false; }
-  if (cols !== snowplay.cols || rows !== snowplay.rows){
-    var n = cols*rows;
-    snowplay.cols = cols; snowplay.rows = rows;
+  var cols = snowname.cols, rows = snowname.rows;
+  if (snowplay.bh < 40 || !cols || !rows || !snowname.cov0 || !snowname.ice){
+    snowplay.cols = 0; snowplay.rows = 0; return false;
+  }
+  snowplay.cell = snowname.cell;
+  snowplay.cols = cols; snowplay.rows = rows;
+  var n = cols*rows;
+  if (!snowplay.dig || snowplay.dig.length !== n){
     snowplay.dig = new Float32Array(n);
     snowplay.pile = new Float32Array(n);
-    snowplay.cover = new Float32Array(n);
-    snowplay.pushX = new Float32Array(n);
-    snowplay.pushY = new Float32Array(n);
+    snowplay.wet = new Float32Array(n);
     snowplay.ck = new Float32Array(n);
-    snowplay.dragX = new Float32Array(n);
-    snowplay.dragY = new Float32Array(n);
     snowplay.tmp = new Float32Array(n);
     snowplayMakeFieldLayers();
   }
   snowplay.i0 = 0; snowplay.i1 = -1; snowplay.j0 = 0; snowplay.j1 = -1;
   snowplayBuildZones();
-  return !!snowplay.covImg;
+  return !!snowplay.digImg;
 }
 
-// 三张低分辨率小图（埋字遮罩 / 受光 / 阴影）+ 一张全带宽的遮罩合成层
+// 四张 cols×rows 小图（露冰 / 堆雪 / 碎裂 三张纯遮罩 + 一张雪垄明暗与水光，后者逐帧写 RGB）
+// 外加一张和可交互带同尺寸的临时层，几趟合成共用它。小图一共不到 40KB。
 function snowplayMakeFieldLayers(){
   var cols = snowplay.cols, rows = snowplay.rows;
   try {
-    var mk = function(){
+    var mk = function(r, g, b){
       var cv = document.createElement('canvas');
       cv.width = cols; cv.height = rows;
       var c = cv.getContext('2d');
       if (!c || !c.putImageData || !c.createImageData) return null;
       var im = c.createImageData(cols, rows);
       if (!im || !im.data || im.width !== cols || im.height !== rows || im.data.length < cols*rows*4) return null;
-      // RGB 一次写好，逐帧只改 alpha
       var d = im.data, o;
-      for (o = 0; o < d.length; o += 4){ d[o] = 255; d[o+1] = 255; d[o+2] = 255; d[o+3] = 0; }
+      for (o = 0; o < d.length; o += 4){ d[o] = r; d[o+1] = g; d[o+2] = b; d[o+3] = 0; }
       return { cv: cv, cx: c, im: im };
     };
-    var a = mk(), b = mk(), e = mk();
-    if (!a || !b || !e){ snowplay.covImg = null; return; }
-    snowplay.covCv = a.cv; snowplay.covCx = a.cx; snowplay.covImg = a.im;
-    snowplay.litCv = b.cv; snowplay.litCx = b.cx; snowplay.litImg = b.im;
-    snowplay.shdCv = e.cv; snowplay.shdCx = e.cx; snowplay.shdImg = e.im;
-    // 阴影层偏冷蓝（和雪丘背光面的 #93b4d3 一路），高光层偏暖白（新雪）
-    var ld = snowplay.litImg.data, sd = snowplay.shdImg.data, o2;
-    for (o2 = 0; o2 < ld.length; o2 += 4){
-      ld[o2] = 255; ld[o2+1] = 253; ld[o2+2] = 245;
-      sd[o2] = 112; sd[o2+1] = 150; sd[o2+2] = 194;
-    }
-    var mq = Math.max(1, Math.round(DPR || 1));
-    var m = offscreen(W*mq, snowplay.bh*mq);
-    if (m && m.__cv){ snowplay.mskCv = m.__cv; snowplay.mskCx = m; }
-    else { snowplay.mskCv = null; snowplay.mskCx = null; }
-    var g2 = offscreen(W*mq, snowplay.bh*mq);
-    if (g2 && g2.__cv){ snowplay.gskCv = g2.__cv; snowplay.gskCx = g2; }
-    else { snowplay.gskCv = null; snowplay.gskCx = null; }
-  } catch (err){ snowplay.covImg = null; }
+    var a = mk(255,255,255), b = mk(255,255,255),
+        f = mk(255,255,255), s = mk(244,251,255);
+    if (!a || !b || !f || !s){ snowplay.digImg = null; return; }
+    snowplay.digCv = a.cv; snowplay.digCx = a.cx; snowplay.digImg = a.im;
+    snowplay.pileCv = b.cv; snowplay.pileCx = b.cx; snowplay.pileImg = b.im;
+    snowplay.ckCv = f.cv; snowplay.ckCx = f.cx; snowplay.ckImg = f.im;
+    snowplay.shlCv = s.cv; snowplay.shlCx = s.cx; snowplay.shlImg = s.im;
+    var q = Math.max(1, Math.round(DPR || 1));
+    var t = offscreen(W*q, (snowplay.bot - snowplay.top)*q);
+    if (t && t.__cv){ snowplay.scr = t.__cv; snowplay.scrCx = t; }
+    else { snowplay.scr = null; snowplay.scrCx = null; }
+  } catch (err){ snowplay.digImg = null; }
 }
 
 // 雪带里被景物占住的方块（拐杖糖 / 小冷杉 / 树下礼盒），这些地方不抢来推雪
@@ -5016,7 +5348,7 @@ function snowplayBlocked(x, y){
   return false;
 }
 
-// 这一点归不归雪地玩法？（只在前景雪带内抢，树上 / 礼盒上 / 景物上一律放行）
+// 这一点归不归冰地玩法？（只在前景雪带内抢，树上 / 礼盒上 / 景物上一律放行）
 function snowplayTake(x, y){
   if (!snowplay.cols && !snowplayLayout()) return false;
   if (!snowplay.cols) return false;
@@ -5033,60 +5365,29 @@ function snowplayTake(x, y){
   return true;
 }
 
-// 闲时把「不含刻字的干净雪面」存一份下来，用来做「被雪埋住 / 重新露出」
-function snowplayEnsure(){
-  if (snowplay.clean || snowplay.cleanFail) return;
-  try {
-    if (!bgCanvas || !snowname.baked) { snowplay.cleanFail = true; return; }
-    if (typeof buildBackdrop !== 'function' || typeof snownameBuild !== 'function') { snowplay.cleanFail = true; return; }
-    var q = Math.max(1, Math.round(DPR || 1));
-    var withName = bgCanvas, before = snowname.pits.length;
-    buildBackdrop();                                  // 确定性重画：此刻 bgCanvas 没有名字
-    var base = bgCanvas;
-    var c = offscreen(W*q, H*q);
-    if (!base || !c || !c.drawImage){
-      bgCanvas = withName; snowplay.cleanFail = true; return;
+// 那一点**现在**还剩多少雪 = 初始覆盖 × 还没被推走的比例。
+// 取 3×3 里最大的那个：指尖压在雪片边上时不至于误判成冰。
+function snowplaySnowAt(x, y){
+  var cell = snowplay.cell, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var cov0 = snowname.cov0, dig = snowplay.dig;
+  if (!cov0 || !dig) return 0;
+  var ci = Math.round(x/cell), cj = Math.round((y - top)/cell), best = 0;
+  for (var j = cj - 1; j <= cj + 1; j++){
+    if (j < 0 || j >= rows) continue;
+    var row = j*cols;
+    for (var i = ci - 1; i <= ci + 1; i++){
+      if (i < 0 || i >= cols) continue;
+      var s = cov0[row + i]*(1 - dig[row + i]);
+      if (s > best) best = s;
     }
-    c.drawImage(base, 0, 0, W, H);
-    snownameBuild();                                  // 立刻把名字原样烘回去，画面与之前一致
-    if (before > 0 && snowname.pits.length === 0){
-      bgCanvas = withName; snowplay.cleanFail = true; return;
-    }
-    snowplay.clean = c.__cv;
-    snowplayBuildGhost();
-  } catch (e){ snowplay.clean = null; snowplay.cleanFail = true; }
-}
-
-// 用入场涟漪那批落点（就在字形沟槽里）预渲染一份「字的虚影」：
-// 推雪时把它顺着手指方向错开几像素盖上去，底下的刻字看起来就是被拖歪了，而不是被擦掉。
-function snowplayBuildGhost(){
-  try {
-    snowplay.ghost = null;
-    if (!snowname.pits || snowname.pits.length < 8) return;
-    var q = Math.max(1, Math.round(DPR || 1));
-    var spr = offscreen(64, 64);                      // 一枚软边小圆斑，只建一次
-    if (!spr || !spr.__cv) return;
-    var gr = spr.createRadialGradient(32, 32, 2, 32, 32, 30);
-    gr.addColorStop(0, 'rgba(30,52,82,0.62)');
-    gr.addColorStop(0.55, 'rgba(30,52,82,0.30)');
-    gr.addColorStop(1, 'rgba(30,52,82,0)');
-    spr.fillStyle = gr; spr.fillRect(0, 0, 64, 64);
-    var c = offscreen(W*q, snowplay.bh*q);
-    if (!c || !c.__cv) return;
-    c.clearRect(0, 0, W, snowplay.bh);
-    for (var i = 0; i < snowname.pits.length; i++){
-      var p = snowname.pits[i], rr = p.r*1.5;
-      c.drawImage(spr.__cv, p.x - rr, p.y - snowplay.top - rr, rr*2, rr*2);
-    }
-    snowplay.ghost = c.__cv;
-  } catch (e){ snowplay.ghost = null; }
+  }
+  return best;
 }
 
 function snowplayReset(){
   if (snowplay.dig){
-    snowplay.dig.fill(0); snowplay.pile.fill(0); snowplay.cover.fill(0);
-    snowplay.pushX.fill(0); snowplay.pushY.fill(0); snowplay.ck.fill(0);
-    snowplay.dragX.fill(0); snowplay.dragY.fill(0);
+    snowplay.dig.fill(0); snowplay.pile.fill(0);
+    snowplay.wet.fill(0); snowplay.ck.fill(0);
   }
   snowplayCrk.on.fill(0);
   snowplayChp.on.fill(0);
@@ -5097,22 +5398,25 @@ function snowplayReset(){
 
 function snowplayInvalidate(){
   snowplayReset();
-  snowplay.clean = null; snowplay.cleanFail = false;
-  snowplay.ghost = null;
+  snowplay.scr = null; snowplay.scrCx = null;
+  snowplay.digImg = null; snowplay.pileImg = null;
+  snowplay.ckImg = null; snowplay.shlImg = null;
   snowplay.cols = 0; snowplay.rows = 0;
 }
 
-/* ---------- 推雪：沿拖拽线段盖一圈「挖 / 堆 / 埋 / 推」 ---------- */
+/* ---------- 推雪：沿拖拽线段把雪**推向两侧**，路径露冰、两侧起雪垄（守恒，不是擦除） ---------- */
 function snowplayStamp(x0, y0, x1, y1, power){
-  if (!snowplay.cols) return;
-  var cell = SP_CELL, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
-  var dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover,
-      pxa = snowplay.pushX, pya = snowplay.pushY;
+  if (!snowplay.cols || !snowname.cov0) return;
+  var cell = snowplay.cell, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var dig = snowplay.dig, pile = snowplay.pile, wet = snowplay.wet, cov0 = snowname.cov0;
   var dx = x1 - x0, dy = y1 - y0, L = Math.sqrt(dx*dx + dy*dy);
   var ux = 0, uy = 0;
   if (L > 0.001){ ux = dx/L; uy = dy/L; }
   var nx = -uy, ny = ux;                              // 垂直于运动方向：雪往这两侧堆
-  var R = cell*2.6, R2 = R*R;
+  // 笔刷半径：4.5 格 = 18px。两侧雪垄落在 |across| ≈ 0.8R ≈ 14px 处，两条棱相隔约 29px，
+  // 中间约 20px 宽是露冰的路径。取小了（2.6~2.9 格）两条棱会并成一道发光的白带子，
+  // 看着像划痕而不是"推到两边的雪"；f 的分母取小了则整条路径只有中心 8px 推得动。
+  var R = cell*4.5, R2 = R*R;
   var steps = Math.ceil(L/(cell*0.7)); if (steps < 1) steps = 1; if (steps > 60) steps = 60;
   var str = power;
   for (var s = 0; s < steps; s++){
@@ -5126,40 +5430,42 @@ function snowplayStamp(x0, y0, x1, y1, power){
         var ox = cxp - fx, oy = cy - fy;
         var d2 = ox*ox + oy*oy;
         if (d2 > R2) continue;
-        var d = Math.sqrt(d2);
+        var idx = row + i;
         var along = ox*ux + oy*uy;                     // 顺运动方向的分量
         var across = ox*nx + oy*ny;                    // 垂直分量：正负就是左右两侧
-        // 一点点不规则：手指划过粉雪不会留下两条笔直的棱（波长放大，免得成波浪裙边）
+        // 一点点不规则：手指划过一片片雪不会留下两条笔直的棱（波长放大，免得成波浪裙边）
         var nz = 0.78 + 0.44*snownameNoise(cxp, cy, R*3.4, 3.3);
-        var f = Math.exp(-d2/(R*R*0.15));              // 沟芯：约 8px 宽
-        var idx = row + i;
-        // 沟：中心最深，尾端拖得更长
-        var back = clamp(1 + along/(R*1.5), 0.30, 1.45);
-        var vd = dig[idx] + f*back*str*0.85*nz;
-        dig[idx] = vd > 1.2 ? 1.2 : vd;
-        // 脊：贴在 |across| ≈ 0.72R 的两条侧棱上，且偏在手指后方 → 方向感就来自这里
-        var rr = Math.abs(across) - R*0.72;
-        var g = Math.exp(-(rr*rr)/(R*R*0.055)) * f * (along < R*0.35 ? 1 : 0.32) * nz;
-        // 前端挤压：运动方向正前方堆一小坨
+        var f = Math.exp(-d2/(R*R*0.5));               // 沟芯：约 20px 宽，一划就是一条能看的露冰带
+        // 脊：贴在 |across| ≈ 0.8R 的两条侧棱上，且偏在手指后方 → 方向感就来自这里
+        var rr = Math.abs(across) - R*0.80;
+        var g = Math.exp(-(rr*rr)/(R*R*0.13)) * f * (along < R*0.35 ? 1 : 0.32) * nz;
+        // 前端挤压：手指正前方堆一小坨。⚠️ 必须再乘一个"离中心线越远越大"的因子：
+        // 不乘的话每一小步的 head 都落在路径正中，连成一串就成了一条盖在路径上的雪脊，
+        // 于是"推开的雪"反而把刚露出的冰又糊住了（第四版实测那道发光白带子就是这么来的）。
         var hf = along - R*0.6, hq = (hf*hf)/(R*R*0.16) + (across*across)/(R*R*0.5);
         var head = hq < 6 ? Math.exp(-hq) : 0;
-        var vp = pile[idx] + (g*1.7 + head*0.8)*str;
-        pile[idx] = vp > 1.5 ? 1.5 : vp;
-        // 埋：翻起来的雪和两侧雪脊一起把底下的刻字盖住（封顶，不许把字全糊没）
-        var vc = cov[idx] + (f*0.62 + g*1.05 + head*0.5)*str;
-        cov[idx] = vc > 1.05 ? 1.05 : vc;
-        // 推走的方向：垂直向两侧 + 一点顺着手指走
-        var side = across < 0 ? -1 : 1;
-        var pm = g*1.15 + f*0.30 + head*0.55;
-        var vpx = pxa[idx] + (nx*side*0.85 + ux*0.55)*pm*str;
-        var vpy = pya[idx] + (ny*side*0.85 + uy*0.55)*pm*str;
-        pxa[idx] = vpx < -1.6 ? -1.6 : (vpx > 1.6 ? 1.6 : vpx);
-        pya[idx] = vpy < -1.6 ? -1.6 : (vpy > 1.6 ? 1.6 : vpy);
-        // 记下手指自己的方向：底下的字要顺着这个方向被拖歪
-        var dm = (f + g*1.2 + head*0.7)*str;
-        var vdx = snowplay.dragX[idx] + ux*dm, vdy = snowplay.dragY[idx] + uy*dm;
-        snowplay.dragX[idx] = vdx > 1.6 ? 1.6 : (vdx < -1.6 ? -1.6 : vdx);
-        snowplay.dragY[idx] = vdy > 1.6 ? 1.6 : (vdy < -1.6 ? -1.6 : vdy);
+        head *= clamp(Math.abs(across)/(R*0.55), 0, 1);
+        // 守恒：dig 是「本格雪被推走了几成」，最多到 1；真正搬走的量还要乘初始覆盖 cov0。
+        // 所以本来就露着的冰（cov0≈0）拖过去堆不出雪来，只留一道浅浅水光 —— 这是"推开"
+        // 而不是"擦除"的关键。
+        var cap = cov0[idx];
+        if (cap < 0.03){
+          if (f > 0.02){
+            var vw0 = wet[idx] + f*str*0.18;
+            wet[idx] = vw0 > 0.45 ? 0.45 : vw0;
+          }
+          continue;
+        }
+        var want = f*(1 + clamp(along/(R*1.5), -0.70, 0.45))*str*1.25*nz;
+        var old = dig[idx], left = 1 - old;
+        var take = want > left ? left : want;
+        if (take <= 0.0006) continue;
+        dig[idx] = old + take;
+        var moved = take*cap;
+        var vp = pile[idx] + moved*(g*3.2 + head*1.9) + (g*0.05 + head*0.025)*str;
+        pile[idx] = vp > 1.8 ? 1.8 : vp;
+        var vw = wet[idx] + take*1.0;
+        wet[idx] = vw > 0.9 ? 0.9 : vw;
       }
     }
     if (snowplay.i1 < snowplay.i0){ snowplay.i0 = ci0; snowplay.i1 = ci1; snowplay.j0 = rj0; snowplay.j1 = rj1; }
@@ -5186,7 +5492,8 @@ function snowplayCrack(px0, py0, power){
   var ysq = 0.52;                                     // 雪地是斜着看的：竖直方向压扁
   var nb = 5 + Math.floor(Math.random()*5);           // 5~9 条主裂纹
   if (nb > SP_BRANCH - 3) nb = SP_BRANCH - 3;
-  var R0 = 25 + 30*power;
+  // 坑要够大才在整页里看得见：半径 38~84px（约这条雪带高度的三分之一到四分之三）
+  var R0 = 38 + 46*power;
   var a0 = Math.random()*TAU;
   var b = 0;
   for (i = 0; i < nb && b < SP_BRANCH - 1; i++){
@@ -5223,11 +5530,22 @@ function snowplayCrack(px0, py0, power){
   }
   snowplayCrk.on[ci] = 1;
   snowplayCrk.x[ci] = px0; snowplayCrk.y[ci] = py0;
-  snowplayCrk.t[ci] = 0; snowplayCrk.life[ci] = 2.4 + 1.4*Math.random();
+  snowplayCrk.t[ci] = 0; snowplayCrk.life[ci] = 2.6 + 1.6*Math.random();
   snowplayCrk.nb[ci] = b;
-  // 冰面碎裂场：以作用点为中心糊一片，跟着场一起衰减
-  var cell = SP_CELL, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
-  var rr = R0*1.15;
+  snowplayCrk.r[ci] = R0;
+  // 坑里那圈碎冰渣：位置一次算好存进池子，逐帧只跟着寿命改透明度，不新建对象
+  var so = ci*SP_SPK;
+  for (i = 0; i < SP_SPK; i++){
+    var san = Math.random()*TAU, srd = R0*(0.16 + 0.80*Math.random());
+    snowplayCrk.sx[so + i] = Math.cos(san)*srd;
+    snowplayCrk.sy[so + i] = Math.sin(san)*srd*ysq;
+    snowplayCrk.sr[so + i] = 0.9 + 2.2*Math.random();
+    snowplayCrk.sa[so + i] = 0.40 + 0.60*Math.random();
+  }
+  // 砸开 = 这一片的雪全震飞：dig 直接顶到 1（坑里立刻见冰见字），再糊一片碎裂场 ck
+  var cell = snowplay.cell, cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var dig = snowplay.dig, ck = snowplay.ck, wet = snowplay.wet;
+  var rr = R0*1.10;
   var i0 = Math.max(0, Math.floor((px0 - rr)/cell)), i1 = Math.min(cols - 1, Math.ceil((px0 + rr)/cell));
   var j0 = Math.max(0, Math.floor((py0 - top - rr)/cell)), j1 = Math.min(rows - 1, Math.ceil((py0 + rr - top)/cell));
   for (var j = j0; j <= j1; j++){
@@ -5237,8 +5555,13 @@ function snowplayCrack(px0, py0, power){
       var ddx = (cxp - px0)/rr, ddy = (cy - py0)/(rr*ysq);
       var qq = ddx*ddx + ddy*ddy;
       if (qq > 1) continue;
-      var v = snowplay.ck[j*cols + ii] + (1 - qq)*(0.26 + 0.22*power);
-      snowplay.ck[j*cols + ii] = v > 0.9 ? 0.9 : v;
+      var idx = j*cols + ii;
+      var dv = dig[idx] + (1 - dig[idx])*(1 - qq)*1.7;
+      dig[idx] = dv > 1 ? 1 : dv;
+      var v = ck[idx] + (1 - qq)*(0.30 + 0.24*power);
+      ck[idx] = v > 0.95 ? 0.95 : v;
+      var wv = wet[idx] + (1 - qq)*0.75;
+      wet[idx] = wv > 0.9 ? 0.9 : wv;
     }
   }
   if (snowplay.i1 < snowplay.i0){ snowplay.i0 = i0; snowplay.i1 = i1; snowplay.j0 = j0; snowplay.j1 = j1; }
@@ -5249,8 +5572,8 @@ function snowplayCrack(px0, py0, power){
     if (j1 > snowplay.j1) snowplay.j1 = j1;
   }
   snowplay.dirty = true;
-  snowplayChipsBurst(px0, py0, 7 + Math.round(6*power));
-  // 脆响：复用页面已有的 audio.noise / audio.bell，绝不新建 AudioContext
+  snowplayChipsBurst(px0, py0, 9 + Math.round(8*power));
+  // 脆响：复用页面已有的 audio.noise / audio.bell / audio.tone，绝不新建 AudioContext
   audio.noise(0.075, 0.070);
   audio.bell(rand(1850, 2750), 0, 0.075, 0.17);
   audio.tone(rand(150, 210), 0, 0.11, 0.045, 'triangle', 0);
@@ -5263,8 +5586,9 @@ function snowplayBranchFill(bo, x, y, ang, step, steps, ysq){
   pts[bo*2] = x; pts[bo*2 + 1] = y; tv[bo] = 0;
   for (k = 1; k <= steps; k++){
     var r1 = Math.random();
-    a += r1 < 0.30 ? (Math.random() < 0.5 ? -1 : 1)*(0.42 + Math.random()*0.55)   // 硬折
-                   : (Math.random() - 0.5)*0.20;                                  // 基本走直线
+    // 冰裂是"直段 + 硬折"，不是画波浪：四成概率来一个 0.5~1.15 rad 的猛拐，其余基本走直
+    a += r1 < 0.40 ? (Math.random() < 0.5 ? -1 : 1)*(0.50 + Math.random()*0.65)
+                   : (Math.random() - 0.5)*0.16;
     var sl = step*(0.70 + Math.random()*0.62);
     x += Math.cos(a)*sl;
     y += Math.sin(a)*sl*ysq;
@@ -5283,16 +5607,16 @@ function snowplayChipsBurst(x, y, cnt){
       if (!snowplayChp.on[cix]){ i = cix; break; }
     }
     if (i < 0){ i = snowplayChp.cur; snowplayChp.cur = (i + 1) % SP_CHIPS; }
-    var a = rand(-Math.PI*0.92, -Math.PI*0.08), sp = rand(74, 232);
+    var a = rand(-Math.PI*0.92, -Math.PI*0.08), sp = rand(90, 285);
     snowplayChp.on[i] = 1;
     snowplayChp.x[i] = x + rand(-4, 4); snowplayChp.y[i] = y + rand(-3, 3);
     snowplayChp.vx[i] = Math.cos(a)*sp*0.95; snowplayChp.vy[i] = Math.sin(a)*sp;
     snowplayChp.rot[i] = rand(0, TAU); snowplayChp.vr[i] = rand(-7, 7);
-    snowplayChp.max[i] = rand(1.5, 2.9); snowplayChp.life[i] = snowplayChp.max[i];
-    snowplayChp.r[i] = rand(2.2, 5.4)*(P ? P.scale : 1);
+    snowplayChp.max[i] = rand(1.6, 3.0); snowplayChp.life[i] = snowplayChp.max[i];
+    snowplayChp.r[i] = rand(3.0, 7.6)*(P ? P.scale : 1);
     snowplayChp.gy[i] = y + rand(4, 15);
     snowplayChp.ph[i] = rand(0, TAU); snowplayChp.land[i] = 0;
-    var nv = 4 + (Math.random() < 0.5 ? 1 : 0);
+    var nv = 4 + (Math.random() < 0.6 ? 2 : 0);
     snowplayChp.nv[i] = nv;
     for (var v = 0; v < nv; v++){
       var va = v/nv*TAU + rand(-0.30, 0.30);
@@ -5304,7 +5628,7 @@ function snowplayChipsBurst(x, y, cnt){
   snowplay.dirty = true;
 }
 
-/* ---------- 每帧：场扩散 + 衰减（= 慢慢修复成原样） ---------- */
+/* ---------- 每帧：场扩散 + 衰减（= 雪慢慢流回原位、裂纹慢慢冻回去） ---------- */
 function snowplayStep(dt){
   var cols = snowplay.cols, rows = snowplay.rows, tmp = snowplay.tmp;
   if (snowplay.i1 < snowplay.i0) return 0;
@@ -5313,36 +5637,30 @@ function snowplayStep(dt){
   var a1 = snowplay.i1 < cols - 3 ? snowplay.i1 + 2 : cols - 1;
   var b0 = snowplay.j0 > 2 ? snowplay.j0 - 2 : 0;
   var b1 = snowplay.j1 < rows - 3 ? snowplay.j1 + 2 : rows - 1;
-  var k = clamp(dt*60, 0, 2)*0.11;                    // 混合系数：3 抽头模糊 = 雪往低处流
+  var k = clamp(dt*60, 0, 2)*0.13;                    // 混合系数：3 抽头模糊 = 雪往低处流
   snowplayBlur(snowplay.dig, tmp, cols, rows, a0, a1, b0, b1, k);
   snowplayBlur(snowplay.pile, tmp, cols, rows, a0, a1, b0, b1, k);
-  snowplayBlur(snowplay.cover, tmp, cols, rows, a0, a1, b0, b1, k*0.85);
-  snowplayBlur(snowplay.pushX, tmp, cols, rows, a0, a1, b0, b1, k);
-  snowplayBlur(snowplay.pushY, tmp, cols, rows, a0, a1, b0, b1, k);
   snowplayBlur(snowplay.ck, tmp, cols, rows, a0, a1, b0, b1, k*0.7);
-  var eD = Math.exp(-dt/1.30), eP = Math.exp(-dt/1.55), eC = Math.exp(-dt/1.05);
-  var eV = Math.exp(-dt/1.60), eK = Math.exp(-dt/1.20);
+  snowplayBlur(snowplay.wet, tmp, cols, rows, a0, a1, b0, b1, k*0.5);
+  // 自愈曲线：pile 比 dig 慢一档，看上去就是"两侧的雪慢慢流回坑里把名字重新盖住"，
+  // 而不是两样东西一起凭空消失。四场全部落零约 5~6 秒，落在要求的 4~7 秒这一档。
+  var eD = Math.exp(-dt/1.55), eP = Math.exp(-dt/1.85);
+  var eW = Math.exp(-dt/2.40), eK = Math.exp(-dt/2.05);
   var energy = 0, any = 0;
   var i0 = cols, i1 = -1, j0 = rows, j1 = -1;
-  var dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover,
-      pxa = snowplay.pushX, pya = snowplay.pushY, ck = snowplay.ck,
-      dxa = snowplay.dragX, dya = snowplay.dragY;
+  var dig = snowplay.dig, pile = snowplay.pile, wet = snowplay.wet, ck = snowplay.ck;
   for (var j = b0; j <= b1; j++){
     var row = j*cols;
     for (var i = a0; i <= a1; i++){
       var idx = row + i;
       var dg = dig[idx]*eD;  if (dg < 0.012) dg = 0;  dig[idx] = dg;
       var pl = pile[idx]*eP; if (pl < 0.012) pl = 0;  pile[idx] = pl;
-      var cv = cov[idx]*eC;  if (cv < 0.012) cv = 0;  cov[idx] = cv;
-      var vx = pxa[idx]*eV;  if (vx > -0.012 && vx < 0.012) vx = 0;  pxa[idx] = vx;
-      var vy = pya[idx]*eV;  if (vy > -0.012 && vy < 0.012) vy = 0;  pya[idx] = vy;
+      var wl = wet[idx]*eW;  if (wl < 0.012) wl = 0;  wet[idx] = wl;
       var kv = ck[idx]*eK;   if (kv < 0.012) kv = 0;   ck[idx] = kv;
-      var gx = dxa[idx]*eV;  if (gx > -0.012 && gx < 0.012) gx = 0;  dxa[idx] = gx;
-      var gy = dya[idx]*eV;  if (gy > -0.012 && gy < 0.012) gy = 0;  dya[idx] = gy;
-      if (dg || pl || cv || kv || vx || vy || gx || gy){
+      if (dg || pl || wl || kv){
         if (i < i0) i0 = i; if (i > i1) i1 = i;
         if (j < j0) j0 = j; if (j > j1) j1 = j;
-        energy += dg + pl + cv + kv + (vx < 0 ? -vx : vx) + (vy < 0 ? -vy : vy);
+        energy += dg + pl + wl + kv;
         any = 1;
       }
     }
@@ -5412,102 +5730,130 @@ function snowplayUpdate(dt){
   if (!any && !live && !snowplay.act.on) snowplay.dirty = false;
 }
 
-/* ---------- 每帧叠加绘制（脏标记为 false 时第一行就返回） ---------- */
+/* ---------- 每帧叠加绘制（脏标记为 false 时第一行就返回；只画脏矩形） ---------- */
 function snowplayDraw(){
   if (!snowplay.dirty || !snowplay.cols || !ctx || snowplay.i1 < snowplay.i0) return;
-  if (!snowplay.covImg || !snowplay.litImg || !snowplay.shdImg) return;
+  if (!snowplay.digImg || !snowplay.shlImg || !snowplay.scrCx) return;
+  if (!snowname.ice || !snowname.cov0) return;
   snowplay.draws++;
-  var cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top, n = cols*rows;
-  var o, idx;
-  var ci = snowplay.covImg.data, li = snowplay.litImg.data, si = snowplay.shdImg.data;
-  for (o = 3; o < n*4; o += 4){ ci[o] = 0; li[o] = 0; si[o] = 0; }
-  // 高度场 → 法线 → 按月亮方向 Lambert（和 15.9 同一套光照，推出来的雪才和刻字一个光源）
-  var tmp = snowplay.tmp, dig = snowplay.dig, pile = snowplay.pile, cov = snowplay.cover, ck = snowplay.ck;
-  for (idx = 0; idx < n; idx++) tmp[idx] = pile[idx]*2.6 - dig[idx]*4.6;
-  var LX = 0.42, LY = -0.62, SG = 0.62;
+  var cols = snowplay.cols, rows = snowplay.rows, top = snowplay.top;
+  var o, idx, i, j, row;
+  var di = snowplay.digImg.data, pi = snowplay.pileImg.data,
+      ki = snowplay.ckImg.data, hi = snowplay.shlImg.data;
   var i0 = snowplay.i0, i1 = snowplay.i1, j0 = snowplay.j0, j1 = snowplay.j1;
-  var dgs = 0, dgy = 0, dw = 0;                     // 拖拽方向的加权平均（把字拖歪用）
-  var dxa = snowplay.dragX, dya = snowplay.dragY;
-  for (var j = j0; j <= j1; j++){
+  // 只清脏矩形那一块的 alpha
+  for (j = j0; j <= j1; j++){
+    row = j*cols;
+    for (i = i0; i <= i1; i++){
+      o = (row + i)*4;
+      di[o + 3] = 0; pi[o + 3] = 0; ki[o + 3] = 0; hi[o + 3] = 0;
+    }
+  }
+  // 高度场 → 法线 → 按月亮方向 Lambert（和 15.9 的冰蚀、雪片瓦片同一套光照）
+  var tmp = snowplay.tmp, dig = snowplay.dig, pile = snowplay.pile, wet = snowplay.wet, ck = snowplay.ck;
+  for (j = j0; j <= j1; j++){
+    row = j*cols;
+    for (i = i0; i <= i1; i++) tmp[row + i] = pile[row + i]*3.6;
+  }
+  var LX = 0.42, LY = -0.62, SG = 0.62;
+  var sDig = 0, sPile = 0, sWet = 0, sCk = 0;          // 哪几趟真要画，先在这里数好
+  for (j = j0; j <= j1; j++){
     var jc = j*cols, jm = (j > 0 ? j - 1 : 0)*cols, jp = (j < rows - 1 ? j + 1 : rows - 1)*cols;
-    for (var i = i0; i <= i1; i++){
+    for (i = i0; i <= i1; i++){
       idx = jc + i;
-      var dg = dig[idx], pl = pile[idx], cv = cov[idx], kv = ck[idx];
-      if (!dg && !pl && !cv && !kv) continue;
+      var dg = dig[idx], pl = pile[idx], wl = wet[idx], kv = ck[idx];
+      if (!dg && !pl && !wl && !kv) continue;
       var im = i > 0 ? i - 1 : i, ip = i < cols - 1 ? i + 1 : i;
       var nx = -(tmp[jc + ip] - tmp[jc + im])*0.5*SG;
       var ny = -(tmp[jp + i] - tmp[jm + i])*0.5*SG;
       var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
       // 只取光照的水平分量做「有符号朝向」：坡再陡也不会两边一起发黑，
-      // 迎光那面亮、背光那面蓝，沟和棱的立体感全靠这一正一负
+      // 迎光那面亮、背光那面蓝，雪垄的立体感全靠这一正一负
       var s = (nx*LX + ny*LY)*nl;
-      var mag = pl + dg;
-      // 被翻松的雪整体比压实的雪面更亮，所以沟和脊都要提亮一档；
-      // 明暗差只留给两侧壁面（有符号朝向），沟底不再糊成一条黑槽
-      var lit = (s > 0 ? s*2.0 : 0)*clamp(mag*1.4, 0, 1) + pl*0.20 + dg*0.26;
-      var shd = (s < 0 ? -s*1.7 : 0)*clamp(mag*1.4, 0, 1) + dg*0.05 + kv*0.14;
       var o4 = idx*4;
-      li[o4 + 3] = clamp(lit, 0, 1)*232;
-      si[o4 + 3] = clamp(shd, 0, 1)*190;
-      ci[o4 + 3] = clamp(cv*1.05, 0, 0.88)*255;
-      var wgt = dg + pl + cv;
-      dgs += dxa[idx]*wgt; dgy += dya[idx]*wgt; dw += wgt;
+      di[o4 + 3] = clamp(dg, 0, 1)*255;
+      pi[o4 + 3] = clamp(pl*1.2, 0, 1)*255;
+      ki[o4 + 3] = clamp(kv*1.1, 0, 1)*255;
+      // 明暗只跟着"堆起来的雪垄"走。挖开的那条槽本身是露出来的冰，不该再给它描一圈
+      // 迎光亮边 —— 第三版把 dig 也算进高度场，路径就成了一道发光的白带子。
+      var pmag = clamp(pl*1.5, 0, 1);
+      // wet（刚扫开的水光）直接并进这一层，不再单独跑一趟"临时层 + lighter 再叠一次冰面"：
+      // 那一趟实测把交互中的净增从 ~0.9ms 抬到 ~2.4ms，而省下来视觉上是同一件事
+      // —— 刚扫开的地方亮一档、随 wet 衰减慢慢和一直露着的趋同。
+      var lit = (s > 0 ? s*1.5 : 0)*pmag + pl*0.18 + wl*0.30;
+      var shd = (s < 0 ? -s*1.5 : 0)*pmag + kv*0.10;
+      if (lit >= shd){ hi[o4] = 244; hi[o4+1] = 251; hi[o4+2] = 255; hi[o4+3] = clamp(lit, 0, 1)*214; }
+      else { hi[o4] = 96; hi[o4+1] = 136; hi[o4+2] = 182; hi[o4+3] = clamp(shd, 0, 1)*196; }
+      sDig += dg; sPile += pl; sWet += wl; sCk += kv;
     }
   }
-  snowplay.covCx.putImageData(snowplay.covImg, 0, 0);
-  snowplay.litCx.putImageData(snowplay.litImg, 0, 0);
-  snowplay.shdCx.putImageData(snowplay.shdImg, 0, 0);
+  // 只有真的还在动的场才写回小图：sum 为 0 的那张这一趟本来也不会用，省一次 putImageData
+  if (sDig > 0.02) snowplay.digCx.putImageData(snowplay.digImg, 0, 0);
+  if (sPile > 0.02) snowplay.pileCx.putImageData(snowplay.pileImg, 0, 0);
+  if (sCk > 0.02) snowplay.ckCx.putImageData(snowplay.ckImg, 0, 0);
+  snowplay.shlCx.putImageData(snowplay.shlImg, 0, 0);
 
   // 放大范围（格子 → 屏幕），往外多留两格让衰减的边缘也接得上
+  var cell = snowplay.cell;
   var sc0 = i0, sc1 = (i1 + 2 > cols ? cols : i1 + 2);
   var ss0 = j0, ss1 = (j1 + 2 > rows ? rows : j1 + 2);
-  var sx = sc0*SP_CELL, sy = top + ss0*SP_CELL;
-  var sw = (sc1 - sc0)*SP_CELL, sh = (ss1 - ss0)*SP_CELL;
+  var sx = sc0*cell, sy = top + ss0*cell;
+  var sw = (sc1 - sc0)*cell, sh = (ss1 - ss0)*cell;
   if (sx < 0) sw += sx, sx = 0;
   if (sx + sw > W) sw = W - sx;
   if (sy < top) sh += (sy - top), sy = top;
   if (sy + sh > snowplay.bot) sh = snowplay.bot - sy;
   if (sw <= 0 || sh <= 0) return;
 
+  var q = Math.max(1, Math.round(DPR || 1));
+  var sc = snowplay.scrCx;
+  if (!sc || !snowname.ice || !snowplay.scr) return;
+  // 静态层从 snowname.top 起铺，取源像素要按它换算；脏矩形在临时层里按 snowplay.top 起算
+  var dx0 = sx*q, dy0 = (sy - top)*q, dw0 = sw*q, dh0 = sh*q;
+  var srcY = (sy - snowname.top)*q;
+  var mx = sc0, my = ss0, mw = sc1 - sc0, mh = ss1 - ss0;
+  var rx = sx, ry = sy - top, rw = sw, rh = sh;
+
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'medium';
+  sc.setTransform(q, 0, 0, q, 0, 0);
 
-  // 1) 被新雪埋住的刻字：把「干净雪面」按 cover 场淡淡盖回去（不是擦除，是埋住）
-  var q = Math.max(1, Math.round(DPR || 1));
-  if (snowplay.clean && snowplay.mskCx && snowplay.mskCv){
-    var mc = snowplay.mskCx;
-    mc.setTransform(q, 0, 0, q, 0, 0);
-    mc.clearRect(sx, sy - top, sw, sh);
-    mc.globalCompositeOperation = 'source-over';
-    mc.globalAlpha = 1;
-    mc.drawImage(snowplay.clean, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy - top, sw, sh);
-    mc.globalCompositeOperation = 'destination-in';
-    mc.drawImage(snowplay.covCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy - top, sw, sh);
-    mc.globalCompositeOperation = 'source-over';
-    ctx.drawImage(snowplay.mskCv, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy, sw, sh);
+  // 1) 露冰：dig 场当遮罩，把 15.9 的冰面（含蚀刻名字）盖回静态层上 —— 推开的是雪，不是擦掉
+  if (sDig > 0.02){
+    sc.clearRect(rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1;
+    sc.drawImage(snowname.ice, dx0, srcY, dw0, dh0, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'destination-in';
+    sc.drawImage(snowplay.digCv, mx, my, mw, mh, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over';
+    ctx.drawImage(snowplay.scr, dx0, dy0, dw0, dh0, sx, sy, sw, sh);
   }
-  // 1b) 拖歪的虚影：同一份 cover 遮罩，把「字的虚影」顺着手指方向错开几像素盖上去
-  if (snowplay.ghost && snowplay.gskCx && snowplay.gskCv && dw > 0.05){
-    var ox = clamp(dgs/dw, -1.6, 1.6)*5.2, oy = clamp(dgy/dw, -1.6, 1.6)*5.2;
-    if (ox || oy){
-      var gc2 = snowplay.gskCx;
-      gc2.setTransform(q, 0, 0, q, 0, 0);
-      gc2.clearRect(sx, sy - top, sw, sh);
-      gc2.globalCompositeOperation = 'source-over';
-      gc2.globalAlpha = 1;
-      gc2.drawImage(snowplay.ghost, sx*q, (sy - top)*q, sw*q, sh*q, sx + ox, sy - top + oy, sw, sh);
-      gc2.globalCompositeOperation = 'destination-in';
-      gc2.drawImage(snowplay.covCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy - top, sw, sh);
-      gc2.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(snowplay.gskCv, sx*q, (sy - top)*q, sw*q, sh*q, sx, sy, sw, sh);
-      ctx.globalAlpha = 1;
-    }
+  // 2) 雪垄：pile 场当遮罩，从 15.9 的**雪片层**取样 —— 堆起来的才是一片片雪，不是一条白糊
+  if (sPile > 0.02 && snowname.snow){
+    sc.clearRect(rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1;
+    sc.drawImage(snowname.snow, dx0, srcY, dw0, dh0, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'destination-in';
+    sc.drawImage(snowplay.pileCv, mx, my, mw, mh, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over';
+    ctx.drawImage(snowplay.scr, dx0, dy0, dw0, dh0, sx, sy, sw, sh);
   }
-  // 2) 雪面阴影 + 受光（低分辨率整片放大 = 柔滑的雪脊）
-  ctx.drawImage(snowplay.shdCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy, sw, sh);
-  ctx.drawImage(snowplay.litCv, sc0, ss0, sc1 - sc0, ss1 - ss0, sx, sy, sw, sh);
+  // 3) 雪垄的受光 / 背光 + 水光（低分辨率整片放大 = 柔滑的棱；水光已折进这一层）
+  if (sPile > 0.02 || sDig > 0.02 || sWet > 0.02)
+    ctx.drawImage(snowplay.shlCv, mx, my, mw, mh, sx, sy, sw, sh);
+  // 4) 碎裂坑：把冰棱薄层按 ck 盖回去 —— 砸开的地方名字反而更清楚（正反馈）
+  if (sCk > 0.02 && snowname.etch){
+    sc.clearRect(rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1;
+    sc.drawImage(snowname.etch, dx0, srcY, dw0, dh0, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'destination-in';
+    sc.drawImage(snowplay.ckCv, mx, my, mw, mh, rx, ry, rw, rh);
+    sc.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(snowplay.scr, dx0, dy0, dw0, dh0, sx, sy, sw, sh);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 
   snowplayDrawCracks();
@@ -5537,19 +5883,50 @@ function snowplayDrawCracks(){
     if (!snowplayCrk.on[c]) continue;
     var u = snowplayCrk.t[c]/snowplayCrk.life[c];
     if (u > 1) u = 1;
-    var frac = 1 - (u*0.55 + u*u*0.45);               // 愈合：裂缝从末端往中心收
-    if (frac <= 0.02) continue;
+    var frac = 1 - (u*0.55 + u*u*0.45);               // 愈合：裂缝从末端往中心冻回去
     var a = 1 - u*u*0.85;
     var ka = clamp(Math.round(a*11), 0, 11);
+    var cx0 = snowplayCrk.x[c], cy0 = snowplayCrk.y[c], cr = snowplayCrk.r[c];
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    // 缝内偏暗：主体这条暗缝要压得住，冰才像裂开了
+    if (frac > 0.02){
+      // 坑：砸开的冰面是一片**发白的霜**（碎冰把光全散开了），不是黑影。
+      // 三层同心椭圆把边缘糊掉 —— 单个硬边椭圆看着就像贴了块补丁。
+      for (var pk = 3; pk >= 1; pk--){
+        var pa = clamp(Math.round(a*4*frac*pk/3), 0, 11);
+        ctx.fillStyle = snowplayPitA[pa];
+        ctx.beginPath();
+        ctx.ellipse(cx0, cy0, cr*(0.40 + 0.22*pk), cr*(0.22 + 0.12*pk), 0.22, 0, TAU);
+        ctx.fill();
+      }
+      // 坑沿碎冰渣：位置在生成时就存进池子了，这里只查表画小菱形，零新建
+      var so = c*SP_SPK;
+      for (var v = 0; v < SP_SPK; v++){
+        var sa = clamp(Math.round(snowplayCrk.sa[so + v]*a*11), 0, 11);
+        if (!sa) continue;
+        var px0 = cx0 + snowplayCrk.sx[so + v], py0 = cy0 + snowplayCrk.sy[so + v],
+            pr0 = snowplayCrk.sr[so + v];
+        ctx.fillStyle = snowplaySpkA[sa];
+        ctx.beginPath();
+        ctx.moveTo(px0, py0 - pr0); ctx.lineTo(px0 + pr0, py0);
+        ctx.lineTo(px0, py0 + pr0); ctx.lineTo(px0 - pr0, py0);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    if (frac <= 0.02){ ctx.restore(); continue; }
+    // 裂开的那条缝两侧是一圈发白的应力区：先铺一层又宽又淡的白，裂纹才"在冰里"而不是"在面上"
     ctx.beginPath(); snowplayCrackPath(c, 0, frac);
-    ctx.strokeStyle = snowplayCrkA[ka]; ctx.lineWidth = 1.7; ctx.stroke();
-    // 冰的断面反光：只往光源方向错开一点点，描一条细亮边，别把暗缝盖掉
+    ctx.strokeStyle = snowplayCrkL[ka]; ctx.lineWidth = 5.2; ctx.stroke();
+    // 缝里的暗面：细一点、淡一点。画粗了就像拿笔描的线，不像冰里的缝
     ctx.beginPath(); snowplayCrackPath(c, 0, frac);
-    ctx.translate(-1.0, -1.3);
-    ctx.strokeStyle = snowplayCrkH[ka]; ctx.lineWidth = 0.7; ctx.stroke();
+    ctx.strokeStyle = snowplayCrkA[ka]; ctx.lineWidth = 1.6; ctx.stroke();
+    // 冰的断面反光：必须**先平移再重新起一条路径** —— 路径点在 moveTo/lineTo 那一刻
+    // 就已经按当时的变换换算掉了，先 beginPath 再 translate 根本错不开（旧版就是这么白描了一遍）。
+    // 这条亮边才是主角：冰裂在视觉上主要是"一道反光"，暗缝只是它的影子。
+    ctx.translate(-1.1, -1.5);
+    ctx.beginPath(); snowplayCrackPath(c, 0, frac);
+    ctx.strokeStyle = snowplayCrkH[ka]; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.translate(1.1, 1.5);
     // 愈合前沿结霜：裂缝收到哪里白霜就填到哪里，再一起淡掉（淡得比裂缝快，不留一团白斑）
     if (frac > 0.06){
       var fa = clamp(Math.round((1 - u)*(1 - u)*8), 0, 11);
@@ -5607,12 +5984,15 @@ function snowplayDown(ev){
   ev.stopPropagation();                    // 捕获阶段截走：onPointerDown 完全看不到这个点
   try { canvas.setPointerCapture && canvas.setPointerCapture(ev.pointerId); } catch (e){ /* 忽略 */ }
   audio.init();
-  snowplayEnsure();
   var now = snownameNow();
   snowplay.act.on = true; snowplay.act.id = ev.pointerId;
   snowplay.act.x = pos.x; snowplay.act.y = pos.y;
   snowplay.act.t0 = now; snowplay.act.last = now; snowplay.act.moved = 0;
   snowplay.act.lastCrk = now; snowplay.act.crkX = pos.x; snowplay.act.crkY = pos.y;
+  // 记下**按下那一刻**还剩多少雪：松手时拿它判"点雪还是点冰"。
+  // 不能用松手时的值 —— 按下这一下已经推开了一点，薄雪处会被自己推成"露冰"，
+  // 结果就是轻轻点一下雪也碎，玩家永远分不清自己点在什么上。
+  snowplay.act.snow0 = snowplaySnowAt(pos.x, pos.y);
   snowplayStamp(pos.x, pos.y, pos.x, pos.y, 0.5);
   snowplay.dirty = true;
 }
@@ -5637,9 +6017,10 @@ function snowplayMove(ev){
   snowplay.act.x = pos.x; snowplay.act.y = pos.y; snowplay.act.last = now;
   // 沙沙的推雪声：节流，复用 audio.noise
   if (now - snowplay.snd > 0.11){ snowplay.snd = now; audio.noise(0.05, 0.018); }
-  // 快速划过 → 冰面炸裂（限速，别一路拖一路炸）
+  // 快速划过**已经露出的冰面** → 顺手震裂一下；还盖着雪的地方一律只推雪（限速，别一路拖一路炸）
   if (spd > 900 && now - snowplay.act.lastCrk > 0.20 &&
-      dist(pos.x, pos.y, snowplay.act.crkX, snowplay.act.crkY) > 26){
+      dist(pos.x, pos.y, snowplay.act.crkX, snowplay.act.crkY) > 26 &&
+      snowplaySnowAt(pos.x, pos.y) < SP_ICE_MAX){
     snowplay.act.lastCrk = now; snowplay.act.crkX = pos.x; snowplay.act.crkY = pos.y;
     snowplayCrack(pos.x, pos.y, clamp(spd/1700, 0.4, 1));
   }
@@ -5651,11 +6032,18 @@ function snowplayUp(ev){
   var pos = snowplayPos(ev) || { x: snowplay.act.x, y: snowplay.act.y };
   var now = snownameNow();
   snowplay.act.on = false;
-  // 快速点击 = 砸冰：位移很小、按得短，就在这一点炸一发
+  // 快速点击：落在**已经露出的冰**上才砸碎；还盖着雪的地方这一下只是又狠狠推了一把雪。
+  // 这条区分是本次玩法的命门 —— 不区分的话玩家永远打不到冰，砸冰就成了玄学。
   if (snowplay.act.moved < 14 && now - snowplay.act.t0 < 0.42){
     var quick = clamp(1 - (now - snowplay.act.t0)/0.42, 0.35, 1);
-    snowplayCrack(pos.x, pos.y, 0.55 + 0.45*quick);
+    if (snowplay.act.snow0 < SP_ICE_MAX){
+      snowplayCrack(pos.x, pos.y, 0.55 + 0.45*quick);
+    } else {
+      snowplayStamp(pos.x, pos.y, pos.x, pos.y, 0.55 + 0.45*quick);
+      audio.noise(0.05, 0.020);
+    }
   }
+  snowplay.act.snow0 = 0;
 }
 
 function snowplayCancel(ev){
@@ -5677,16 +6065,17 @@ function snowplayBind(){
   } catch (e){ /* 绑定失败就当没这个玩法，绝不影响原页面 */ }
 }
 
-// boot 之后闲时把干净雪面准备好，免得第一次推雪时卡一下（最多试 6 次就放弃，绝不无限重试）
+// boot 之后闲时先把场摸一次（网格与三层都在 snownameBuild 里烘好了，这里只是提前 layout），
+// 免得第一次推雪才建场卡那一下。最多试 6 次就放弃，绝不无限重试。
 var snowplayWarmTries = 0;
 function snowplayWarm(){
   try {
-    if (snowplay.clean || snowplay.cleanFail) return;
+    if (snowplay.cols) return;
     if (!bgCanvas || !snowname.baked){
       if (++snowplayWarmTries < 6) setTimeout(snowplayWarm, 900);
       return;
     }
-    snowplayEnsure();
+    snowplayLayout();
   } catch (e){ /* 忽略 */ }
 }
 
@@ -5698,51 +6087,96 @@ try { setTimeout(snowplayWarm, 1800); } catch (e){ /* 忽略 */ }
 try {
   window.snowplayDbg = {
     stats: function(){
-      var push = 0, cov = 0, crk = 0, dg = 0, pl = 0, i;
-      if (snowplay.cols){
-        for (i = 0; i < snowplay.cols*snowplay.rows; i++){
-          dg += snowplay.dig[i]; pl += snowplay.pile[i]; cov += snowplay.cover[i]; crk += snowplay.ck[i];
-          push += Math.abs(snowplay.pushX[i]) + Math.abs(snowplay.pushY[i]);
+      var dg = 0, pl = 0, wl = 0, kv = 0, covNow = 0, covInit = 0, i, n = 0;
+      if (snowplay.cols && snowname.cov0){
+        n = snowplay.cols*snowplay.rows;
+        for (i = 0; i < n; i++){
+          dg += snowplay.dig[i]; pl += snowplay.pile[i]; wl += snowplay.wet[i]; kv += snowplay.ck[i];
+          if (snowname.cov0[i] > 0.35) covInit++;
+          if (snowname.cov0[i]*(1 - snowplay.dig[i]) > 0.35) covNow++;
         }
       }
       var nc = 0, nh = 0;
       for (i = 0; i < SP_CRACKS; i++) if (snowplayCrk.on[i]) nc++;
       for (i = 0; i < SP_CHIPS; i++) if (snowplayChp.on[i]) nh++;
-      return { dig: +dg.toFixed(2), pile: +pl.toFixed(2), push: +push.toFixed(2),
-               cover: +cov.toFixed(2), crack: +crk.toFixed(2),
+      return { dig: +dg.toFixed(2), pile: +pl.toFixed(2), wet: +wl.toFixed(2), crack: +kv.toFixed(2),
+               coverInit: n ? +(covInit/n).toFixed(4) : 0, coverNow: n ? +(covNow/n).toFixed(4) : 0,
                bursts: nc, chips: nh, dirty: !!snowplay.dirty, draws: snowplay.draws,
                cols: snowplay.cols, rows: snowplay.rows, top: snowplay.top, bot: snowplay.bot,
-               clean: !!snowplay.clean };
+               cell: snowplay.cell, patches: snowname.patches,
+               ice: !!snowname.ice, baked: !!snowname.baked };
     },
     step: function(dt){ snowplayUpdate(dt || 0.016); },
     tick: function(dt){ update(dt || 0.016); render(); },
     freeze: function(f){ snowplay.frozen = !!f; },
     take: function(x, y){ return snowplayTake(x, y); },
+    // 只给测试排障用：说清到底卡在哪一道门上（不参与渲染，也不给正式逻辑用）
+    why: function(x, y){
+      if (!snowplay.cols) return 'cols=0';
+      if (!snowplay.dig) return 'dig=null';
+      if (!snowname.cov0) return 'cov0=null';
+      if (y < snowplay.top + 2 || y > snowplay.bot - 2) return 'band';
+      if (x < 4 || x > W - 4) return 'edge';
+      if (y < P.y + P.potH + 2) return 'pot(P.y=' + Math.round(P.y) + ' potH=' + Math.round(P.potH) + ')';
+      try {
+        var p = screenToTree(x, y);
+        if (pointInPoly(p.x, p.y, P.poly)) return 'tree';
+        if (hitOrnament(x, y) >= 0) return 'orn';
+        if (rpHit({ x: x, y: y })) return 'rpHit';
+      } catch (e){ return 'throw:' + e.message; }
+      if (snowplayBlocked(x, y)) return 'blocked';
+      return 'ok';
+    },
+    snowAt: function(x, y){ return +snowplaySnowAt(x, y).toFixed(3); },
+    // 初始覆盖场（屏幕坐标取样）：可读性探针要单独量"名字被雪盖住多少"
+    cov0At: function(x, y){
+      if (!snowname.cov0 || !snowname.cols) return -1;
+      var i = Math.round(x/snowname.cell), j = Math.round((y - snowplay.top)/snowname.cell);
+      if (i < 0 || j < 0 || i >= snowname.cols || j >= snowname.rows) return 0;
+      return +snowname.cov0[j*snowname.cols + i].toFixed(3);
+    },
+    iceMax: SP_ICE_MAX,
     load: function(){ return { sparks: sparks.length, halos: halos.length, floaters: floaters.length,
                                snow: snowflakes.length, ornaments: ornaments.length, strings: strings.length }; },
     reset: function(){ snowplayReset(); },
-    ink: function(){
+    // 名字几何 + 字形遮罩：可读性指标要在"遮罩 vs 冰面像素"两边各量一次
+    geom: function(){
+      var g = snowname.geom, b = snowname.box;
+      if (!g || !b) return null;
+      return { fs: g.fs, ysq: g.ysq, padX: g.padX, padY: g.padY, nameW: g.nameW, nameH: g.nameH,
+               layerX: g.layerX, layerY: g.layerY, q: g.q, mask: g.mask || null,
+               box: b, px: P.x, top: snowname.top, h: snowname.h, iceH: snowname.iceH };
+    },
+    nameBox: function(){
+      var b = snowname.box;
+      return b ? { l: b.l, r: b.r, t: b.t, b: b.b, cx: (b.l + b.r)/2, cy: (b.t + b.b)/2 } : null;
+    },
+    // 冰面层（含蚀刻名字）的像素：名字清晰度要在"完全露出"的状态上量，才不被雪片干扰
+    iceCanvas: function(){ return snowname.ice || null; },
+    icePix: function(){
+      try {
+        if (!snowname.ice || !snowname.ice.getContext) return null;
+        var c = snowname.ice.getContext('2d');
+        if (!c || !c.getImageData) return null;
+        var im = c.getImageData(0, 0, snowname.ice.width, snowname.ice.height);
+        if (!im || !im.data || im.width !== snowname.ice.width || im.height !== snowname.ice.height) return null;
+        return { w: im.width, h: im.height, d: im.data, q: Math.max(1, Math.round(DPR || 1)),
+                 top: snowname.top };
+      } catch (e){ return null; }
+    },
+    // 整条前景带的像素指纹：自愈完必须和初始逐像素一致（比"包围盒没歪"硬得多）
+    bandHash: function(){
       try {
         if (!ctx || !ctx.getImageData || !snowplay.bh) return null;
         var q = Math.max(1, Math.round(DPR || 1));
-        var y0 = Math.round(snowplay.top*q), h0 = Math.round(snowplay.bh*q), w0 = Math.round(W*q);
-        var im = ctx.getImageData(0, y0, w0, h0);
+        var im = ctx.getImageData(0, Math.round(snowplay.top*q), Math.round(W*q), Math.round(snowplay.bh*q));
         if (!im || !im.data || im.width < 2 || im.height < 2) return null;
-        var lo = im.width, hi = -1, t0 = im.height, b0 = -1, cnt = 0;
-        for (var y = 0; y < im.height; y++){
-          var row = y*im.width*4;
-          for (var x = 0; x < im.width; x++){
-            var o = row + x*4;
-            if (im.data[o] + im.data[o + 1] + im.data[o + 2] < 430){
-              cnt++;
-              if (x < lo) lo = x; if (x > hi) hi = x;
-              if (y < t0) t0 = y; if (y > b0) b0 = y;
-            }
-          }
+        var d = im.data, i, sum = 0, dark = 0;
+        for (i = 0; i < d.length; i += 4){
+          var l = d[i] + d[i + 1] + d[i + 2];
+          sum += l; if (l < 300) dark++;
         }
-        if (hi < lo) return null;
-        return { l: lo/q, r: hi/q, t: t0/q + snowplay.top, b: b0/q + snowplay.top,
-                 cx: (lo + hi)/2/q, cy: (t0 + b0)/2/q + snowplay.top, n: cnt };
+        return { sum: sum, dark: dark, n: d.length/4 };
       } catch (e){ return null; }
     }
   };
@@ -5938,11 +6372,15 @@ var RP = (function () {
        位置走 left（同步写入），不走"先叠中间再等 rAF 挪开"——那样一旦标签页
        在后台、rAF 不触发，六张牌就会永远叠在一起。入场错落交给 CSS animation。 */
     '.rp-env{position:absolute;top:0;left:0;width:76px;height:100px;cursor:default;' +
-      'transition:left .46s cubic-bezier(.2,.85,.25,1),transform .46s cubic-bezier(.2,.85,.25,1),opacity .35s ease;' +
+      'transition:left .26s cubic-bezier(.3,.8,.3,1),transform .26s cubic-bezier(.3,.8,.3,1),opacity .3s ease;' +
       'perspective:640px;-webkit-perspective:640px}' +
     '@keyframes rpDeal{from{opacity:0;transform:translateY(46px) scale(.86)}' +
       'to{opacity:1;transform:translateY(0) scale(1)}}' +
     '.rp-env.dealing{animation:rpDeal .5s cubic-bezier(.2,.9,.25,1) both}' +
+    /* 减少动效兜底：dealing 用了 fill-mode: both，开了 reduce 的用户在错落
+       delay 期间会停在透明的 from 帧。浏览器不会自动禁用 CSS 动画，必须自己关。
+       注意：这条一定要留在母本里 —— 之前它只打在页面上、没回写母本，
+       结果一次整块重装就把它冲掉了。 */
     '@media (prefers-reduced-motion:reduce){.rp-env.dealing{animation:none}' +
       '.rp-card,.rp-env{transition-duration:.01ms}}' +
     '.rp-card{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;' +
@@ -6087,27 +6525,82 @@ var RP = (function () {
     pickLater(function () { startShuffle(); }, 2100 + 620 + (PICK_N - 1) * 70);
   }
 
-  /* 洗牌：每轮挑两张互换槽位，抬起来再落下，走弧线靠 transition 的缓动做 */
+  /* 洗牌：快、乱。一轮同时换两组（偶尔来一次三张循环），两张牌交错起飞、
+     飞行中抬起高度和旋转角度各不相同，所以画面是"搅在一起"而不是"从容对调"。
+     靠 transition 的缓动走弧线，不用逐帧算，每帧零开销。 */
+  function pickFly(el, slot, liftAmt, rot) {
+    el.style.left = pickSlotX(slot).toFixed(1) + 'px';
+    el.style.transform = 'translateY(' + (-liftAmt).toFixed(1) + 'px) rotate(' + rot.toFixed(1) + 'deg) scale(1.07)';
+  }
+
+  /* 注意索引方向：pickSlot 是"第 i 张牌当前占的槽位"，而随机抽到的是槽位号，
+     所以必须先用 indexOf 把槽位号换成牌序号，不能直接当数组下标用。 */
+  function swapPair(sa, sb, delay) {
+    var ia = pickSlot.indexOf(sa), ib = pickSlot.indexOf(sb);
+    if (ia < 0 || ib < 0 || ia === ib) return;
+    var ea = pickCells[ia], eb = pickCells[ib];
+    pickSlot[ia] = sb; pickSlot[ib] = sa;
+    pickLater(function () {
+      /* 两张牌抬得不一样高、往相反方向歪，交叉着飞 */
+      var h = 14 + Math.random() * 14;
+      var d = Math.random() < 0.5 ? 1 : -1;
+      ea.classList.add('lift'); eb.classList.add('lift');
+      pickFly(ea, sb, h, 7 * d);
+      pickFly(eb, sa, h * (0.6 + Math.random() * 0.7), -7 * d);
+      pickLater(function () {
+        ea.classList.remove('lift'); eb.classList.remove('lift');
+        pickPlace(ea, sb, false); pickPlace(eb, sa, false);
+      }, 105);
+    }, delay);
+  }
+
+  function cycleThree(sA, sB, sC) {
+    var iA = pickSlot.indexOf(sA), iB = pickSlot.indexOf(sB), iC = pickSlot.indexOf(sC);
+    if (iA < 0 || iB < 0 || iC < 0 || iA === iB || iB === iC || iA === iC) return;
+    /* 三张牌的槽位轮转一圈：A→B→C→A */
+    pickSlot[iA] = sC; pickSlot[iB] = sA; pickSlot[iC] = sB;
+    var cells = [pickCells[iA], pickCells[iB], pickCells[iC]];
+    var slots = [pickSlot[iA], pickSlot[iB], pickSlot[iC]];
+    for (var q = 0; q < 3; q++) {
+      (function (cell, slot, d) {
+        pickLater(function () {
+          cell.classList.add('lift');
+          pickFly(cell, slot, 16 + Math.random() * 14, (Math.random() - 0.5) * 16);
+          pickLater(function () {
+            cell.classList.remove('lift');
+            pickPlace(cell, slot, false);
+          }, 105);
+        }, d);
+      })(cells[q], slots[q], q * 22);
+    }
+  }
+
   function startShuffle() {
     pickPhase = 'shuffle';
-    var rounds = 5, per = 300;
+    var rounds = 9, per = 150;
     for (var r = 0; r < rounds; r++) {
-      pickLater((function (round) {
+      pickLater((function () {
         return function () {
-          var a = Math.floor(Math.random() * PICK_N);
-          var b = Math.floor(Math.random() * PICK_N);
-          if (a === b) b = (b + 1 + Math.floor(Math.random() * (PICK_N - 1))) % PICK_N;
-          var ia = pickSlot.indexOf(a), ib = pickSlot.indexOf(b);
-          var ea = pickCells[ia], eb = pickCells[ib];
-          pickSlot[ia] = b; pickSlot[ib] = a;
-          ea.classList.add('lift'); eb.classList.add('lift');
-          pickPlace(ea, b, true); pickPlace(eb, a, true);
-          pickLater(function () {
-            ea.classList.remove('lift'); eb.classList.remove('lift');
-            pickPlace(ea, b, false); pickPlace(eb, a, false);
-          }, 190);
+          if (Math.random() < 0.28) {
+            /* 偶尔三张循环，比单纯对调更乱 */
+            var p = [];
+            while (p.length < 3) {
+              var x = Math.floor(Math.random() * PICK_N);
+              if (p.indexOf(x) < 0) p.push(x);
+            }
+            cycleThree(p[0], p[1], p[2]);
+          } else {
+            /* 一轮两组，第二组晚 28ms 起飞，避免整齐同步 */
+            var a = Math.floor(Math.random() * PICK_N);
+            var b = Math.floor(Math.random() * PICK_N);
+            if (a === b) b = (b + 1 + Math.floor(Math.random() * (PICK_N - 1))) % PICK_N;
+            swapPair(a, b, 0);
+            var c = Math.floor(Math.random() * PICK_N);
+            var d = Math.floor(Math.random() * PICK_N);
+            if (c !== d) swapPair(c, d, 28);
+          }
         };
-      })(r), r * per);
+      })(), r * per);
     }
     pickLater(function () {
       pickPhase = 'ready';
@@ -6187,7 +6680,7 @@ var RP = (function () {
       '&body=' + encodeURIComponent('金额：' + last.amount.toFixed(1) + ' 元\n生成时间：' + last.ts +
         '\n来源页面：' + String(location.pathname || '').split('/').pop() +
         '\n\n（请把兑奖券截图拖进来说明里，截图就是凭证）');
-    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，截图发给 @xq1125 也行'); }
+    try { window.open(url, '_blank'); } catch (e) { toast('浏览器拦住了新窗口，截图发给创作者也行'); }
   });
   if (bClose) bClose.addEventListener('click', hide);
   if (wrap) wrap.addEventListener('pointerdown', function (e) { if (e.target === wrap) hide(); });
