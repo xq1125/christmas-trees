@@ -12,7 +12,7 @@ const root = path.join(__dirname, '..');
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fullreset-'));
 
-const PAGES = { 'ycx.html': '02', 'gyff.html': '01', 'djl.html': '04' };
+const PAGES = { 'ycx.html': '02', 'gyff.html': '01', 'hjy.html': '03', 'djl.html': '04' };
 
 function run(file, probe, tag) {
   const src = fs.readFileSync(path.join(root, file), 'utf8');

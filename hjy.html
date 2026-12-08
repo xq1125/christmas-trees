@@ -107,7 +107,7 @@
 .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body data-hint-btn-bottom="52" data-gift-hint="本局集满 *520 分*，礼盒就会从天上掉下来（比别的礼物慢一些），用雪橇*接住*就能拆。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
+<body data-hint-btn-bottom="52" data-gift-hint="本局集满 *520 分* 就一定有回应：还没在这棵树上拆过的话，礼盒会从天上掉下来（比别的礼物慢一些），用雪橇*接住*就能拆；要是已经拆过了，会弹一句庆祝提示，随时点右下角 *我的兑奖券* 回看。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
 
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
@@ -843,24 +843,60 @@ function rp520Available() {
   return typeof RP !== 'undefined' && RP && RP.available && RP.available();
 }
 
-// 临近提示文案：450~519 且礼盒未掉出过时返回"还差 N 分…"，否则返回 null
+// 临近提示文案：450~519 且礼盒未掉出过时返回"还差 N 分…"，否则返回 null。
+// 额度还在 → 承诺"还差 N 分"，因为确实会掉礼盒；
+// 额度已用完 → 不承诺掉礼盒（那才是实话），只说"集满 520 分有惊喜"。
 function rp520Hint() {
   if (rp520Earned) return null;
   if (game.score < RP520_HINT_MIN || game.score >= RP_TARGET_SCORE) return null;
+  if (!rp520Available()) return '集满 520 分有惊喜 🎁';
   return '还差 ' + (RP_TARGET_SCORE - game.score) + ' 分就有惊喜 🎁';
+}
+
+/* 额度已用完时的 520 庆祝：短句横幅 + 亮片 + 一行"去哪回看"的说明。
+ * 全部复用页面已有的 rpFx / banner / Snd.tone 机制，不新建 AudioContext。 */
+function rp520NoQuotaFx() {
+  game.banner = { text: '🎁 520 分达成！', t: 0, dur: 2.4 };
+  rpFx.push({
+    kind: 'announce',
+    text: '你在这棵树上拆到的礼物，随时点右下角「我的兑奖券」回看',
+    x: clamp(W / 2, 170, W - 170), y: H * 0.24, t: 0, life: 3.6
+  });
+  for (let k = 0; k < 26; k++) {
+    const a = rand(-Math.PI * 0.88, -Math.PI * 0.12), sp = rand(80, 250);
+    rpFx.push({
+      kind: 'spark', x: player.x, y: groundY - 60,
+      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
+      rot: rand(0, 6.28), vrot: rand(-8, 8), size: rand(2, 5),
+      color: ['#ffd76a', '#ffe9a8', '#f5c456', '#ff9ec3'][Math.floor(Math.random() * 4)],
+      t: 0, life: rand(0.7, 1.2)
+    });
+  }
+  Snd.tone(1568, 0.10, 'sine', 0.12);
+  Snd.tone(2093, 0.12, 'sine', 0.09, 0.08);
+  Snd.tone(2637, 0.14, 'sine', 0.07, 0.17);
 }
 
 // 每帧检查：首次达标必掉 + 失手后按计时补掉（不再走随机）
 function rp520Update(dt) {
   if (!rp520Earned) {
-    if (game.score >= RP_TARGET_SCORE && rp520Available()) {
+    if (game.score >= RP_TARGET_SCORE) {
+      // 520 这个里程碑永远要有回应，不管额度在不在：
+      // 额度在 → 掉礼盒；额度已用完 → 横幅 + 庆祝 + 告诉他去哪回看。
+      // 原来这里写着 `&& rp520Available()`，拆过一次之后整条分支永远不进，
+      // 而提示又在 score≥520 时返回 null，结果 520 分变成一个无声的死胡同。
       rp520Earned = true;
       rp520DropTimer = 0;
-      game.banner = { text: '🎁 集满 520 分！礼盒掉下来了', t: 0, dur: 2.2 };
-      game.items.push(rpMakeItem());   // 首次达标：立刻掉一个（rpMakeItem 自带铃音 + 预告）
+      if (rp520Available()) {
+        game.banner = { text: '🎁 集满 520 分！礼盒掉下来了', t: 0, dur: 2.2 };
+        game.items.push(rpMakeItem());   // 首次达标：立刻掉一个（rpMakeItem 自带铃音 + 预告）
+      } else {
+        rp520NoQuotaFx();
+      }
     }
     return;
   }
+  if (!rp520Available()) return;   // 额度已用完 → 不再补掉礼盒
   if (rp520Caught) return;
   if (game.score < RP_TARGET_SCORE) return;
   for (const it of game.items) { if (it.kind === 'redpacket') { rp520DropTimer = 0; return; } }  // 场上有未拆礼盒 → 等接
@@ -1087,21 +1123,25 @@ function rpDrawFx() {
 
 /* ============================================================
  *  hjy 专属彩蛋 A：应援棒 Penlight Hyphen —— 稀有掉落物（独立类型 penlight）
- *  只在第 2 关及以后、场上无同类、本局最多 2 个时，
- *  每次 spawn 约 3% 概率替换成应援棒。
+ *  只在第 2 关及以后、场上无同类、本局最多 3 个时出现；
+ *  本局第一次进第 2 关必定掉一个（保证她至少能看到一次七色灯海），
+ *  之后每次 spawn 约 3% 概率替换成应援棒。
  *  接住走独立分支：不加分 / 不扣命 / 不清连击，只点亮「七色应援灯海」。
  *  特效走独立数组 penlightFx / hjySeaFx，绝不碰 score / lives / combo 的任何计算。
  * ============================================================ */
 // 七色（含 ENHYPEN 成员印象色 + 水色）：绿 橙 蓝 粉 黄 紫 水
 const PENLIGHT_HEX = ['#3ecf8e', '#ff9f43', '#4aa3ff', '#ff8fb8', '#ffd76a', '#a97bff', '#8fe9ff'];
 const PENLIGHT_RGB = ['62,207,142', '255,159,67', '74,163,255', '255,143,184', '255,215,106', '169,123,255', '143,233,255'];
-let penlightSpawnedThisGame = 0;   // 本局已生成的应援棒数（最多 2 个）
+let penlightSpawnedThisGame = 0;   // 本局已生成的应援棒数（最多 3 个；0 个时进第 2 关必掉一个）
 const penlightFx = [];             // 应援棒特效（预告文字 / 七色亮片），独立数组
 
 function penlightShouldSpawn() {
   if (game.level < 2) return false;
-  if (penlightSpawnedThisGame >= 2) return false;
+  if (penlightSpawnedThisGame >= 3) return false;
   for (const it of game.items) { if (it.kind === 'penlight') return false; }   // 场上已有同类则不重复
+  // 本局第一次进到第 2 关时必定掉一个：原来只有 3% 的概率，一局下来很可能一个都碰不到，
+  // 七色应援灯海这条彩蛋线就永远触发不了。必掉一次之后，恢复随机 3%、上限放宽到 3 个。
+  if (penlightSpawnedThisGame === 0) { penlightSpawnedThisGame += 1; return true; }
   if (Math.random() >= 0.03) return false;
   penlightSpawnedThisGame += 1;
   return true;
@@ -1229,21 +1269,29 @@ function deerMaplePath(r) {
 const nameglowCFG = {
   text: '韩佳韵',
   fs: 220,            // 离屏字号（越大采样越细）
-  cell0: 12,          // 第一遍采样网格（离屏像素）
-  alpha: 120,         // 单像素算「有墨」的 alpha 门槛
-  ratio: 0.70,        // 格内墨迹覆盖率门槛
-  spK: 0.0185, spMin: 4.2, spMax: 8.5,   // 目标灯间距 = 名字宽 × spK（夹在 min~max）
-  cellMin: 9, cellMax: 18,                // 采样网格允许范围（离屏像素）
-  wMax: 0.42, wMin: 0.20, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
-  yMin: 0.10, yMax: 0.27, yMax2: 0.44,    // 首选横带 10%~27%；放不下再放宽到 44%
-  aspectGuess: 3.25,
-  haloK: 1.50,        // 光晕半径 = 灯间距 × haloK（让相邻光晕连成一片，像人海灯海）
-  coreK: 0.20,        // 中心亮点半径 = 灯间距 × coreK
-  maxLamp: 400
+  track: 0.12,        // 字与字之间额外留白（em）：把整行压扁一点，天空里才放得下
+  cell0: 6,           // 第一遍采样网格（离屏像素）—— 只为量出宽高比，够细即可
+  alpha: 100,         // 单像素算「有墨」的 alpha 门槛
+  ratio: 0.30,        // 强门槛：格内墨迹覆盖率过这条就必亮
+  weak: 0.11,         // 弱门槛（磁贴）：没过强门槛但过这条、且四邻有强格的也亮 —— 专治笔画断裂
+  spK: 0.0109, spMin: 4.2, spMax: 6.8,    // 目标灯间距 = 名字宽 × spK（夹在 min~max）
+  cellMin: 5, cellMax: 7,                 // 采样网格允许范围（离屏像素）
+  wMax: 0.46, wMin: 0.34, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
+  yMin: 0.015, yMax: 0.30, yMax2: 0.46,   // 首选横带 1.5%~30%；放不下再放宽到 46%
+  aspectGuess: 3.05,
+  haloK: 0.95,        // 光晕半径 = 灯间距 × haloK（略大于半间距，相邻光晕连成笔画）
+  coreK: 0.17,        // 中心亮点半径 = 灯间距 × coreK
+  twkGroups: 3,       // 呼吸分组数：同组同相位，组间相位错开 → 整片灯海此起彼伏
+  maxLamp: 4200       // 灯数上限（比原来宽得多：抽稀是笔画断裂的元凶，只在极端情况兜底）
 };
 const nameglow = { lamps: [], n: 0, x0: 0, y0: 0, w: 0, h: 0 };
 const nameglowSprites = [];
 const nameglowCOL = PENLIGHT_RGB.map((c) => 'rgba(' + c + ',1)');
+/* 静态层：暗区 + 人群暗示 + 全部灯点，一次烘好，每帧只 drawImage 一次 */
+let nameglowLayer = null;
+let nameglowLayerBox = { x: 0, y: 0, w: 0, h: 0 };
+/* 呼吸层：按相位分组的亮点，每组一张，每帧 drawImage + 改 alpha */
+const nameglowTwk = [];
 
 /* 稳定伪随机：同一格每次采样得到同样的抖动，resize 不会让灯海重新洗牌 */
 function nameglowRnd(x) {
@@ -1251,7 +1299,9 @@ function nameglowRnd(x) {
   return s - Math.floor(s);
 }
 
-/* 字体采样：把名字画到离屏画布，按网格扫出「有墨」的格子中心 */
+/* 字体采样：把名字画到离屏画布，按网格量出每格「墨迹覆盖率」，再双门槛决定亮不亮。
+ * 强门槛 ratio 保证笔画主体亮；弱门槛 weak + 四邻相接（磁贴/迟滞）把笔画边缘也接上，
+ * 于是「韵」的音与匀、 「佳」的亻与圭之间不会断成两截 —— 这正是原来字被读错的原因。 */
 function nameglowSample(fs, cell) {
   const SW = Math.round(fs * 4.4), SH = Math.round(fs * 1.9);
   let sc = null, sx = null, img = null;
@@ -1264,7 +1314,15 @@ function nameglowSample(fs, cell) {
     sx.fillStyle = '#ffffff';
     sx.textBaseline = 'alphabetic';
     sx.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
-    sx.fillText(nameglowCFG.text, Math.round(fs * 0.3), Math.round(fs * 1.42));
+    // 一个字一个字摆：字间加一点留白（track），字内笔画一点不动 ——
+    // 整行变扁一点，天空里才有地方放；而「韵」内部音/匀的相对关系完全不变。
+    const chars = nameglowCFG.text.split('');
+    let penX = Math.round(fs * 0.3);
+    const penY = Math.round(fs * 1.42);
+    for (let ci = 0; ci < chars.length; ci++) {
+      sx.fillText(chars[ci], penX, penY);
+      penX += Math.round(fs * (1 + nameglowCFG.track));
+    }
     img = sx.getImageData(0, 0, SW, SH);
   } catch (e) { return null; }
   // 桩环境 / 异常环境下 getImageData 只回 1x1、4 字节：数据不对就放弃生成
@@ -1273,9 +1331,8 @@ function nameglowSample(fs, cell) {
 
   const d = img.data;
   const gw = Math.ceil(SW / cell), gh = Math.ceil(SH / cell);
-  const mark = new Uint8Array(gw * gh);
-  const cells = [];
-  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  const nCell = gw * gh;
+  const cov = new Float32Array(nCell);
   for (let gy = 0; gy < gh; gy++) {
     for (let gx = 0; gx < gw; gx++) {
       const x0 = gx * cell, y0 = gy * cell;
@@ -1285,18 +1342,37 @@ function nameglowSample(fs, cell) {
         const row = py * SW * 4;
         for (let px = x0; px < x1; px++) { tot++; if (d[row + px * 4 + 3] > nameglowCFG.alpha) ink++; }
       }
-      if (tot > 0 && ink / tot > nameglowCFG.ratio) {
-        mark[gy * gw + gx] = 1;
-        const cxm = (x0 + x1) * 0.5, cym = (y0 + y1) * 0.5;
-        cells.push({ gx: gx, gy: gy, x: cxm, y: cym });
-        if (cxm < minX) minX = cxm;
-        if (cxm > maxX) maxX = cxm;
-        if (cym < minY) minY = cym;
-        if (cym > maxY) maxY = cym;
+      cov[gy * gw + gx] = tot > 0 ? ink / tot : 0;
+    }
+  }
+  const strong = new Uint8Array(nCell);
+  const mark = new Uint8Array(nCell);
+  for (let i = 0; i < nCell; i++) if (cov[i] > nameglowCFG.ratio) { strong[i] = 1; mark[i] = 1; }
+  if (nameglowCFG.weak > 0) {
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const i = gy * gw + gx;
+        if (strong[i] || cov[i] <= nameglowCFG.weak) continue;
+        const nb = (gx + 1 < gw ? strong[i + 1] : 0) + (gx > 0 ? strong[i - 1] : 0) +
+                   (gy + 1 < gh ? strong[i + gw] : 0) + (gy > 0 ? strong[i - gw] : 0);
+        if (nb >= 1) mark[i] = 1;
       }
     }
   }
-  if (cells.length < 40 || maxX <= minX || maxY <= minY) return null;
+  const cells = [];
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      if (!mark[gy * gw + gx]) continue;
+      const cxm = (gx + 0.5) * cell, cym = (gy + 0.5) * cell;
+      cells.push({ gx: gx, gy: gy, x: cxm, y: cym });
+      if (cxm < minX) minX = cxm;
+      if (cxm > maxX) maxX = cxm;
+      if (cym < minY) minY = cym;
+      if (cym > maxY) maxY = cym;
+    }
+  }
+  if (cells.length < 120 || maxX <= minX || maxY <= minY) return null;
   return { cells: cells, mark: mark, gw: gw, gh: gh, cell: cell,
            minX: minX, minY: minY, inkW: maxX - minX, inkH: maxY - minY };
 }
@@ -1323,12 +1399,107 @@ function nameglowFits(x0, y0, w, h, boxes, moon) {
   return dx * dx + dy * dy >= moon.r * moon.r;
 }
 
-/* 只在启动与 resize 时各算一次：采样 → 找空位 → 生成灯位 */
-function nameglowBuild() {
+/* 落在干净夜空里的"程度"：返回重叠惩罚（0 = 完全干净，越大越挤）。
+ * 矩形可以带第 5 个元素当权重：不透明面板（怎么玩卡片 / 结算卡片 / 暂停木牌）
+ * 压住名字是最难看的，权重给高一点；雪花剪纸、音效钮这类小东西让一让就行。
+ * 有了这个连续评分，摆放就不必再"要么正好有空位、要么干脆不画"——
+ * 扫遍候选位置取最干净的那个，四种界面状态下名字都保证在。 */
+function nameglowPen(x0, y0, w, h, boxes, moon, wt, boundsW) {
+  let pen = 0;
+  const bw = boundsW == null ? 1 : boundsW;
+  const area = Math.max(1, w * h);
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    const ow = Math.min(x0 + w, b[0] + b[2]) - Math.max(x0, b[0]);
+    const oh = Math.min(y0 + h, b[1] + b[3]) - Math.max(y0, b[1]);
+    if (ow > 0 && oh > 0) pen += ((ow * oh) / area) * (b.length > 4 ? b[4] : 1);
+  }
+  const nx = clamp(moon.x, x0, x0 + w), ny = clamp(moon.y, y0, y0 + h);
+  const dx = nx - moon.x, dy = ny - moon.y;
+  const dd = Math.sqrt(dx * dx + dy * dy);
+  if (dd < moon.r) pen += bw * 3 * (moon.r - dd) / moon.r;
+  if (x0 < 8) pen += bw * 4 * (8 - x0) / w;
+  if (x0 + w > W - 8) pen += bw * 4 * (x0 + w - (W - 8)) / w;
+  if (y0 < 8) pen += bw * 4 * (8 - y0) / h;
+  if (y0 + h > H * 0.62) pen += bw * 4 * (y0 + h - H * 0.62) / h;
+  return pen * wt;
+}
+
+/* 各状态的避让清单：只列"这个状态下真的会盖在名字上面"的东西。
+ * 菜单有「怎么玩」大卡片，游戏中有得分牌 / 生命牌 / 连击条，暂停多一块木牌和
+ * 一颗退出按钮，结算是另一张大卡片 —— 布局差别太大。用一张并集清单去卡，
+ * 四个状态挤在一起，结果哪一面都放不下，名字只能被面板切掉一角；
+ * 按当前状态各算各的，每个状态都能找到真正干净的天空。
+ * 第 5 个元素是权重：不透明面板压住名字最难看（3.2）；灯串虽然画在最前面，
+ * 但那一横条里真正挡东西的只有电线和几颗小灯泡，按面积算要打个折（0.35）。 */
+function nameglowBoxes(state, L, S, titleW, subW) {
+  const bx = [
+    [0, 0, 186, 50, 0.9],                                            // 左上退出条
+    [W - 118, 4, 114, 46, 0.9],                                       // 右上音效钮
+    [0, 0, W, 46, 0.35],                                              // 顶部灯串
+    [W - 176, H - 66, 176, 66, 1.6],                                  // 右下胶囊 + 线索
+    [S.tx - S.halfW - 26, S.top - 70, (S.halfW + 26) * 2, H, 2.6]     // 大圣诞树与树顶星芒
+  ];
+  if (state === 'menu') {
+    bx.push([L.cx - titleW / 2 - 100, L.titleY - L.titlePx * 0.95, titleW + 200, L.titlePx * 1.9, 1.4]);
+    bx.push([L.cx - subW / 2 - 10, L.subY - L.subH * 0.85, subW + 20, L.subH * 1.7, 1.4]);
+    bx.push([L.cx - L.cardW / 2 - 14, L.cardY - 14, L.cardW + 28,
+             (L.statsY + L.statsH * 0.7 + 14) - (L.cardY - 14), 3.2]);
+  } else if (state === 'gameover') {
+    bx.push([L.goCardX - 10, L.goCardY - 10, L.goCardW + 20, L.goCardH + 96, 3.2]);
+  } else {
+    // playing / paused：drawHUD 在这两个状态都跑，三件套都得让开
+    bx.push([8, 36, 200, 84, 2.2]);                                   // 左上得分木牌
+    bx.push([W - 140, 46, 140, 54, 2.2]);                             // 右上生命木牌
+    bx.push([W - 50, H * 0.3 - 48, 50, Math.min(240, H * 0.4) + 86, 2.2]);   // 右侧连击条
+    if (state === 'paused') {
+      const pcw = clamp(Math.min(W * 0.34, 380), 260, 400);
+      const pch = clamp(H * 0.20, 140, 200);
+      bx.push([L.cx - pcw / 2 - 18, H / 2 - pch / 2 - 18, pcw + 36, pch + 36, 3.2]);
+      const peb = pauseExitRect();
+      bx.push([peb.x - 14, peb.y - 14, peb.w + 28, peb.h + 28, 3.2]);
+    }
+  }
+  return bx;
+}
+
+/* 采样结果只跟 (fs, cell) 有关，跟画面大小无关 —— 缓存起来，
+ * 换状态重算时不必再读一遍像素。 */
+const nameglowSmpCache = {};
+function nameglowSampleCached(fs, cell) {
+  if (nameglowSmpCache[cell]) return nameglowSmpCache[cell];
+  const s = nameglowSample(fs, cell);
+  if (s) nameglowSmpCache[cell] = s;
+  return s;
+}
+
+/* 每个状态烘好的那套（静态层 + 呼吸层 + 灯位）存起来，切回去时直接用 */
+const nameglowCache = {};
+let nameglowBuilt = '';
+function nameglowApply(r) {
+  nameglow.lamps = r.lamps; nameglow.n = r.n;
+  nameglow.x0 = r.x0; nameglow.y0 = r.y0; nameglow.w = r.w; nameglow.h = r.h;
+  nameglowLayer = r.layer; nameglowLayerBox = r.box;
+  nameglowTwk.length = 0;
+  for (let i = 0; i < r.twk.length; i++) nameglowTwk.push(r.twk[i]);
+}
+function nameglowForget() {
+  for (const kk in nameglowCache) delete nameglowCache[kk];
+  nameglowBuilt = '';
+  nameglowLayer = null; nameglowTwk.length = 0;
+  nameglow.lamps = []; nameglow.n = 0;
+}
+
+/* 启动、resize、以及界面状态切换时算：采样 → 按当前状态找空位 → 生成灯位 → 烘静态层 */
+function nameglowBuild(state) {
+  const st = state || 'menu';
   try {
+    if (nameglowCache[st]) { nameglowApply(nameglowCache[st]); nameglowBuilt = st; return; }
     nameglow.lamps = []; nameglow.n = 0;
+    nameglowLayer = null; nameglowTwk.length = 0;
+    nameglowBuilt = st;
     if (W < 320 || H < 320) return;
-    const smp0 = nameglowSample(nameglowCFG.fs, nameglowCFG.cell0);
+    const smp0 = nameglowSampleCached(nameglowCFG.fs, nameglowCFG.cell0);
     if (!smp0) return;
     let aspect = smp0.inkW / Math.max(1, smp0.inkH);
     if (!(aspect > 1.8 && aspect < 6)) aspect = nameglowCFG.aspectGuess;
@@ -1341,38 +1512,38 @@ function nameglowBuild() {
     ctx.font = clamp(L.subH * 0.72, 12, 15) + 'px "PingFang SC", sans-serif';
     const subW = ctx.measureText('雪橇越跑越快，礼物越掉越多').width + 34;
     ctx.restore();
-    // 避让清单：全部由既有排版量出来，纯矩形
-    const boxes = [
-      [L.cx - titleW / 2 - 100, L.titleY - L.titlePx * 0.95, titleW + 200, L.titlePx * 1.9],
-      [L.cx - subW / 2 - 10, L.subY - L.subH * 0.85, subW + 20, L.subH * 1.7],
-      [L.cx - L.cardW / 2 - 14, L.cardY - 14, L.cardW + 28, (L.statsY + L.statsH * 0.7 + 14) - (L.cardY - 14)],
-      [L.goCardX - 10, L.goCardY - 10, L.goCardW + 20, L.goCardH + 96],
-      [0, 0, 190, 58],
-      [W - 190, 0, 190, 58],
-      [8, 36, 200, 84],
-      [W - 140, 46, 140, 54],
-      [W - 50, H * 0.3 - 48, 50, Math.min(240, H * 0.4) + 86],
-      [W - 176, H - 66, 176, 66],
-      [S.tx - S.halfW - 26, S.top - 70, (S.halfW + 26) * 2, H]
-    ];
+    const boxes = nameglowBoxes(st, L, S, titleW, subW);
     const moon = { x: W * 0.20, y: H * 0.135, r: clamp(H * 0.032, 18, 30) + 74 };
 
-    let best = null;
-    // 两轮：先挤在 10%~27% 那条高带；小窗口右侧会被生命牌与连击条占掉，
-    // 第一轮放不下时放宽到 44%，往月亮下方那块干净天空挪，宁可低一点也要看得见
-    const bands = [[nameglowCFG.yMin, nameglowCFG.yMax], [nameglowCFG.yMin, nameglowCFG.yMax2]];
-    for (let bi = 0; bi < bands.length && !best; bi++) {
-      const yA = bands[bi][0], yB = bands[bi][1];
-      for (let wf = nameglowCFG.wMax; wf >= nameglowCFG.wMin - 1e-9 && !best; wf -= nameglowCFG.wStep) {
-        const w = W * wf, h = w / aspect;
-        if (h > H * 0.22) continue;
-        const xs = [W - w - 10, W - w - 46, 10, 26, (W - w) * 0.5];   // 先右、再让开连击条、再左、再居中
-        for (let yi = 0; yi <= 90 && !best; yi++) {
-          const y = H * (yA + (yB - yA) * yi / 90);
-          if (y + h > H * yB) break;
-          for (let xi = 0; xi < xs.length; xi++) {
-            if (nameglowFits(xs[xi], y, w, h, boxes, moon)) { best = { x0: xs[xi], y0: y, w: w, h: h }; break; }
-          }
+    // 摆放搜索：宽度从 46% 逐档降到 34%，每种宽度在夜空里做二维扫描，
+    // 取「名字矩形 + 底下那片暗区」总惩罚最小的位置。惩罚归零就立刻收工；
+    // 一处都放不下时，取最不难看的那个 —— 绝不因为"没空位"就不画名字。
+    let best = null, bestScore = 1e9;
+    const yTop = H * nameglowCFG.yMin, yBot = H * nameglowCFG.yMax2;
+    const NX = 44, NY = 44;
+    for (let wf = nameglowCFG.wMax; wf >= nameglowCFG.wMin - 1e-9 && bestScore > 1e-6; wf -= nameglowCFG.wStep) {
+      const w = W * wf, h = w / aspect;
+      // 名字太高（横扁的天空放不下）只扣分、不直接淘汰：
+      // 超宽又偏矮的窗口（比如 1673x688）里，34% 宽的名字本来就会超过画面高的 24%，
+      // 原来这里用 continue 硬筛，结果所有候选宽度全被剔掉、best 为空 —— 名字整个不画了。
+      if (h > H * 0.45) continue;
+      const tooTall = Math.max(0, h / (H * 0.30) - 1) * 0.6;
+      const padX = w * 0.13, padY = h * 0.42;
+      const xs = Math.max(0, W - w - 16);
+      for (let yi = 0; yi <= NY && bestScore > 1e-6; yi++) {
+        const y = yTop + (yBot - yTop) * yi / NY;
+        if (y + h > H * 0.62) break;
+        for (let xi = 0; xi <= NX; xi++) {
+          if (xs <= 0 && xi > 0) break;
+          const x = 8 + xs * xi / (xs > 0 ? NX : 1);
+          let sc = nameglowPen(x, y, w, h, boxes, moon, 1);
+          // 暗区出界不算问题（它本来就是软的、淡出的，被画面边切掉看不出来），
+          // 但暗区压到不透明面板上会显得脏，所以只按矩形重叠计一点分。
+          sc += nameglowPen(x - padX, y - padY, w + padX * 2, h + padY * 2, boxes, moon, 0.22, 0);
+          sc += tooTall;                       // 名字过高时扣分（见上）
+          sc += (y / H) * 0.05;                // 同样干净时偏上：天空更空
+          sc += (nameglowCFG.wMax - wf) * 0.02; // 同样干净时偏大
+          if (sc < bestScore) { bestScore = sc; best = { x0: x, y0: y, w: w, h: h, pen: sc }; }
         }
       }
     }
@@ -1390,9 +1561,9 @@ function nameglowBuild() {
     const sp = smp.cell * k;
     if (!(sp > 1) || !(k > 0)) return;
 
-    for (let i = 0; i < 7; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(PENLIGHT_RGB[i], 24);
-    const hsBase = clamp(sp * nameglowCFG.haloK, 6, 13);
-    const rBase = clamp(sp * nameglowCFG.coreK, 0.9, 1.5);
+    // 灯点半径跟着灯间距一起缩：网格密了、点还大就会把笔画糊成一团（和"太稀"相反的翻车方式）
+    const hsBase = clamp(sp * nameglowCFG.haloK, 2.2, 6.4);
+    const rBase = clamp(sp * nameglowCFG.coreK, 0.5, 1.15);
     const cells = smp.cells, list = [];
     for (let i = 0; i < cells.length; i++) {
       const cl = cells[i];
@@ -1400,15 +1571,13 @@ function nameglowBuild() {
       const ci = (Math.floor(cl.gx / 2) + Math.floor(cl.gy / 2) + Math.floor(nameglowRnd(t + 21.7) * 2.2)) % 7;
       const edge = nameglowEdge(smp, cl.gx, cl.gy);
       list.push({
-        x: best.x0 + (cl.x - smp.minX) * k + (nameglowRnd(t) - 0.5) * sp * 0.16,
-        y: best.y0 + (cl.y - smp.minY) * k + (nameglowRnd(t + 91.3) - 0.5) * sp * 0.16,
-        glow: nameglowSprites[ci],
-        col: nameglowCOL[ci],
+        x: best.x0 + (cl.x - smp.minX) * k + (nameglowRnd(t) - 0.5) * sp * 0.14,
+        y: best.y0 + (cl.y - smp.minY) * k + (nameglowRnd(t + 91.3) - 0.5) * sp * 0.14,
+        ci: ci,
         hs: hsBase * (0.86 + 0.26 * nameglowRnd(t + 3.13)),
-        r: rBase * (edge ? 1.16 : 1) * (0.85 + 0.30 * nameglowRnd(t + 7.11)),
-        lit: edge ? 1 : 0.84,
-        ph: nameglowRnd(t + 3.31) * 6.283,
-        br: 0.55 + 0.95 * nameglowRnd(t + 5.53)
+        r: rBase * (edge ? 1.18 : 1) * (0.85 + 0.30 * nameglowRnd(t + 7.11)),
+        lit: edge ? 1 : 0.86,
+        g: Math.floor(nameglowRnd(t + 60.7) * nameglowCFG.twkGroups) % nameglowCFG.twkGroups
       });
     }
     let lamps = list;
@@ -1422,31 +1591,148 @@ function nameglowBuild() {
       }
       lamps = out;
     }
-    nameglow.lamps = lamps;
-    nameglow.n = lamps.length;
-    nameglow.x0 = best.x0; nameglow.y0 = best.y0; nameglow.w = best.w; nameglow.h = best.h;
+    const res = {
+      lamps: lamps, n: lamps.length,
+      x0: best.x0, y0: best.y0, w: best.w, h: best.h,
+      layer: null, box: { x: 0, y: 0, w: 0, h: 0 }, twk: []
+    };
+    nameglowBake(lamps, best, hsBase, res);
+    nameglowCache[st] = res;
+    nameglowApply(res);
   } catch (e) {
     nameglow.lamps = []; nameglow.n = 0;
+    nameglowLayer = null; nameglowTwk.length = 0;
   }
 }
 
-/* 每帧：只画预存的光点，各自呼吸闪烁、相位错开；零对象新建、零渐变新建 */
+/* 一团"什么都没有的边缘"：径向渐变椭圆，中心最实、到边缘正好归零。
+ * 暗区与人群暗示全部用它叠出来，所以天生没有硬边，不需要 blur 滤镜。 */
+function nameglowSoft(g, x, y, rx, ry, rgb, a0) {
+  if (!(rx > 0) || !(ry > 0) || !(a0 > 0)) return;
+  g.save();
+  g.translate(x, y);
+  if (ry !== rx) g.scale(1, ry / rx);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+  rg.addColorStop(0, 'rgba(' + rgb + ',' + a0.toFixed(3) + ')');
+  rg.addColorStop(0.52, 'rgba(' + rgb + ',' + (a0 * 0.80).toFixed(3) + ')');
+  rg.addColorStop(0.78, 'rgba(' + rgb + ',' + (a0 * 0.32).toFixed(3) + ')');
+  rg.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill();
+  g.restore();
+}
+
+/* 一次性烘静态层：底下那片半透明暗区 + 极淡的人群暗示 + 全部灯点。
+ * 之后每帧只是把这张图 drawImage 出来，笔画再密也不会拖慢游戏。 */
+function nameglowBake(lamps, best, hsBase, res) {
+  const w = best.w, h = best.h;
+  // ---- 暗区：一串互相重叠的柔和椭圆，上缘靠正弦起伏，略微下宽上窄 ----
+  const blobs = [];
+  const nb = 9;
+  for (let i = 0; i < nb; i++) {
+    const t = i / (nb - 1);
+    blobs.push({
+      x: best.x0 + w * (-0.05 + 1.10 * t),
+      y: best.y0 + h * (0.52 + Math.sin(t * 6.283 * 1.35 + 0.5) * 0.15 + (nameglowRnd(i * 7.7) - 0.5) * 0.10),
+      rx: w * (0.29 + 0.09 * nameglowRnd(i * 3.3)),
+      ry: h * (0.58 + 0.22 * nameglowRnd(i * 5.1))
+    });
+  }
+  let bx = 1e9, by = 1e9, bX = -1e9, bY = -1e9;
+  for (const b of blobs) {
+    if (b.x - b.rx < bx) bx = b.x - b.rx;
+    if (b.y - b.ry < by) by = b.y - b.ry;
+    if (b.x + b.rx > bX) bX = b.x + b.rx;
+    if (b.y + b.ry > bY) bY = b.y + b.ry;
+  }
+  const mg = hsBase + 6;
+  bx = Math.min(bx, best.x0 - mg); by = Math.min(by, best.y0 - mg);
+  bX = Math.max(bX, best.x0 + w + mg); bY = Math.max(bY, best.y0 + h + mg);
+  bx = Math.max(0, Math.floor(bx)); by = Math.max(0, Math.floor(by));
+  bX = Math.min(W, Math.ceil(bX)); bY = Math.min(H, Math.ceil(bY));
+  const cw = bX - bx, chh = bY - by;
+  if (cw < 8 || chh < 8) return;
+
+  const cv2 = document.createElement('canvas');
+  cv2.width = Math.max(1, Math.floor(cw * DPR));
+  cv2.height = Math.max(1, Math.floor(chh * DPR));
+  const g = cv2.getContext ? cv2.getContext('2d') : null;
+  if (!g || !g.createRadialGradient) return;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.translate(-bx, -by);
+
+  // 1) 半透明深色区域：夜空本体是 #04101c，所以暗区要明显更深一档才读得出来；
+  //    一串柔和椭圆互相叠加，边缘靠渐变自然淡出，天生没有可见边框
+  for (const b of blobs) nameglowSoft(g, b.x, b.y, b.rx, b.ry, '1,5,12', 0.27);
+  // 2) 极淡的人群暗示：暗区下缘一排更暗的小软包，像远处观众举着的头；克制到不抢字
+  const crowdY = best.y0 + h * 1.00;
+  const nc = Math.max(12, Math.round(w / 10));
+  for (let i = 0; i < nc; i++) {
+    const t = nc > 1 ? i / (nc - 1) : 0.5;
+    const hx = best.x0 + w * (-0.03 + 1.06 * t) + (nameglowRnd(i * 13.1) - 0.5) * h * 0.06;
+    const hy = crowdY + (nameglowRnd(i * 5.7) - 0.5) * h * 0.12 + Math.sin(t * 9.4) * h * 0.035;
+    const hr = h * (0.040 + 0.030 * nameglowRnd(i * 2.3));
+    nameglowSoft(g, hx, hy, hr, hr * 1.25, '0,3,8', 0.42);
+  }
+  // 3) 灯点：光晕 + 中心亮点，加色叠在暗区里 —— 明暗对比让字更清楚，也整片"坐"进场景
+  for (let i = 0; i < 7; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(PENLIGHT_RGB[i], 24);
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < lamps.length; i++) {
+    const p = lamps[i];
+    g.globalAlpha = 0.46 * p.lit;
+    g.drawImage(nameglowSprites[p.ci], p.x - p.hs, p.y - p.hs, p.hs * 2, p.hs * 2);
+    g.globalAlpha = 0.64 * p.lit;
+    g.fillStyle = nameglowCOL[p.ci];
+    g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+  res.layer = cv2;
+  res.box = { x: bx, y: by, w: cw, h: chh };
+
+  // 4) 呼吸层：亮点按相位分几组各烘一张，每帧只做 drawImage + 改 alpha，零对象零渐变新建
+  res.twk.length = 0;
+  for (let gi = 0; gi < nameglowCFG.twkGroups; gi++) {
+    const cv3 = document.createElement('canvas');
+    cv3.width = cv2.width; cv3.height = cv2.height;
+    const g3 = cv3.getContext ? cv3.getContext('2d') : null;
+    if (!g3) { nameglowTwk.length = 0; break; }
+    g3.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g3.translate(-bx, -by);
+    g3.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < lamps.length; i++) {
+      const p = lamps[i];
+      if (p.g !== gi) continue;
+      g3.globalAlpha = 0.42 * p.lit;
+      g3.fillStyle = nameglowCOL[p.ci];
+      g3.beginPath(); g3.arc(p.x, p.y, p.r * 1.35, 0, 7); g3.fill();
+    }
+    g3.globalAlpha = 1;
+    res.twk.push({
+      cv: cv3,
+      ph: nameglowRnd(gi * 17.3 + 2.1) * 6.283,
+      br: 0.50 + 0.46 * nameglowRnd(gi * 7.1 + 0.9)
+    });
+  }
+}
+
+/* 每帧：一次 drawImage 出暗区+灯海，再叠几张按相位错开的呼吸层。
+ * 每帧零对象新建、零渐变新建，灯点再多也不会拖慢游戏。
+ * 界面状态一变（菜单→游戏→暂停→结算）就按那个状态的 UI 重新找位置：
+ * 结果按状态缓存，切回看过的状态是直接取，不会重复采样、重复烘焙。 */
 function nameglowDraw() {
-  const list = nameglow.lamps, n = list.length;
-  if (!n) return;
+  if (nameglowBuilt !== game.state) nameglowBuild(game.state);
+  if (!nameglowLayer) return;
+  const b = nameglowLayerBox;
   const ck = game.clock;
   ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.drawImage(nameglowLayer, b.x, b.y, b.w, b.h);
   ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < n; i++) {
-    const p = list[i];
-    const br = 0.5 + 0.5 * Math.sin(ck * p.br + p.ph);
-    const a = (0.26 + 0.36 * br) * p.lit;
-    const hs = p.hs;
-    ctx.globalAlpha = a * 0.52;
-    ctx.drawImage(p.glow, p.x - hs, p.y - hs, hs * 2, hs * 2);
-    ctx.globalAlpha = a * 0.95;
-    ctx.fillStyle = p.col;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (0.82 + 0.34 * br), 0, 7); ctx.fill();
+  for (let i = 0; i < nameglowTwk.length; i++) {
+    const t = nameglowTwk[i];
+    ctx.globalAlpha = 0.20 + 0.34 * (0.5 + 0.5 * Math.sin(ck * t.br + t.ph));
+    ctx.drawImage(t.cv, b.x, b.y, b.w, b.h);
   }
   ctx.restore();
 }
@@ -1905,6 +2191,8 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerdown', (e) => {
   Snd.init();   // 首次点击：创建 / 恢复 AudioContext
+  // 暂停界面上的「↩ 回到主页面」优先：点中就跳转并返回，不会落到继续/拖动雪橇那些分支
+  if (pauseExitHit(e)) return;
   if (heartPopHitTest(e)) return;   // 彩蛋热区：点中 HUD 红心 → 爱心迸发，提前返回，不改写雪橇目标
   canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
   pointer.active = true;
@@ -4113,6 +4401,102 @@ function drawGameOver() {
   ctx.restore();
 }
 
+/* ============================================================
+ *  新增：暂停界面上的「↩ 回到主页面」按钮（pauseExit）
+ *  纯新增一节，不改任何玩法数值。暂停时画面里原本只有「按空格继续」，
+ *  想退出只能按 Esc —— 玩家根本看不见出口，所以在这行字下方补一颗按钮。
+ *  · 视觉沿用「开始游戏」那颗：木红渐变 + 暖金描边 + 漆面丝带高光 + 冬青
+ *  · hover 走页面已有的 uiHover（mousemove 一直在更新），悬停时上浮 3px、外发光更暖
+ *  · 命中判定插在 canvas 的 pointerdown 最前面，点中直接走人，不会落到"继续游戏"
+ *  · 因为拆礼盒 / 选红包而暂停时（rpAwaitTicket 或 RP.isOpen()）不出现，免得打断兑奖
+ *  · 跳转地址与左上角 .ex-bar 的退出按钮同一套算法（从文件名取 ?to=<树名>）
+ * ============================================================ */
+function pauseExitRect() {
+  const L = menuLayout();
+  const ch = clamp(H * 0.20, 140, 200);
+  const bw = clamp(Math.min(W * 0.30, 236), 152, 236);
+  const bh = clamp(H * 0.056, 42, 56);   // 触屏也点得到：高度不低于 42
+  return { x: L.cx - bw / 2, y: H / 2 + ch / 2 + clamp(H * 0.028, 18, 30), w: bw, h: bh };
+}
+/* 与退出组件同一套地址推导：从文件名取树名，拼 index.html?to=<树名> */
+function pauseExitUrl() {
+  let who = '';
+  try {
+    const m = String(location.pathname || '').match(/([a-zA-Z]+)\.html/i);
+    if (m) who = m[1].toLowerCase();
+  } catch (e) {}
+  return 'index.html' + (who ? '?to=' + encodeURIComponent(who) : '');
+}
+function pauseExitShown() {
+  if (game.state !== 'paused') return false;
+  if (rpAwaitTicket) return false;                                          // 兑奖券弹出引起的暂停
+  if (typeof RP !== 'undefined' && RP && RP.isOpen && RP.isOpen()) return false;   // 礼盒浮层开着
+  return true;
+}
+function pauseExitHover() {
+  const b = pauseExitRect();
+  return uiHover.x >= b.x && uiHover.x <= b.x + b.w && uiHover.y >= b.y && uiHover.y <= b.y + b.h;
+}
+function pauseExitHit(e) {
+  if (!pauseExitShown()) return false;
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  const b = pauseExitRect();
+  if (px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) return false;
+  Snd.tone(660, 0.10, 'triangle', 0.12);        // 复用已有音效，不新建 AudioContext
+  Snd.tone(880, 0.12, 'triangle', 0.10, 0.07);
+  location.href = pauseExitUrl();
+  return true;
+}
+function pauseExitDraw() {
+  if (!pauseExitShown()) { canvas.style.cursor = ''; return; }
+  const b = pauseExitRect();
+  const hov = pauseExitHover();
+  canvas.style.cursor = hov ? 'pointer' : '';
+  const pulse = 0.85 + 0.15 * Math.sin(game.clock * 4);
+  const lift = hov ? -5 : 0;
+  ctx.save();
+  ctx.translate(0, lift);
+  glowAt('245,196,86', b.x + b.w / 2, b.y + b.h / 2, 96, (hov ? 0.62 : 0.18) * pulse);
+  ctx.save();
+  ctx.shadowColor = 'rgba(245,196,86,' + ((hov ? 0.95 : 0.38) * pulse).toFixed(3) + ')';
+  ctx.shadowBlur = hov ? 34 : 15;
+  const g = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+  g.addColorStop(0, hov ? '#ff7a5f' : '#ef5a44');
+  g.addColorStop(0.42, hov ? '#e8443a' : PAL.red);
+  g.addColorStop(1, hov ? '#a3271f' : PAL.deepRed);
+  ctx.fillStyle = g;
+  rr(b.x, b.y, b.w, b.h, b.h / 2); ctx.fill();
+  ctx.restore();
+  // 漆面丝带高光
+  ctx.save();
+  rr(b.x, b.y, b.w, b.h, b.h / 2); ctx.clip();
+  const rib = ctx.createLinearGradient(b.x, b.y, b.x + b.w * 0.6, b.y + b.h);
+  rib.addColorStop(0, 'rgba(255,255,255,0)');
+  rib.addColorStop(0.34, 'rgba(255,236,220,0.34)');
+  rib.addColorStop(0.5, 'rgba(255,255,255,0.10)');
+  rib.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = rib;
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  rr(b.x + 6, b.y + 4, b.w - 12, b.h * 0.22, b.h * 0.11); ctx.fill();
+  ctx.restore();
+  // 暖金描边（hover 时更亮）
+  rr(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, b.h / 2);
+  ctx.strokeStyle = hov ? '#ffe9a8' : '#f5c456'; ctx.lineWidth = 2; ctx.stroke();
+  rr(b.x + 4.5, b.y + 4.5, b.w - 9, b.h - 9, (b.h - 9) / 2);
+  ctx.strokeStyle = 'rgba(255,233,168,0.28)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold ' + clamp(b.h * 0.32, 15, 20) + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(80,10,6,0.6)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+  ctx.fillText('↩ 回到主页面', b.x + b.w / 2, b.y + b.h / 2 + 1);
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  drawHolly(b.x - 14, b.y + b.h * 0.5, 0.72, -1.1);
+  drawHolly(b.x + b.w + 14, b.y + b.h * 0.5, 0.72, Math.PI + 1.1);
+  ctx.restore();
+}
+
 function drawPaused() {
   const L = menuLayout();
   ctx.fillStyle = 'rgba(4,16,28,0.66)';
@@ -4132,6 +4516,9 @@ function drawPaused() {
   drawHolly(cx0 + cw - 14, cy0 + ch - 12, 0.95, Math.PI + 2.2);
   // 暂停时灯串仍在呼吸
   glowAt('245,196,86', L.cx, cy0 - 10, 96, 0.16 + 0.08 * Math.sin(game.clock * 2));
+  // 「↩ 回到主页面」：画在「按空格继续」下方，给不想按 Esc 的玩家一个看得见的出口
+  pauseExitDraw();
+  nameglowDraw();   // 灯海署名补画在遮罩之上，暂停界面里也始终读得出
 }
 
 function drawBanner() {
@@ -4270,8 +4657,9 @@ function render(now) {
 }
 
 // 灯海拼名：既有 resize 监听先跑（更新 W/H/groundY），这里再补一个重算灯位
-window.addEventListener('resize', nameglowBuild);
-nameglowBuild();
+// 尺寸变了，四个状态的缓存全部作废（位置、暗区、静态层都跟尺寸绑定）
+window.addEventListener('resize', () => { nameglowForget(); nameglowBuild(game.state); });
+nameglowBuild('menu');
 
 requestAnimationFrame(render);
 </script>
@@ -4657,14 +5045,18 @@ var RP = (function () {
 
 <script>
 /* =====================================================================
-   退出 + 重置 —— 每棵树都是独立礼物，所以：
+   退出 + 彻底重置 —— 每棵树都是独立礼物，所以：
    · 左上角一个低调的「退出」按钮，Esc 也能退出
    · 退出地址带 ?to=<自己的名字>，总览页收到就只显示这一棵
-   · 旁边一个同样低调的「重置」按钮，只清这一页自己的存档
+   · 旁边一个「↺ 重置」按钮：把这一页**彻底恢复到没人玩过的状态**
+     —— 进度、礼盒记录、兑奖券和兑换码全部清空
+   · 因为兑换码只存在本地、清掉就找不回来，重置对话框会先把当前兑换码
+     显示出来并提供「复制兑换码」，避免一键弄丢凭证
    · 兑奖券开着时，Esc 先关券，不会误退出/误重置
    · 左下角一枚很轻的按键提示（文案由 <body data-exit-hint="…"> 提供）
-   需要清的 key 由 <body data-reset-keys="a,b,c"> 声明 —— 四棵树同域，
-   不写清楚就会把别人的存档一起抹掉。
+
+   需要清的"进度类" key 由 <body data-reset-keys="a,b,c"> 声明 —— 四棵树同域，
+   不写清楚就会把别人的存档一起抹掉。礼盒类 key 由组件自己按编号推导。
    本片段作为独立 <script> 追加在每页末尾，不改动页面原有逻辑。
    ===================================================================== */
 (function () {
@@ -4677,6 +5069,31 @@ var RP = (function () {
     if (m) who = m[1].toLowerCase();
   } catch (e) {}
   var url = 'index.html' + (who ? '?to=' + encodeURIComponent(who) : '');
+
+  /* 这一棵树的编号：优先读 body 上显式声明的，其次从文件名推 */
+  function treeId() {
+    try {
+      var d = document.body && document.body.getAttribute && document.body.getAttribute('data-rp-tree');
+      if (d && /^\d{2}$/.test(d)) return d;
+      var mm = String(location.pathname || '').match(/(\d{2})[a-z-]*\.html/i);
+      if (mm) return mm[1];
+    } catch (e) {}
+    return '';
+  }
+  var TREE = treeId();
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  /* 这一页要清的 key：进度类（页面自己声明） + 礼盒类（按编号推导） */
+  var progressKeys = ((document.body.getAttribute && document.body.getAttribute('data-reset-keys')) || '')
+    .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+  var giftKeys = [];
+  if (TREE) {
+    giftKeys.push('xmas_rp_done_' + TREE);
+    giftKeys.push('xmas_rp_ticket_' + TREE);
+  }
+  giftKeys.push('xmas_rp_all');
 
   var css = document.createElement('style');
   css.textContent =
@@ -4696,6 +5113,36 @@ var RP = (function () {
       'border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:4px 12px;' +
       'opacity:.55;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}' +
     '.ex-hint b{color:#ffd970;font-weight:700}' +
+    /* 重置对话框 */
+    '.rs-mask{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;' +
+      'padding:18px;background:radial-gradient(120% 90% at 50% 45%,rgba(4,12,24,.6),rgba(2,7,14,.9));' +
+      'backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;transition:opacity .25s ease}' +
+    '.rs-mask.on{display:flex}.rs-mask.in{opacity:1}' +
+    '.rs-box{width:min(430px,94vw);border-radius:18px;padding:20px 22px;text-align:left;' +
+      'background:linear-gradient(168deg,#12283f,#0a1a2c);border:1px solid rgba(245,196,86,.5);' +
+      'box-shadow:0 26px 60px -24px rgba(0,0,0,.92),inset 0 1px 0 rgba(255,255,255,.1);' +
+      'color:#dceaf8;font-size:13px;line-height:1.8;max-height:88vh;overflow:auto;' +
+      'transform:translateY(10px);transition:transform .3s cubic-bezier(.2,.9,.25,1)}' +
+    '.rs-mask.in .rs-box{transform:none}' +
+    '.rs-box h3{margin:0 0 10px;font-size:17px;color:#fff6d8;letter-spacing:.03em}' +
+    '.rs-box .rs-warn{margin-top:12px;padding:10px 12px;border-radius:11px;font-size:12.5px;' +
+      'background:rgba(216,53,43,.16);border:1px solid rgba(255,150,130,.4);color:#ffd0c8;line-height:1.75}' +
+    '.rs-code{margin-top:8px;font:700 15px/1.4 ui-monospace,Consolas,"Courier New",monospace;' +
+      'color:#ffe9a8;letter-spacing:.08em;text-align:center;user-select:all;-webkit-user-select:all}' +
+    '.rs-amt{margin-top:2px;text-align:center;font-size:12.5px;color:#ffcfa8}' +
+    '.rs-btns{display:flex;flex-wrap:wrap;gap:9px;margin-top:18px}' +
+    '.rs-b{flex:1 1 auto;min-width:104px;font:700 13px/1 inherit;padding:10px 12px;border-radius:11px;' +
+      'cursor:pointer;border:1px solid rgba(255,233,168,.5);color:#2a1704;' +
+      'background:linear-gradient(180deg,#fff0bd,#f5c456);' +
+      'box-shadow:0 6px 16px -8px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.8);' +
+      'transition:transform .16s ease,box-shadow .2s ease}' +
+    '.rs-b:hover{transform:translateY(-2px)}' +
+    '.rs-b.rs-ghost{color:#ffe9a8;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04));' +
+      'border-color:rgba(255,233,168,.45)}' +
+    '.rs-b.rs-danger{color:#ffd0c8;background:linear-gradient(180deg,rgba(216,53,43,.5),rgba(143,31,28,.4));' +
+      'border-color:rgba(255,150,130,.55)}' +
+    '.rs-list{margin:8px 0 0;padding-left:20px}' +
+    '.rs-list li{margin:2px 0}' +
     '@media (max-width:560px){.ex-hint{font-size:10.5px;padding:3px 9px}}';
   document.head.appendChild(css);
 
@@ -4710,67 +5157,128 @@ var RP = (function () {
   a.innerHTML = '← 退出<span class="ex-k">Esc</span>';
   bar.appendChild(a);
 
-  /* 重置：只清这一页声明过的 key */
-  var keysRaw = (document.body.getAttribute && document.body.getAttribute('data-reset-keys')) || '';
-  var keys = keysRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-  if (keys.length) {
+  /* ---------- 重置对话框 ---------- */
+  var NICE = {
+    'xmas01.ornamentTree.v1': '树上挂的饰品和灯串',
+    'christmas-snowglobe-wishes-v1': '球里挂着的许愿卡',
+    'xmas_gift_best': '历史最高分',
+    'xmas_gift_plays': '游玩局数',
+    'xmas_djl_dest': '行李牌上的目的地'
+  };
+  function niceKey(k) { return NICE[k] || k; }
+
+  function readTicket() {
+    if (!TREE) return null;
+    try {
+      var raw = lsGet('xmas_rp_ticket_' + TREE);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || typeof o.code !== 'string') return null;
+      return o;
+    } catch (e) { return null; }
+  }
+
+  var mask = document.createElement('div');
+  mask.className = 'rs-mask';
+  document.body.appendChild(mask);
+
+  var open = false;
+  function show() {
+    var t = readTicket();
+    var html = '<div class="rs-box" role="dialog" aria-modal="true" aria-labelledby="rsTtl">' +
+      '<h3 id="rsTtl">彻底重置这一页？</h3>' +
+      '<div>会清空以下内容，<b>回到没人玩过的状态</b>：</div><ul class="rs-list">';
+    var i;
+    for (i = 0; i < progressKeys.length; i++) html += '<li>' + niceKey(progressKeys[i]) + '</li>';
+    if (TREE) html += '<li>这一棵树的礼盒记录（还能再拆一次）</li>';
+    html += '<li>累计礼盒计数</li>';
+    html += '</ul>';
+    if (t) {
+      html += '<div class="rs-warn">⚠️ 你有一张<b>还没兑奖的兑奖券</b>。兑换码只存在这台设备上，' +
+        '重置后就找不回来了 —— 建议先复制走。<div class="rs-code">' + t.code + '</div>' +
+        '<div class="rs-amt">' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + ' 元' : '') +
+        (t.ts ? ' · ' + t.ts : '') + '</div></div>';
+    }
+    html += '<div class="rs-btns">' +
+      '<button class="rs-b rs-ghost" id="rsCancel" type="button">取消</button>' +
+      (t ? '<button class="rs-b" id="rsCopy" type="button">复制兑换码</button>' : '') +
+      '<button class="rs-b rs-danger" id="rsGo" type="button">确认重置</button>' +
+      '</div></div>';
+    mask.innerHTML = html;
+
+    open = true;
+    mask.classList.add('on');
+    requestAnimationFrame(function () { mask.classList.add('in'); });
+
+    var c = document.getElementById('rsCancel');
+    if (c) c.addEventListener('click', close);
+    var cp = document.getElementById('rsCopy');
+    if (cp && t) cp.addEventListener('click', function () {
+      var txt = t.code + '｜' + (typeof t.amount === 'number' ? t.amount.toFixed(1) + '元' : '') + '｜' + (t.ts || '');
+      var ok = function () { cp.textContent = '已复制 ✓'; };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(ok, function () { legacy(); });
+          return;
+        }
+      } catch (e) {}
+      legacy();
+      function legacy() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          ok();
+        } catch (e) { cp.textContent = '复制失败，请手动选中'; }
+      }
+    });
+    var go = document.getElementById('rsGo');
+    if (go) go.addEventListener('click', doReset);
+  }
+  function close() {
+    open = false;
+    mask.classList.remove('in');
+    setTimeout(function () { if (!open) mask.classList.remove('on'); }, 240);
+  }
+  function doReset() {
+    var all = progressKeys.concat(giftKeys);
+    for (var i = 0; i < all.length; i++) lsDel(all[i]);
+    location.reload();
+  }
+
+  if (progressKeys.length || TREE) {
     var r = document.createElement('button');
     r.type = 'button';
     r.className = 'ex-btn';
     r.textContent = '↺ 重置';
-    r.title = '清空这一页的进度，重新开始';
-    r.addEventListener('click', function () {
-      var ok = true;
-      try {
-        ok = window.confirm(
-          '重置这一页的进度？\n\n' +
-          '会清空：' + describe(keys) + '\n\n' +
-          '不会动：你已经拆到的礼盒和兑奖码（那是礼物凭证）。\n\n' +
-          '确定要重置吗？');
-      } catch (e) { ok = false; }
-      if (!ok) return;
-      for (var i = 0; i < keys.length; i++) {
-        try { localStorage.removeItem(keys[i]); } catch (e) {}
-      }
-      location.reload();
-    });
+    r.title = '彻底重置这一页（含礼盒记录与兑换码）';
+    r.addEventListener('click', show);
     bar.appendChild(r);
-  }
-
-  function describe(ks) {
-    var nice = {
-      'xmas01.ornamentTree.v1': '树上挂的饰品和灯串',
-      'christmas-snowglobe-wishes-v1': '球里挂着的许愿卡',
-      'xmas_gift_best': '历史最高分',
-      'xmas_gift_plays': '游玩局数',
-      'xmas_djl_dest': '行李牌上的目的地'
-    };
-    var out = [];
-    for (var i = 0; i < ks.length; i++) out.push(nice[ks[i]] || ks[i]);
-    return out.join('、');
   }
 
   document.body.appendChild(bar);
 
-  /* 左下角按键提示 */
+  /* 左下角按键提示；有些页面左下角有东西，让它自己抬高 */
   var hint = document.body.getAttribute && document.body.getAttribute('data-exit-hint');
   if (hint) {
     var chip = document.createElement('div');
     chip.className = 'ex-hint';
     chip.innerHTML = hint.replace(/(空格|Esc|P|Enter|R)/g, '<b>$1</b>');
-    /* 有些页面左下角本来就有东西（比如 djl 的标题铭牌），让它自己抬高 */
     var lift = parseInt(document.body.getAttribute('data-hint-bottom') || '', 10);
     if (isFinite(lift) && lift > 0) chip.style.bottom = lift + 'px';
     document.body.appendChild(chip);
     setTimeout(function () { chip.style.transition = 'opacity 1.2s ease'; chip.style.opacity = '.18'; }, 30000);
   }
 
-  /* Esc：券或选红包开着就先关，否则退出 */
+  /* Esc：兑奖券/选红包/重置对话框开着就先关，否则退出 */
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return;
     var t = e.target || {};
     var tag = (t.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || t.isContentEditable) return;   // 打字时不抢
+    if (open) { e.preventDefault(); close(); return; }
     e.preventDefault();
     if (typeof RP !== 'undefined' && RP.isOpen && RP.isOpen()) { RP.close(); return; }
     location.href = url;

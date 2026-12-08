@@ -1116,6 +1116,11 @@ let contrailNext = 1.6, contrailT0 = 0, contrailDur = 2.6;
 let contrailAng = 0, contrailLX = 0, contrailLY = 0;
 let contrailPuffSpr = null;               // 运行时亮尾迹用的中性烟团
 let contrailBakeMs = 0;                   // 烘焙耗时（自检用，不参与绘制）
+/* 运行时尾迹：预渲染 12 个方向（每 15° 一枚，椭圆长轴已烘进去），
+   每帧只做一次 drawImage，不再 save/rotate/restore —— 写字那几秒的开销砍掉大半 */
+const CONTRAIL_DIRS = 12, CONTRAIL_DANG = Math.PI / CONTRAIL_DIRS;
+const contrailDirSpr = [null, null, null, null, null, null,
+                        null, null, null, null, null, null];
 /* 烘焙用三档色温：0 靠月一侧（偏暖更亮）→ 2 背光一侧（偏冷稍暗，但仍是冷白不发灰） */
 const CONTRAIL_TINTS = 3;
 const contrailTintSpr = [null, null, null];
@@ -1148,6 +1153,27 @@ function contrailMakePuff(tint) {
   }
   g.fillStyle = rg;
   g.fillRect(0, 0, s, s);
+  return c;
+}
+
+/* 运行时尾迹用的方向烟团：把"沿笔画拉长"直接烘进 12 张 sprite（每 15° 一张），
+   这样每帧只做一次 drawImage，不用 save/rotate/restore —— 写字那几秒的开销低得多。 */
+function contrailMakeDirPuff(ang) {
+  const s = 64, h = s / 2, r = h / 1.35;
+  const c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  g.translate(h, h);
+  g.rotate(ang);
+  g.scale(1.35, 1);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
+  rg.addColorStop(0, 'rgba(255,254,250,1)');
+  rg.addColorStop(0.24, 'rgba(244,249,255,0.72)');
+  rg.addColorStop(0.52, 'rgba(228,240,253,0.26)');
+  rg.addColorStop(0.76, 'rgba(212,230,250,0.07)');
+  rg.addColorStop(1, 'rgba(198,220,247,0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.arc(0, 0, r, 0, 6.2832); g.fill();
   return c;
 }
 
@@ -1263,10 +1289,10 @@ function contrailSample(fs, step) {
       if (!ink[i]) continue;
       const d = sm[i];
       if (d >= er) { keep[i] = 1; continue; }
-      if (d < 0.5) continue;
+      if (d < 0.45) continue;
       const dl = gx > 0 ? sm[i - 1] : 0, dr = gx < gw - 1 ? sm[i + 1] : 0;
       const du = gy > 0 ? sm[i - gw] : 0, dd = gy < gh - 1 ? sm[i + gw] : 0;
-      if (d >= dl - 0.12 && d >= dr - 0.12 && d >= du - 0.12 && d >= dd - 0.12) keep[i] = 1;
+      if (d >= dl - 0.3 && d >= dr - 0.3 && d >= du - 0.3 && d >= dd - 0.3) keep[i] = 1;
     }
   }
   /* 4) 方向：沿 0°/45°/90°/135° 数连续保留格，最长的那个就是笔画走向；
@@ -1296,7 +1322,7 @@ function contrailSample(fs, step) {
         if (L > best) { best = L; bk = k; }
       }
       pts.push((gx + 0.5) * step, (gy + 0.5) * step,
-               Math.atan2(DY4[bk], DX4[bk]), 1 + Math.min(1.05, (best - 1) * 0.19));
+               Math.atan2(DY4[bk], DX4[bk]), 1 + Math.min(0.85, (best - 1) * 0.15));
     }
   }
   return pts.length >= 24 ? pts : null;
@@ -1320,7 +1346,8 @@ function contrailBuild() {
   if (bw < 120 || bh < 60) return;
   const fs = Math.max(30, Math.min(bh / 1.35, bw / 3.35));
   /* 采样间距取 fs/32（1280 窗口下 ≈4px）：比汉字笔画宽度（8~12px）小得多，
-     笔画芯才收得成一条窄中线，尾迹才可能是"窄"的。 */
+     笔画芯才收得成一条窄中线，尾迹才可能是"窄"的。侵蚀半径在 contrailSample
+     内部按笔画粗细自适应；颗数超出上限时把网格放粗重来。 */
   let step = Math.max(3, Math.min(5, Math.round(fs / 32)));
   contrailEr = 0;
   let pts = null;
@@ -1384,6 +1411,7 @@ function contrailBake(g) {
   if (!contrailTintSpr[0]) {
     for (let k = 0; k < CONTRAIL_TINTS; k++) contrailTintSpr[k] = contrailMakePuff(k);
     contrailPuffSpr = contrailTintSpr[1];
+    for (let k = 0; k < CONTRAIL_DIRS; k++) contrailDirSpr[k] = contrailMakeDirPuff(k * CONTRAIL_DANG);
   }
   const half = contrailStep * 0.75;
   g.globalCompositeOperation = 'source-over';
@@ -1419,8 +1447,8 @@ function contrailBake(g) {
 }
 
 /* 每帧叠加层：飞机 + 刚写出的亮尾迹（只在写字期间与之后几秒存在）。
-   尾迹按"飞行距离"每 1.15 格采一枚，而不是按烟团序号跳着采 —— 机尾拖出来的
-   因此是一条不断的线；换行 / 断笔时的长空跳（>2.4 格）不冒烟，免得天上多出一道杂线。 */
+   尾迹按"飞行距离"每 1.5 格采一枚，而不是按烟团序号跳着采 —— 机尾拖出来的
+   因此是一条不断的线；换行 / 断笔时的长空跳不冒烟，免得天上多出一道杂线。 */
 function contrailDraw(bgY) {
   if (!contrailN) return;
   if (contrailPhase === 0 && T >= contrailNext) {
@@ -1462,8 +1490,8 @@ function contrailDraw(bgY) {
        免得在字上横拉出一道本来不存在的杂线 */
     let ddx = x - contrailTrPX, ddy = y - contrailTrPY;
     let dd = Math.sqrt(ddx * ddx + ddy * ddy);
-    const gap = step * 1.15;
-    if (jump || dd > step * 9) {
+    const gap = step * 1.5;
+    if (jump || dd > step * 14) {
       contrailTrPX = x; contrailTrPY = y;
     } else {
       const ang = Math.atan2(ddy, ddx);
@@ -1482,27 +1510,26 @@ function contrailDraw(bgY) {
       }
     }
   }
-  /* 尾迹：淡入 0.16s → 2.9s 内沉回烘焙层的稳定亮度（刚写出最亮，然后落下来），
-     同时极轻微向上飘、沿飞行方向缓慢摊开一点 —— 有扩散感但不把字形飘散。
-     用 lighter 叠一层更大的柔光：烘焙层本身已经是稳定的白，"刚写出"要更亮就
-     只能靠这层泛在笔画外的光晕，而不是把笔画本身刷成死白。 */
-  if (contrailTrN && contrailPuffSpr) {
-    const half = step * 1.5;
+  /* 尾迹：淡入 0.16s → 2.4s 内沉回烘焙层的稳定亮度（刚写出最亮，然后落下来），
+     同时极轻微向上飘、缓慢摊开一点 —— 有扩散感但不把字形飘散。
+     用 lighter 叠一层泛在笔画外的柔光晕，并把"沿飞行方向拉长"烘进 12 张方向
+     sprite —— 每帧只做一次 drawImage，不 save/rotate/restore。 */
+  if (contrailTrN && contrailDirSpr[0]) {
+    const base = step * 1.5;
     ctx.globalCompositeOperation = 'lighter';
     for (let s = 0; s < contrailTrN; s++) {
       const idx = (contrailTrHead - 1 - s + CONTRAIL_TRAIL * 2) % CONTRAIL_TRAIL;
       const age = T - contrailTT[idx];
-      if (age < 0 || age > 2.9) continue;
-      const k = age < 0.16 ? age / 0.16 : 1 - (age - 0.16) / 2.74;
+      if (age < 0 || age > 2.4) continue;
+      const k = age < 0.16 ? age / 0.16 : 1 - (age - 0.16) / 2.24;
       const a = 0.3 * k * k;
       if (a < 0.012) continue;
-      const e = 1.25 + age * 0.05;
+      let di = Math.round(contrailTA[idx] / CONTRAIL_DANG) % CONTRAIL_DIRS;
+      if (di < 0) di += CONTRAIL_DIRS;
+      const hs = base * (1 + age * 0.045);
       ctx.globalAlpha = a;
-      ctx.save();
-      ctx.translate(contrailTX[idx], contrailTY[idx] + bgY - age * 1.1);
-      ctx.rotate(contrailTA[idx]);
-      ctx.drawImage(contrailPuffSpr, -half * e, -half, half * e * 2, half * 2);
-      ctx.restore();
+      ctx.drawImage(contrailDirSpr[di], contrailTX[idx] - hs,
+        contrailTY[idx] + bgY - age * 1.1 - hs, hs * 2, hs * 2);
     }
     ctx.globalAlpha = 1;
   }
@@ -2306,6 +2333,17 @@ function rpDraw(dt, brightK) {
   } else rpBlink = 0;
 
   const th = S.treeH, gy = -th * 0.45;
+  /* 落点角度缓慢跟随镜头：自动自转 / 拖动时小雪人始终留在画面左前的前景雪地上，
+     既不会转到树后面去，也不会飘到控制台、行李牌或 FPS 上面。 */
+  if (rpStage >= 3) {
+    let ad = (cam.yaw - 2.30) - rpLandAng;
+    while (ad > Math.PI) ad -= 6.2832;
+    while (ad < -Math.PI) ad += 6.2832;
+    rpLandAng += ad * Math.min(1, dt * 1.1);
+    rpLandX = Math.sin(rpLandAng) * rpLandRad;
+    rpLandZ = Math.cos(rpLandAng) * rpLandRad;
+    rpLandY = gy;
+  }
   let wx = 0, wy = 0, wz = 0, planeK = 0, smK = 0, bow = 0, justLanded = false;
 
   if (rpStage <= 2) {
@@ -2530,19 +2568,40 @@ let rpPlaneSpr = null, rpSmSpr = null;
 let rpStage = 0;                      // 0 无 / 1 凝聚 / 2 悬停 / 3 飘落 / 4 变形 / 5 雪人待机 / 6 鞠躬
 let rpTotal = 0, rpOpenOk = 0, rpBow = 0;
 let rpLandX = 0, rpLandY = 0, rpLandZ = 0;      // 落地锚点（世界坐标）
+let rpLandAng = 0, rpLandRad = 0;               // 落地锚点的极坐标：角度缓慢跟随镜头
 let rpS0X = 0, rpS0Y = 0, rpS0Z = 0;            // 飘落起点（世界坐标）
 let rpLX2 = 0, rpLY2 = 0, rpPAng = 0;           // 上一帧屏幕位置 → 机头朝向
 let rpBlinkOn = 0, rpBlinkT = 2.2, rpBlink = 0;
 let rpSmK = 0;                        // 本帧雪人屏幕缩放（命中判定用）
 
-/* 落地锚点：相对树轴转到"画面左前方"，半径在树前礼物盒圈之外，
-   这样无论视角怎么自转，落点都落在前景雪地上，不压控制台 / 行李牌 / FPS / 礼盒 */
+/* 落地锚点：在"画面左前方"这一带试几个角度 × 几档半径，只保留投影仍落在
+   安全屏幕区（左侧前景雪地，不压控制台 / 行李牌 / FPS / 标题）里的候选，
+   再挑"离树前礼盒最远、且尽量靠外"的那个。窗口越小自动退得越靠内。 */
 function rpSetLanding(th, gy) {
   const R = th * 0.40 * (S.girth / 100);
-  const rad = R * 1.82;
-  const a = cam.yaw - 2.30;
-  rpLandX = Math.sin(a) * rad;
-  rpLandZ = Math.cos(a) * rad;
+  let bestScore = -1e9, bestRad = R * 1.5, bestAng = cam.yaw - 2.30;
+  for (let ao = 0; ao < 6; ao++) {
+    const ang = cam.yaw - 1.92 - ao * 0.26;
+    for (let m = 2.6; m >= 1.0; m -= 0.2) {
+      const rad = R * m;
+      const p = projectPoint(Math.sin(ang) * rad, gy + bob, Math.cos(ang) * rad);
+      if (!p.ok) continue;
+      if (p.x < W * 0.15 || p.x > W * 0.44 || p.y > H * 0.86 || p.y < H * 0.56) continue;
+      let near = 1e9;
+      for (let gi = 0; gi < gifts.length; gi++) {
+        const gg = gifts[gi];
+        if (!gg._sc) continue;
+        const dx = p.x - gg._x, dy = p.y - gg._y;
+        const d = Math.sqrt(dx * dx + dy * dy) - gg.w * gg._sc * 1.35;
+        if (d < near) near = d;
+      }
+      const score = (near > 900 ? 900 : near) + m * 40;
+      if (score > bestScore) { bestScore = score; bestRad = rad; bestAng = ang; }
+    }
+  }
+  rpLandAng = bestAng; rpLandRad = bestRad;
+  rpLandX = Math.sin(rpLandAng) * rpLandRad;
+  rpLandZ = Math.cos(rpLandAng) * rpLandRad;
   rpLandY = gy;
 }
 
@@ -2611,16 +2670,17 @@ function rpBuildSmSpr() {
   c.width = w; c.height = h;
   const g = c.getContext('2d');
   g.translate(w / 2, h);
-  /* 雪球：左上受光（月光偏暖），外圈压一道冷蓝阴影，落在雪地上不发光 */
+  /* 雪球：左上受光（月光偏暖），外圈压一道冷蓝阴影。
+     整体刻意压暗半档，让雪人"陷在"夜色雪地里，而不是一张贴上去的白纸。 */
   function ball(by, r, warm) {
     const rg = g.createRadialGradient(-r * 0.36, by - r * 0.42, r * 0.08, 0, by, r * 1.08);
-    rg.addColorStop(0, warm ? '#fffaf0' : '#f7fbff');
-    rg.addColorStop(0.44, '#e7f0f9');
-    rg.addColorStop(0.76, '#c1d5e8');
-    rg.addColorStop(1, '#8fadc9');
+    rg.addColorStop(0, warm ? '#f7f5ec' : '#f1f6fb');
+    rg.addColorStop(0.44, '#d9e5f0');
+    rg.addColorStop(0.76, '#adc4da');
+    rg.addColorStop(1, '#7a9bba');
     g.beginPath(); g.arc(0, by, r, 0, 6.2832); g.fillStyle = rg; g.fill();
     g.beginPath(); g.arc(0, by, r * 0.97, Math.PI * 1.06, Math.PI * 1.66);
-    g.strokeStyle = 'rgba(255,240,205,0.42)'; g.lineWidth = r * 0.1; g.stroke();
+    g.strokeStyle = 'rgba(255,238,200,0.34)'; g.lineWidth = r * 0.1; g.stroke();
   }
   ball(-52, 50, false);
   ball(-117, 38, false);
@@ -2652,11 +2712,11 @@ function rpBuildSmSpr() {
   g.lineTo(29, -140); g.quadraticCurveTo(0, -128, -29, -140); g.closePath();
   g.fillStyle = sc1; g.fill();
   g.strokeStyle = 'rgba(255,240,205,0.3)'; g.lineWidth = 1.3; g.stroke();
-  /* 胸口礼物吊牌 */
+  /* 胸口礼物吊牌（挂在围巾左端，避开右边飘动的围巾带） */
   g.strokeStyle = 'rgba(245,196,86,0.85)'; g.lineWidth = 1.4;
-  g.beginPath(); g.moveTo(20, -140); g.lineTo(24, -122); g.stroke();
+  g.beginPath(); g.moveTo(-18, -140); g.lineTo(-24, -122); g.stroke();
   g.save();
-  g.translate(26, -112); g.rotate(0.18);
+  g.translate(-26, -112); g.rotate(-0.16);
   const tg = g.createLinearGradient(0, -10, 0, 10);
   tg.addColorStop(0, '#f7e6bd'); tg.addColorStop(1, '#d8bb84');
   rpRoundRect(g, -15, -10, 30, 20, 3.5);
@@ -2738,10 +2798,10 @@ function rpPuffSound() {
 function rpDrawSm(brightK, ax, ay, k, appear, bow) {
   if (!rpSmSpr) return;
   /* 落地投影：先画，不随身体鞠躬转 */
-  const sw = RP_SMW * k * 0.6, sh = sw * 0.34;
+  const sw = RP_SMW * k * 0.74, sh = sw * 0.36;
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = clamp(0.6 * brightK * appear, 0, 1);
-  ctx.drawImage(shadowSpr, ax - sw, ay - sh * 0.5, sw * 2, sh * 2);
+  ctx.globalAlpha = clamp(0.78 * brightK * appear, 0, 1);
+  ctx.drawImage(shadowSpr, ax - sw, ay - sh * 0.42, sw * 2, sh * 2);
   ctx.globalAlpha = 1;
 
   ctx.save();
