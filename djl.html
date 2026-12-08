@@ -1085,252 +1085,232 @@ function buildBackground() {
   g.fillStyle = vg;
   g.fillRect(0, 0, W, bgH);
 
-  /* djl 专属：飞机拉烟署名「董杰琳」—— 静态烟字并入这张背景层，每帧零新增绘制 */
-  contrailBake(g);
+  /* djl 专属：雪花拼字署名「董杰琳」—— 静态雪字并入这张背景层，每帧零新增绘制 */
+  snowflakeBake(g);
   g.globalCompositeOperation = 'source-over';
 }
 
 /* ==========================================================================
-   djl 专属 · 飞机拉烟署名「董杰琳」（全部新增标识符以 contrail 为前缀）
-   —— build 时：离屏 canvas 用粗体系统字体画名字，按网格采样墨迹覆盖率得到
-      烟团位置，把整片烟字预渲染进静态背景层 bg（始终可见，每帧零新增绘制）；
-   —— 运行时：只叠加"再描一遍"——一架纸飞机沿写字顺序飞过、留下较亮的凝结尾迹，
-      约 45~70 秒一趟，像天空里偶尔出现的航班；
-   —— 字体采样必须 try/catch：Canvas 桩里 getImageData 只回 4 字节，
-      发现宽高/数据长度不对就静默放弃，绝不影响页面其它部分。
+   djl 专属 · 雪花拼字署名「董杰琳」（全部新增标识符以 snowflake 为前缀）
+   —— 不再用"烟团连成笔画"（汉字上会糊成绳子/白胶带），改成一片片独立的六瓣雪花
+      散布排列出字形：雪花之间天然有空隙，永远糊不成连续色带，笔画靠点阵的疏密
+      被眼睛补全成「董杰琳」。
+   —— build 时：离屏 canvas 用粗体系统字体画名字 → getImageData 取墨迹 → 抖动网格
+      + 随机跳格得到打散落点 → 每片按大小挑族别，预渲染 sprite 烘进静态背景层 bg
+      （字形本体始终可见，每帧零新增绘制）；
+   —— 运行时：只叠加"活的那一小撮"——部分雪花每帧极缓慢自转 + 独立相位闪烁，另有
+      一小撮雪花脱离字形缓缓下飘后消失；数量都很小，4000 粒子下每帧开销可忽略。
+   —— 字体采样必须 try/catch：Canvas 桩里 getImageData 只回 4 字节，发现宽高/数据
+      长度不对就静默放弃，绝不影响页面其它部分。
    ========================================================================== */
-const CONTRAIL_TEXT = '董杰琳';
-const CONTRAIL_PUFF_MAX = 2400;           // 烟团定长上限（网格加密后需要更多）
-const contrailPX = f32(CONTRAIL_PUFF_MAX), contrailPY = f32(CONTRAIL_PUFF_MAX);
-const contrailPA = f32(CONTRAIL_PUFF_MAX), contrailPE = f32(CONTRAIL_PUFF_MAX);
-let contrailN = 0, contrailStep = 4, contrailEvery = 1;
-let contrailEr = 0;                       // 本次实际采用的侵蚀半径（格），自检用
-/* 活烟尾迹：定长环形缓冲，每帧零对象、零数组、零渐变新建 */
-const CONTRAIL_TRAIL = 512;
-const contrailTX = f32(CONTRAIL_TRAIL), contrailTY = f32(CONTRAIL_TRAIL), contrailTT = f32(CONTRAIL_TRAIL);
-const contrailTA = f32(CONTRAIL_TRAIL);
-let contrailTrHead = 0, contrailTrN = 0, contrailTrSpawn = 0;
-let contrailTrPX = 0, contrailTrPY = 0;   // 上一枚尾迹的落点：按飞行距离连续采样用
-let contrailPhase = 0;                    // 0 等待起飞 / 1 正在写字
-let contrailNext = 1.6, contrailT0 = 0, contrailDur = 2.6;
-let contrailAng = 0, contrailLX = 0, contrailLY = 0;
-let contrailPuffSpr = null;               // 运行时亮尾迹用的中性烟团
-let contrailBakeMs = 0;                   // 烘焙耗时（自检用，不参与绘制）
-/* 运行时尾迹：预渲染 12 个方向（每 15° 一枚，椭圆长轴已烘进去），
-   每帧只做一次 drawImage，不再 save/rotate/restore —— 写字那几秒的开销砍掉大半 */
-const CONTRAIL_DIRS = 12, CONTRAIL_DANG = Math.PI / CONTRAIL_DIRS;
-const contrailDirSpr = [null, null, null, null, null, null,
-                        null, null, null, null, null, null];
-/* 烘焙用三档色温：0 靠月一侧（偏暖更亮）→ 2 背光一侧（偏冷稍暗，但仍是冷白不发灰） */
-const CONTRAIL_TINTS = 3;
-const contrailTintSpr = [null, null, null];
+const SNOWFLAKE_TEXT = '董杰琳';
+/* —— 层 1：雪粉（负责"字认得出"）—— 极小六角/星点密集铺满笔画，构成清晰字形，
+      全部烘进静态背景层，每帧零开销。 —— */
+const SNOWFLAKE_DUST_MAX = 3400;            // 雪粉点上限
+const snowflakeDustX = f32(SNOWFLAKE_DUST_MAX), snowflakeDustY = f32(SNOWFLAKE_DUST_MAX);
+const snowflakeDustR = f32(SNOWFLAKE_DUST_MAX);    // 直径 2~3.5px
+const snowflakeDustA = f32(SNOWFLAKE_DUST_MAX);    // 亮度（按墨迹覆盖率渐变）
+const snowflakeDustV = new Uint8Array(SNOWFLAKE_DUST_MAX); // 雪粉 sprite 变体 0..2
+let snowflakeDustN = 0;
+/* —— 层 2：大雪花（负责"这是雪花不是噪点"）—— 少量华丽六瓣晶体挑结构点放，
+      烘进静态层始终可见，其中一部分每帧自转/闪烁。 —— */
+const SNOWFLAKE_MAX = 64;                   // 大雪花上限（20~40 片，留余量）
+const snowflakeX = f32(SNOWFLAKE_MAX), snowflakeY = f32(SNOWFLAKE_MAX);
+const snowflakeR = f32(SNOWFLAKE_MAX);      // 直径（CSS px）
+const snowflakeA = f32(SNOWFLAKE_MAX);      // 静态烘焙亮度
+const snowflakeRot = f32(SNOWFLAKE_MAX);    // 静态烘焙初始旋转角
+const snowflakeFam = new Uint8Array(SNOWFLAKE_MAX);    // 族别 0..SNOWFLAKE_FAM-1
+const snowflakeSize = new Uint8Array(SNOWFLAKE_MAX);   // 尺寸档索引
+let snowflakeN = 0;                          // 大雪花总数
+let snowflakeBakeMs = 0;                     // 烘焙耗时（自检用，不参与绘制）
+/* 每帧动态层：自转/闪烁的"活雪花"子集 + 下飘雪花，定长数组，每帧零对象、零渐变新建 */
+const SNOWFLAKE_LIVE_MAX = 48;               // 自转+闪烁子集上限（从大雪花里挑）
+const snowflakeLiveIdx = new Int16Array(SNOWFLAKE_LIVE_MAX);
+const snowflakeLiveSpin = f32(SNOWFLAKE_LIVE_MAX);   // 自转角速度（rad/s，含正负）
+const snowflakeLivePh = f32(SNOWFLAKE_LIVE_MAX);     // 闪烁相位
+const snowflakeLiveTw = f32(SNOWFLAKE_LIVE_MAX);     // 闪烁速度
+const snowflakeLiveFlash = new Uint8Array(SNOWFLAKE_LIVE_MAX); // 1=偶尔"亮一下"
+let snowflakeLiveN = 0;
+const SNOWFLAKE_DROP_MAX = 12;               // 下飘雪花上限（克制，不把字飘散）
+const snowflakeDropX = f32(SNOWFLAKE_DROP_MAX), snowflakeDropY0 = f32(SNOWFLAKE_DROP_MAX);
+const snowflakeDropLen = f32(SNOWFLAKE_DROP_MAX), snowflakeDropR = f32(SNOWFLAKE_DROP_MAX);
+const snowflakeDropSpd = f32(SNOWFLAKE_DROP_MAX), snowflakeDropPh = f32(SNOWFLAKE_DROP_MAX);
+const snowflakeDropSw = f32(SNOWFLAKE_DROP_MAX);     // 左右摆动圈数
+const snowflakeDropFam = new Uint8Array(SNOWFLAKE_DROP_MAX);
+const snowflakeDropSize = new Uint8Array(SNOWFLAKE_DROP_MAX);
+let snowflakeDropN = 0;
+/* 大雪花 sprite：6 族 × 5 档直径，一次性预渲染，每帧只 drawImage + 旋转查表。
+   族别由简到繁：0 光杆辐条 / 1 星形剪影 / 2 单对侧枝 / 3 双对侧枝+末叉 /
+   4 六边形心+辐条侧枝 / 5 蕨叶多层。 */
+const SNOWFLAKE_FAM = 6;
+const SNOWFLAKE_SIZES = [10, 12, 14, 16, 18];  // 大雪花五档直径（CSS px），层 2 专用
+const SNOWFLAKE_SS = 2;                       // 超采样倍率（DPR≤2 时始终不放大→线条锐利）
+const snowflakeSpr = [];                       // [fam][sizeIdx] = canvas
+/* 雪粉 sprite：3 个极小变体（六角实心 / 六芒星 / 十字叉），负责"雪粒"质感 */
+const SNOWFLAKE_DUSTV = 3;
+const snowflakeDustSpr = [];
+let snowflakeSprReady = false;
 
-/* 烟团 sprite：明亮的芯 + 柔和外晕 —— 远看是发光的白线，不是灰斑。
-   三档色温按受光面分：靠月一侧芯近纯白微暖，背光一侧芯稍暗但仍是清透冷白。 */
-function contrailMakePuff(tint) {
-  const s = 64, c = document.createElement('canvas');
-  c.width = c.height = s;
-  const g = c.getContext('2d');
-  const rg = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  if (tint === 0) {                       // 受光面
-    rg.addColorStop(0, 'rgba(255,253,246,1)');
-    rg.addColorStop(0.22, 'rgba(248,251,255,0.82)');
-    rg.addColorStop(0.46, 'rgba(234,243,254,0.40)');
-    rg.addColorStop(0.70, 'rgba(216,233,251,0.145)');
-    rg.addColorStop(1, 'rgba(200,222,247,0)');
-  } else if (tint === 1) {                // 中性
-    rg.addColorStop(0, 'rgba(251,253,255,1)');
-    rg.addColorStop(0.22, 'rgba(241,248,255,0.78)');
-    rg.addColorStop(0.46, 'rgba(228,240,253,0.36)');
-    rg.addColorStop(0.70, 'rgba(210,228,249,0.125)');
-    rg.addColorStop(1, 'rgba(194,216,244,0)');
-  } else {                                // 背光面
-    rg.addColorStop(0, 'rgba(238,246,253,1)');
-    rg.addColorStop(0.22, 'rgba(229,240,252,0.74)');
-    rg.addColorStop(0.46, 'rgba(216,231,248,0.33)');
-    rg.addColorStop(0.70, 'rgba(200,220,244,0.11)');
-    rg.addColorStop(1, 'rgba(184,206,236,0)');
+/* 确定性伪随机：同一输入每次重算结果一致，resize 不闪。 */
+function snowflakeHash(a, b) {
+  const x = Math.sin(a * 127.1 + b * 311.7 + 74.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/* 画一条辐条（指向 -y，尖端 (0,-rad)）的几何，按族别加侧枝/末叉。只发路径命令，
+   由调用方统一 stroke；六瓣对称靠外层旋转复制。 */
+function snowflakeSpoke(g, fam, rad) {
+  const up = -rad;
+  g.moveTo(0, 0); g.lineTo(0, up);
+  if (fam === 0) return;                       // 光杆辐条
+  if (fam === 1) {                             // 星形剪影：细长辐条 + 近尖端小横叉
+    const t = rad * 0.78, w = rad * 0.12;
+    g.moveTo(-w, t); g.lineTo(0, up); g.lineTo(w, t);
+    return;
   }
-  g.fillStyle = rg;
-  g.fillRect(0, 0, s, s);
-  return c;
+  if (fam === 2) { snowflakeSide(g, rad * 0.56, rad * 0.30); return; }   // 单对侧枝
+  if (fam === 3) {                             // 双对侧枝 + 末端小叉
+    snowflakeSide(g, rad * 0.42, rad * 0.26);
+    snowflakeSide(g, rad * 0.70, rad * 0.20);
+    g.moveTo(0, up); g.lineTo(rad * 0.09, up - rad * 0.11);
+    g.moveTo(0, up); g.lineTo(-rad * 0.09, up - rad * 0.11);
+    return;
+  }
+  if (fam === 4) {                             // 辐条 + 一对侧枝 + 尖端双叉
+    snowflakeSide(g, rad * 0.60, rad * 0.26);
+    g.moveTo(0, up); g.lineTo(rad * 0.08, up - rad * 0.12);
+    g.moveTo(0, up); g.lineTo(-rad * 0.08, up - rad * 0.12);
+    return;
+  }
+  /* fam 5 蕨叶：三层侧枝，最外一对再各加小 tick */
+  snowflakeSide(g, rad * 0.34, rad * 0.18);
+  snowflakeSide(g, rad * 0.56, rad * 0.24);
+  snowflakeSide(g, rad * 0.80, rad * 0.16);
+  g.moveTo(rad * 0.11, -rad * 0.80); g.lineTo(rad * 0.17, -rad * 0.90);
+  g.moveTo(-rad * 0.11, -rad * 0.80); g.lineTo(-rad * 0.17, -rad * 0.90);
+}
+/* 在辐条 b 处画一对对称侧枝，长 bl，与主轴约 ±53° */
+function snowflakeSide(g, b, bl) {
+  const a = 0.93, sa = Math.sin(a) * bl, ca = Math.cos(a) * bl;
+  g.moveTo(0, -b); g.lineTo(sa, -b - ca);
+  g.moveTo(0, -b); g.lineTo(-sa, -b - ca);
 }
 
-/* 运行时尾迹用的方向烟团：把"沿笔画拉长"直接烘进 12 张 sprite（每 15° 一张），
-   这样每帧只做一次 drawImage，不用 save/rotate/restore —— 写字那几秒的开销低得多。 */
-function contrailMakeDirPuff(ang) {
-  const s = 64, h = s / 2, r = h / 1.35;
+/* 预渲染一片雪花 sprite：中心亮点 + 六瓣辐条（冷白细线、端点收尖）+ 中大片一层极淡
+   外发光。小片只留干净辐条，主体线压在外发光上，绝不糊成一团光晕。 */
+function snowflakeMakeSprite(fam, d) {
+  const px = Math.max(8, Math.round(d * SNOWFLAKE_SS));
   const c = document.createElement('canvas');
-  c.width = c.height = s;
+  c.width = c.height = px;
   const g = c.getContext('2d');
+  const h = px / 2, rad = h * 0.84;
+  const lw = Math.max(1.3, px * (fam >= 3 ? 0.050 : 0.058));
   g.translate(h, h);
-  g.rotate(ang);
-  g.scale(1.35, 1);
-  const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
-  rg.addColorStop(0, 'rgba(255,254,250,1)');
-  rg.addColorStop(0.24, 'rgba(244,249,255,0.72)');
-  rg.addColorStop(0.52, 'rgba(228,240,253,0.26)');
-  rg.addColorStop(0.76, 'rgba(212,230,250,0.07)');
-  rg.addColorStop(1, 'rgba(198,220,247,0)');
-  g.fillStyle = rg;
-  g.beginPath(); g.arc(0, 0, r, 0, 6.2832); g.fill();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  if (px >= 20) {                              // 外发光：一层宽而淡的冷白描边
+    g.strokeStyle = 'rgba(206,230,255,0.14)';
+    g.lineWidth = lw * 2.8;
+    g.beginPath();
+    for (let k = 0; k < 6; k++) { g.save(); g.rotate(k * Math.PI / 3); snowflakeSpoke(g, fam, rad); g.restore(); }
+    g.stroke();
+  }
+  g.strokeStyle = 'rgba(236,245,255,0.96)';    // 主体线：清透冷白
+  g.lineWidth = lw;
+  g.beginPath();
+  for (let k = 0; k < 6; k++) { g.save(); g.rotate(k * Math.PI / 3); snowflakeSpoke(g, fam, rad); g.restore(); }
+  g.stroke();
+  if (fam === 4) {                             // 六边形中心细棱
+    const hr = rad * 0.30;
+    g.beginPath();
+    for (let k = 0; k <= 6; k++) { const an = k * Math.PI / 3 - Math.PI / 6, xx = Math.cos(an) * hr, yy = Math.sin(an) * hr; if (k) g.lineTo(xx, yy); else g.moveTo(xx, yy); }
+    g.stroke();
+  }
+  g.fillStyle = 'rgba(255,255,255,0.95)';      // 中心亮点
+  g.beginPath(); g.arc(0, 0, Math.max(0.7, lw * 0.75), 0, 6.2832); g.fill();
   return c;
 }
 
-/* 字体采样：把墨迹按 step 网格二值化 → chamfer 距离变换得到"离笔画边缘有多远"
-   → 只保留笔画芯（离边缘 ≥ er 格）的格子。这样烟团落在笔画中线上，读起来是
-   "一条窄尾迹"，而不是把整条笔画填满成一坨。er 由笔画自身的粗细算出来（见 2.5 步），
-   所以换窗口大小、换字号都自动把芯收成约 0.7 格宽的一条中线。
-   返回扁平数组 [x, y, 方向角, 拉长系数] × m；桩环境 / 数据异常返回 null。 */
-function contrailSample(fs, step) {
+/* 雪粉 sprite：极小的"雪粒"，带一点点六角/星形结构（不用看得清，有一点就行）。
+   3 个变体避免均匀感；渲染在 16px 上，绘制时缩到 2~3.5px → 锐利的小亮点。 */
+function snowflakeMakeDust(v) {
+  const px = 16, c = document.createElement('canvas');
+  c.width = c.height = px;
+  const g = c.getContext('2d');
+  const h = px / 2;
+  g.translate(h, h);
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(238,246,255,0.95)';
+  g.fillStyle = 'rgba(255,255,255,0.96)';
+  if (v === 0) {                                 // 六角实心小点
+    g.beginPath();
+    for (let k = 0; k < 6; k++) { const an = k * Math.PI / 3, x = Math.cos(an) * 5, y = Math.sin(an) * 5; if (k) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.closePath(); g.fill();
+  } else if (v === 1) {                          // 六芒星
+    g.lineWidth = 2.4;
+    g.beginPath();
+    for (let k = 0; k < 6; k++) { const an = k * Math.PI / 3; g.moveTo(0, 0); g.lineTo(Math.cos(an) * 6.2, Math.sin(an) * 6.2); }
+    g.stroke();
+    g.beginPath(); g.arc(0, 0, 1.7, 0, 6.2832); g.fill();
+  } else {                                       // 十字 + 斜叉
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.moveTo(-6, 0); g.lineTo(6, 0); g.moveTo(0, -6); g.lineTo(0, 6);
+    g.moveTo(-3.6, -3.6); g.lineTo(3.6, 3.6); g.moveTo(-3.6, 3.6); g.lineTo(3.6, -3.6);
+    g.stroke();
+    g.beginPath(); g.arc(0, 0, 1.5, 0, 6.2832); g.fill();
+  }
+  return c;
+}
+
+function snowflakeBuildSprites() {
+  for (let f = 0; f < SNOWFLAKE_FAM; f++) {
+    const row = [];
+    for (let s = 0; s < SNOWFLAKE_SIZES.length; s++) row.push(snowflakeMakeSprite(f, SNOWFLAKE_SIZES[s]));
+    snowflakeSpr[f] = row;
+  }
+  for (let v = 0; v < SNOWFLAKE_DUSTV; v++) snowflakeDustSpr[v] = snowflakeMakeDust(v);
+  snowflakeSprReady = true;
+}
+
+/* 字体采样：离屏粗体系统字体画「董杰琳」→ getImageData → 按 step 网格统计每格墨迹
+   覆盖率（0~100）。落点用覆盖率≥阈值的格，交给 snowflakeBuild 抖动 + 跳格撒雪花。
+   返回 {gw,gh,step,cov,cw,ch}；桩环境 / 数据异常返回 null。 */
+function snowflakeSample(fs, step) {
   const cw = Math.max(8, Math.ceil(fs * 3.35)), ch = Math.max(8, Math.ceil(fs * 1.35));
   const c = document.createElement('canvas');
   c.width = cw; c.height = ch;
   const g = c.getContext('2d');
-  g.font = '800 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
+  g.font = '700 ' + fs + 'px "PingFang SC","Microsoft YaHei","Heiti SC","Noto Sans CJK SC",sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
-  g.fillText(CONTRAIL_TEXT, cw / 2, ch / 2);
+  g.fillText(SNOWFLAKE_TEXT, cw / 2, ch / 2);
   let img = null;
   try { img = g.getImageData(0, 0, cw, ch); } catch (e) { return null; }
   if (!img || !img.data || img.width !== cw || img.height !== ch || img.data.length < cw * ch * 4) return null;
   const data = img.data;
   const gw = Math.floor(cw / step), gh = Math.floor(ch / step);
   if (gw < 4 || gh < 4) return null;
-  const gn = gw * gh;
-  /* 1) 二值化：格内墨迹覆盖过半才算落在笔画里 */
-  const ink = new Uint8Array(gn);
-  const need = step * step * 0.5;
+  const cov = new Uint8Array(gw * gh);
   for (let gy = 0; gy < gh; gy++) {
     for (let gx = 0; gx < gw; gx++) {
-      let cnt = 0;
+      let cnt = 0, tot = 0;
       for (let dy = 0; dy < step; dy++) {
         let idx = ((gy * step + dy) * cw + gx * step) * 4 + 3;
-        for (let dx = 0; dx < step; dx++, idx += 4) {
-          if (data[idx] > 110) cnt++;
-        }
+        for (let dx = 0; dx < step; dx++, idx += 4) { tot++; if (data[idx] > 110) cnt++; }
       }
-      if (cnt >= need) ink[gy * gw + gx] = 1;
+      cov[gy * gw + gx] = tot ? Math.round(cnt * 100 / tot) : 0;
     }
   }
-  /* 2) chamfer 距离变换：每格到最近"非墨迹"格的距离（格为单位，斜走 1.4142） */
-  const BIG = gw + gh + 4;
-  const dist = new Float32Array(gn);
-  for (let i = 0; i < gn; i++) dist[i] = ink[i] ? BIG : 0;
-  for (let gy = 0; gy < gh; gy++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const i = gy * gw + gx;
-      if (!ink[i]) continue;
-      let d = dist[i];
-      if (gx > 0 && dist[i - 1] + 1 < d) d = dist[i - 1] + 1;
-      if (gy > 0 && dist[i - gw] + 1 < d) d = dist[i - gw] + 1;
-      if (gx > 0 && gy > 0 && dist[i - gw - 1] + 1.4142 < d) d = dist[i - gw - 1] + 1.4142;
-      if (gx < gw - 1 && gy > 0 && dist[i - gw + 1] + 1.4142 < d) d = dist[i - gw + 1] + 1.4142;
-      dist[i] = d;
-    }
-  }
-  for (let gy = gh - 1; gy >= 0; gy--) {
-    for (let gx = gw - 1; gx >= 0; gx--) {
-      const i = gy * gw + gx;
-      if (!ink[i]) continue;
-      let d = dist[i];
-      if (gx < gw - 1 && dist[i + 1] + 1 < d) d = dist[i + 1] + 1;
-      if (gy < gh - 1 && dist[i + gw] + 1 < d) d = dist[i + gw] + 1;
-      if (gx < gw - 1 && gy < gh - 1 && dist[i + gw + 1] + 1.4142 < d) d = dist[i + gw + 1] + 1.4142;
-      if (gx > 0 && gy < gh - 1 && dist[i + gw - 1] + 1.4142 < d) d = dist[i + gw - 1] + 1.4142;
-      dist[i] = d;
-    }
-  }
-  /* 2.4) 距离场先做一遍 3×3 均值平滑：chamfer 距离在直笔画上会 1.00 / 1.41 交替，
-          不平滑的话"取芯"就隔一颗留一颗，笔画会断成虚线。 */
-  const sm = new Float32Array(gn);
-  for (let gy = 0; gy < gh; gy++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const i = gy * gw + gx;
-      if (!ink[i]) continue;
-      let s = 0, c = 0;
-      for (let oy = -1; oy <= 1; oy++) {
-        const ny = gy + oy; if (ny < 0 || ny >= gh) continue;
-        const row = ny * gw;
-        for (let ox = -1; ox <= 1; ox++) {
-          const nx = gx + ox; if (nx < 0 || nx >= gw) continue;
-          const j = row + nx; if (!ink[j]) continue;
-          s += dist[j]; c++;
-        }
-      }
-      sm[i] = c ? s / c : 0;
-    }
-  }
-  /* 2.5) 自适应侵蚀半径：统计墨迹格的距离分布，取 75 分位当"典型笔画半宽"hw，
-          芯只留离边缘 ≥ hw - 0.5 格的格子 —— 笔画再粗也收成一条约 1 格宽的中线。 */
-  const HB = 48;                        // 0 ~ 11.75 格，步长 0.25
-  const hist = new Int32Array(HB);
-  let inkCells = 0;
-  for (let i = 0; i < gn; i++) {
-    if (!ink[i]) continue;
-    inkCells++;
-    let b = (sm[i] * 4) | 0; if (b >= HB) b = HB - 1;
-    hist[b]++;
-  }
-  if (!inkCells) return null;
-  let acc = 0, hw = 1;
-  const want = inkCells * 0.75;
-  for (let b = 0; b < HB; b++) { acc += hist[b]; if (acc >= want) { hw = (b + 1) / 4; break; } }
-  let er = hw - 0.6;
-  if (er < 0.5) er = 0.5; else if (er > 2.2) er = 2.2;
-  contrailEr = er;
-  /* 3) 取笔画芯。细笔画（琳的横、王字旁）够不到 er，靠"距离近似局部极大"兜底，
-        宁可这一格稍粗，也绝不能少一笔。 */
-  const keep = new Uint8Array(gn);
-  for (let gy = 0; gy < gh; gy++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const i = gy * gw + gx;
-      if (!ink[i]) continue;
-      const d = sm[i];
-      if (d >= er) { keep[i] = 1; continue; }
-      if (d < 0.45) continue;
-      const dl = gx > 0 ? sm[i - 1] : 0, dr = gx < gw - 1 ? sm[i + 1] : 0;
-      const du = gy > 0 ? sm[i - gw] : 0, dd = gy < gh - 1 ? sm[i + gw] : 0;
-      if (d >= dl - 0.3 && d >= dr - 0.3 && d >= du - 0.3 && d >= dd - 0.3) keep[i] = 1;
-    }
-  }
-  /* 4) 方向：沿 0°/45°/90°/135° 数连续保留格，最长的那个就是笔画走向；
-        连续得越长，烟团沿该方向拉得越扁 —— 像被风拉过的尾迹，不是正圆。 */
-  const DX4 = [1, 1, 0, -1], DY4 = [0, 1, 1, 1];
-  const pts = [];
-  for (let gy = 0; gy < gh; gy++) {
-    for (let gx = 0; gx < gw; gx++) {
-      const i = gy * gw + gx;
-      if (!keep[i]) continue;
-      let best = 0, bk = 0;
-      for (let k = 0; k < 4; k++) {
-        const ux = DX4[k], uy = DY4[k];
-        let L = 1;
-        for (let s = 1; s <= 5; s++) {
-          const nx = gx + ux * s, ny = gy + uy * s;
-          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) break;
-          if (!keep[ny * gw + nx]) break;
-          L++;
-        }
-        for (let s = 1; s <= 5; s++) {
-          const nx = gx - ux * s, ny = gy - uy * s;
-          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) break;
-          if (!keep[ny * gw + nx]) break;
-          L++;
-        }
-        if (L > best) { best = L; bk = k; }
-      }
-      pts.push((gx + 0.5) * step, (gy + 0.5) * step,
-               Math.atan2(DY4[bk], DX4[bk]), 1 + Math.min(0.85, (best - 1) * 0.15));
-    }
-  }
-  return pts.length >= 24 ? pts : null;
+  return { gw: gw, gh: gh, step: step, cov: cov, cw: cw, ch: ch };
 }
 
-/* 避让计算 + 采样 + 按写字顺序排好，填进定长数组（bg 层坐标，屏幕 y + bgM） */
-function contrailBuild() {
-  contrailN = 0;
+/* 避让计算 + 采样 + 双层落点（bg 层坐标，屏幕 y + bgM）：
+   层 1 雪粉：极密小点（2~3.5px）铺满笔画，负责"字认得出"，全部烘进静态层每帧零开销；
+   层 2 大雪花：粗网格在笔画重心处挑结构点放少量华丽晶体（12~18px），负责"是雪花不是噪点"，
+   烘静态 + 其中一部分每帧自转/闪烁。两层尺度分工，近看有晶体、远看认得出字。 */
+function snowflakeBuild() {
+  snowflakeN = 0; snowflakeDustN = 0; snowflakeLiveN = 0; snowflakeDropN = 0;
   if (!(W > 320 && H > 240)) return;
   /* 名字放在天空上半部偏左：月亮圆盘与驯鹿雪橇航路之下、树顶星芒与行李牌之左、
      左边灯串垂线之右、地平线之上。公式与 buildBackground / draw 里的实际几何一致。 */
@@ -1340,215 +1320,190 @@ function contrailBuild() {
   const bottom = H * 0.58 - 34;
   const left = W * 0.07;
   /* 右界：1280 时让开树顶星芒与树身左轮廓，小窗口时让开行李牌（W-490 是牌左边，
-     再扣掉烟团半径 + 抖动 ≈ 12px） */
+     再扣掉雪花半径 + 抖动 ≈ 12px） */
   const right = Math.min(W * 0.40, W - 512);
   const bw = right - left, bh = bottom - top;
   if (bw < 120 || bh < 60) return;
   const fs = Math.max(30, Math.min(bh / 1.35, bw / 3.35));
-  /* 采样间距取 fs/32（1280 窗口下 ≈4px）：比汉字笔画宽度（8~12px）小得多，
-     笔画芯才收得成一条窄中线，尾迹才可能是"窄"的。侵蚀半径在 contrailSample
-     内部按笔画粗细自适应；颗数超出上限时把网格放粗重来。 */
-  let step = Math.max(3, Math.min(5, Math.round(fs / 32)));
-  contrailEr = 0;
-  let pts = null;
+  const cw = fs * 3.35, ch = fs * 1.35;
+  const offX = left + (bw - cw) / 2, offY = top + 6;
+  /* 层 1 采样网格要密（step 2~3px）：小点直径 2~3.5px，笔画内部接近连续才认得出字。
+     采不到（桩/异常）就放粗网格重来。 */
+  let step = clamp(Math.round(fs / 46), 2, 3);
+  let smp = null;
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      pts = contrailSample(fs, step);               // 侵蚀半径在函数内按笔画粗细自适应
-      if (pts && pts.length / 4 <= CONTRAIL_PUFF_MAX) break;
-      step = Math.ceil(step * 1.4);                 // 太密（或桩环境没采到）：放粗网格重来
-      pts = null;
+      smp = snowflakeSample(fs, step);
+      if (smp) break;
+      step = Math.max(step + 1, Math.ceil(step * 1.5));
     }
   } catch (e) { return; }
-  if (!pts) return;
-  const m = Math.min((pts.length / 4) | 0, CONTRAIL_PUFF_MAX);
-  const cw = fs * 3.35, ch = fs * 1.35;
-  /* 顶对齐：让烟字贴着避让框上沿，别往树下沉 */
-  const offX = left + (bw - cw) / 2, offY = top + 6;
-  /* 写字顺序：先按字（董→杰→琳），字内自上而下、蛇形换行 */
-  const order = [];
-  for (let i = 0; i < m; i++) {
-    const px = pts[i * 4], py = pts[i * 4 + 1];
-    let ci = Math.floor((px - (cw - 3 * fs) / 2) / fs);
-    if (ci < 0) ci = 0; else if (ci > 2) ci = 2;
-    const row = Math.floor(py / step);
-    order.push({ x: px, y: py, a: pts[i * 4 + 2], l: pts[i * 4 + 3],
-                 k: ci * 1e9 + row * 1e5 + ((row & 1) ? cw - px : px) });
-  }
-  order.sort(function (a, b) { return a.k - b.k; });
-  /* 确定性小抖动：让笔画边缘像烟一样参差，而不是印刷体。
-     抖动幅度必须远小于间距，否则窄尾迹会被抖断、相邻笔画也会互相粘上。 */
-  let pathLen = 0;
-  for (let i = 0; i < m; i++) {
-    const j = i * 12.9898;
-    const x = offX + order[i].x + Math.sin(j) * step * 0.22;
-    const y = bgM + offY + order[i].y + Math.cos(j * 0.7) * step * 0.18;
-    contrailPX[i] = x; contrailPY[i] = y;
-    contrailPA[i] = order[i].a; contrailPE[i] = order[i].l;
-    if (i) {
-      const dx = x - contrailPX[i - 1], dy = y - contrailPY[i - 1];
-      const d = Math.sqrt(dx * dx + dy * dy);
-      if (d < step * 2.4) pathLen += d;             // 换行的长跳不算进书写路径
+  if (!smp) return;
+  const gw = smp.gw, gh = smp.gh, cov = smp.cov;
+  const ink = new Uint8Array(gw * gh);
+  for (let i = 0; i < ink.length; i++) ink[i] = cov[i] >= 40 ? 1 : 0;
+  /* ===== 层 1：雪粉铺笔画（密、小、按覆盖率渐变透明度） ===== */
+  let dn = 0;
+  for (let gy = 0; gy < gh && dn < SNOWFLAKE_DUST_MAX; gy++) {
+    for (let gx = 0; gx < gw && dn < SNOWFLAKE_DUST_MAX; gx++) {
+      const i = gy * gw + gx;
+      if (!ink[i]) continue;
+      if (snowflakeHash(gx, gy) < 0.06) continue;    // 极轻跳格，破一下网格感
+      const jx = (snowflakeHash(gx + 17, gy + 3) - 0.5) * step * 0.9;
+      const jy = (snowflakeHash(gx + 5, gy + 29) - 0.5) * step * 0.9;
+      const x = offX + (gx + 0.5) * step + jx;
+      const y = bgM + offY + (gy + 0.5) * step + jy;
+      /* 亮度按墨迹覆盖率渐变：笔画中心更实、边缘略淡 → 字形有厚度感，不像贴纸 */
+      const t = clamp((cov[i] - 40) / 55, 0, 1);
+      snowflakeDustX[dn] = x; snowflakeDustY[dn] = y;
+      snowflakeDustR[dn] = 2.0 + 1.5 * snowflakeHash(gx + 63, gy + 11);   // 2~3.5px
+      snowflakeDustA[dn] = clamp(0.34 + 0.5 * t + (snowflakeHash(gx + 91, gy + 13) - 0.5) * 0.12, 0.24, 0.92);
+      snowflakeDustV[dn] = (snowflakeHash(gx + 33, gy + 21) * SNOWFLAKE_DUSTV) | 0;
+      dn++;
     }
   }
-  contrailN = m;
-  contrailStep = step;
-  contrailEvery = Math.max(9, Math.ceil(m / 90));   // 冰晶亮点的撒布间隔
-  /* 飞行时长按巡航速度 ~230px/s 折算：字写得动，不至于唰一下过去 */
-  contrailDur = Math.max(5, Math.min(12, pathLen / 230));
-  contrailTrN = 0; contrailTrHead = 0; contrailTrSpawn = 0;
-  contrailPhase = 0; contrailNext = T + 1.6;
-  contrailAng = 0;
+  snowflakeDustN = dn;
+  /* ===== 层 2：大雪花挑结构点（粗网格，每格落在笔画上就在重心放一片） ===== */
+  const CSpx = clamp(fs * 0.22, 22, 32);
+  const CS = Math.max(3, Math.round(CSpx / step));
+  let n = 0;
+  for (let by = 0; by < gh && n < SNOWFLAKE_MAX; by += CS) {
+    for (let bx = 0; bx < gw && n < SNOWFLAKE_MAX; bx += CS) {
+      let cnt = 0, sx = 0, sy = 0, best = -1, bgx = 0, bgy = 0;
+      const ex = Math.min(gw, bx + CS), ey = Math.min(gh, by + CS);
+      for (let gy = by; gy < ey; gy++) {
+        for (let gx = bx; gx < ex; gx++) {
+          const i = gy * gw + gx;
+          if (!ink[i]) continue;
+          cnt++; sx += gx; sy += gy;
+          if (cov[i] > best) { best = cov[i]; bgx = gx; bgy = gy; }
+        }
+      }
+      if (cnt < CS * CS * 0.20) continue;            // 这一格基本没笔画：跳过
+      /* 重心与"最实心点"折中：让大雪花贴着笔画，又分布均匀、彼此不重叠 */
+      const cgx = (sx / cnt) * 0.5 + bgx * 0.5;
+      const cgy = (sy / cnt) * 0.5 + bgy * 0.5;
+      const x = offX + (cgx + 0.5) * step + (snowflakeHash(bx, by) - 0.5) * step;
+      const y = bgM + offY + (cgy + 0.5) * step + (snowflakeHash(bx + 9, by + 4) - 0.5) * step;
+      const rh = snowflakeHash(bx + 41, by + 7);
+      const si = rh < 0.4 ? 1 : (rh < 0.7 ? 2 : (rh < 0.9 ? 3 : 4));   // 12~18px 为主
+      const rf = snowflakeHash(bx + 101, by + 13);
+      const fam = 2 + ((rf * 4) | 0) % 4;                              // 华丽族 2..5
+      const d = SNOWFLAKE_SIZES[si] * (0.85 + 0.15 * snowflakeHash(bx + 63, by + 11));
+      const mdx = x - moonX, mdy = y - moonY;
+      let mt = Math.sqrt(mdx * mdx + mdy * mdy) / Math.max(1, Math.hypot(W * 0.46, H * 0.46));
+      if (mt > 1) mt = 1;
+      snowflakeX[n] = x; snowflakeY[n] = y; snowflakeR[n] = d;
+      snowflakeFam[n] = fam; snowflakeSize[n] = si; snowflakeRot[n] = snowflakeHash(bx + 7, by + 53) * 6.2832;
+      snowflakeA[n] = clamp(0.9 - mt * 0.12 + (snowflakeHash(bx + 91, by + 13) - 0.5) * 0.1, 0.66, 1.0);
+      n++;
+    }
+  }
+  snowflakeN = n;
+  if (!n) return;
+  /* 活雪花子集：大雪花里等距挑，最多 SNOWFLAKE_LIVE_MAX（数量本就少，基本全挑） */
+  const stride = Math.max(1, Math.floor(n / SNOWFLAKE_LIVE_MAX));
+  for (let i = 0; i < n && snowflakeLiveN < SNOWFLAKE_LIVE_MAX; i += stride) {
+    snowflakeLiveIdx[snowflakeLiveN] = i;
+    snowflakeLiveSpin[snowflakeLiveN] = (snowflakeHash(i, 5) - 0.5) * 0.5;   // ±0.25 rad/s，极慢
+    snowflakeLivePh[snowflakeLiveN] = snowflakeHash(i, 19) * 6.2832;
+    snowflakeLiveTw[snowflakeLiveN] = 0.5 + snowflakeHash(i, 23) * 1.3;
+    snowflakeLiveFlash[snowflakeLiveN] = snowflakeHash(i, 31) < 0.16 ? 1 : 0;
+    snowflakeLiveN++;
+  }
+  /* 下飘雪花：从大雪花里挑几枚当起点，缓缓往下飘出后淡出消失，数量克制 */
+  const dstride = Math.max(1, Math.floor(n / SNOWFLAKE_DROP_MAX));
+  for (let i = 0; i < n && snowflakeDropN < SNOWFLAKE_DROP_MAX; i += dstride) {
+    if (snowflakeHash(i, 71) < 0.5) continue;        // 再筛一半，别太多
+    snowflakeDropX[snowflakeDropN] = snowflakeX[i];
+    snowflakeDropY0[snowflakeDropN] = snowflakeY[i];
+    snowflakeDropLen[snowflakeDropN] = (bgM + bottom) - snowflakeY[i] + H * 0.05;
+    snowflakeDropR[snowflakeDropN] = SNOWFLAKE_SIZES[0] * (0.8 + 0.5 * snowflakeHash(i, 73));
+    snowflakeDropSpd[snowflakeDropN] = 0.05 + snowflakeHash(i, 77) * 0.06;   // 循环速度
+    snowflakeDropPh[snowflakeDropN] = snowflakeHash(i, 79) * 6.2832;
+    snowflakeDropSw[snowflakeDropN] = 0.6 + snowflakeHash(i, 83) * 1.4;      // 摆动圈数
+    snowflakeDropFam[snowflakeDropN] = 2 + ((snowflakeHash(i, 89) * 4) | 0) % 4;
+    snowflakeDropSize[snowflakeDropN] = 0;
+    snowflakeDropN++;
+  }
 }
 
-/* 烘焙：整片尾迹字画进 bg 层（buildBackground 末尾调用，每次 resize 一次）。
-   烟团 sprite 盒半宽 = 0.75 格，渐变到 0.70 处只剩 0.13 透明度 —— 实际看得见的
-   半径约 0.5 格、明亮的芯只有 0.35 格，都明显小于 1 格的采样间距，所以笔画是
-   "一串连起来的珠子"：芯与芯不重叠（边界清晰），淡晕相接（读起来是一条线）。 */
-function contrailBake(g) {
+/* 烘焙：整片雪花字画进 bg 层（buildBackground 末尾调用，每次 resize 一次）。
+   每片按族别/尺寸取预渲染 sprite，旋转一个确定角度后 drawImage —— 一次性成本，
+   之后每帧零新增绘制；字形本体始终可见。 */
+function snowflakeBake(g) {
   const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
-  contrailBuild();
-  if (!contrailN) return;
-  if (!contrailTintSpr[0]) {
-    for (let k = 0; k < CONTRAIL_TINTS; k++) contrailTintSpr[k] = contrailMakePuff(k);
-    contrailPuffSpr = contrailTintSpr[1];
-    for (let k = 0; k < CONTRAIL_DIRS; k++) contrailDirSpr[k] = contrailMakeDirPuff(k * CONTRAIL_DANG);
-  }
-  const half = contrailStep * 0.75;
+  snowflakeBuild();
+  if (!snowflakeN && !snowflakeDustN) return;
+  if (!snowflakeSprReady) snowflakeBuildSprites();
   g.globalCompositeOperation = 'source-over';
-  /* 受光方向：月亮在画面左上，越靠近月亮越暖越亮，背光一侧转冷并稍沉 */
-  const span = Math.max(1, Math.hypot(W * 0.46, H * 0.46));
-  for (let i = 0; i < contrailN; i++) {
-    const dx = contrailPX[i] - moonX, dy = contrailPY[i] - moonY;
-    let t = Math.sqrt(dx * dx + dy * dy) / span;
-    if (t > 1) t = 1;
-    let ti = (t * CONTRAIL_TINTS) | 0;
-    if (ti >= CONTRAIL_TINTS) ti = CONTRAIL_TINTS - 1;
-    const e = contrailPE[i], a = contrailPA[i];
-    /* 亮度 = 受光位 + 沿书写顺序的低频浓淡起伏（像烟一段一段被风扯薄）+ 确定性微差 */
-    g.globalAlpha = clamp(0.60 + 0.10 * Math.sin(i * 0.31) + 0.05 * Math.sin(i * 1.17)
-      - t * 0.13 + ((i * 37) % 9) * 0.018, 0.16, 0.92);
+  /* 层 1：雪粉先铺笔画。这一层才是"认得出字"的主力——密、小、按墨迹覆盖率渐变透明度，
+     笔画内部接近连续；大雪花（层 2）压在它上面，负责点题"这是晶体不是噪点"。
+     少了这一层，名字就只剩稀疏的等大雪花，看着像表格、完全读不出字。 */
+  for (let i = 0; i < snowflakeDustN; i++) {
+    const d = snowflakeDustR[i];
+    g.globalAlpha = snowflakeDustA[i];
+    g.drawImage(snowflakeDustSpr[snowflakeDustV[i]],
+                snowflakeDustX[i] - d / 2, snowflakeDustY[i] - d / 2, d, d);
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < snowflakeN; i++) {
+    const d = snowflakeR[i];
     g.save();
-    g.translate(contrailPX[i], contrailPY[i]);
-    g.rotate(a);
-    g.drawImage(contrailTintSpr[ti], -half * e, -half, half * e * 2, half * 2);
+    g.translate(snowflakeX[i], snowflakeY[i]);
+    g.rotate(snowflakeRot[i]);
+    g.globalAlpha = snowflakeA[i];
+    g.drawImage(snowflakeSpr[snowflakeFam[i]][snowflakeSize[i]], -d / 2, -d / 2, d, d);
     g.restore();
   }
-  /* 冰晶反光：沿尾迹每隔 contrailEvery 颗撒一枚极小的四角星，数量少、只起点缀 */
-  g.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < contrailN; i += contrailEvery) {
-    const q = ((i * 53) % 7) / 7;
-    const s = contrailStep * (0.42 + q * 0.26);
-    g.globalAlpha = 0.34 + q * 0.26;
-    g.drawImage(sparkSpr, contrailPX[i] - s, contrailPY[i] - s, s * 2, s * 2);
-  }
-  g.globalCompositeOperation = 'source-over';
   g.globalAlpha = 1;
-  if (t0) contrailBakeMs = performance.now() - t0;
+  g.globalCompositeOperation = 'source-over';
+  if (t0) snowflakeBakeMs = performance.now() - t0;
 }
 
-/* 每帧叠加层：飞机 + 刚写出的亮尾迹（只在写字期间与之后几秒存在）。
-   尾迹按"飞行距离"每 1.5 格采一枚，而不是按烟团序号跳着采 —— 机尾拖出来的
-   因此是一条不断的线；换行 / 断笔时的长空跳不冒烟，免得天上多出一道杂线。 */
-function contrailDraw(bgY) {
-  if (!contrailN) return;
-  if (contrailPhase === 0 && T >= contrailNext) {
-    contrailPhase = 1; contrailT0 = T; contrailTrSpawn = 0;
-    contrailLX = contrailPX[0] - W * 0.10; contrailLY = contrailPY[0];
-    contrailAng = 0;
-    contrailTrPX = contrailLX; contrailTrPY = contrailLY;
+/* 每帧叠加层：只画"活的那一小撮"——部分雪花极缓慢自转 + 独立相位闪烁（用 lighter
+   叠一层旋转微光，压在已烘好的静态字上，让整片名字像挂在空中呼吸的冰晶），另有一小撮
+   雪花脱离字形缓缓下飘、飘出后淡出消失。数量都很小，4000 粒子下每帧开销可忽略。 */
+function snowflakeDraw(bgY) {
+  if (!snowflakeN || !snowflakeSprReady) return;
+  const enter = T < 1.6 ? T / 1.6 : 1;              // 入场：活雪花微光在前 1.6s 渐显
+  /* 活雪花：加法叠一层旋转 + 闪烁的微光 */
+  ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < snowflakeLiveN; k++) {
+    const i = snowflakeLiveIdx[k];
+    let tw = 0.5 + 0.5 * Math.sin(T * snowflakeLiveTw[k] + snowflakeLivePh[k]);
+    let a = 0.10 + 0.30 * tw * tw;
+    if (snowflakeLiveFlash[k]) {                     // 少数几片偶尔"亮一下"
+      const s = Math.sin(T * 1.7 + snowflakeLivePh[k]);
+      if (s > 0.86) a += (s - 0.86) / 0.14 * 0.5;
+    }
+    a *= enter;
+    if (a < 0.02) continue;
+    const ang = snowflakeRot[i] + T * snowflakeLiveSpin[k];
+    const d = snowflakeR[i] * 1.04;
+    ctx.save();
+    ctx.translate(snowflakeX[i], snowflakeY[i] + bgY);
+    ctx.rotate(ang);
+    ctx.globalAlpha = a > 1 ? 1 : a;
+    ctx.drawImage(snowflakeSpr[snowflakeFam[i]][snowflakeSize[i]], -d / 2, -d / 2, d, d);
+    ctx.restore();
   }
-  const writing = contrailPhase === 1;
-  let f = 0;
-  if (writing) {
-    f = (T - contrailT0) / contrailDur;
-    if (f >= 1) {
-      contrailPhase = 0;
-      contrailNext = T + 45 + Math.random() * 25;     // 下一趟航班
-      f = 1;
-    }
-  }
-  const n = contrailN;
-  const step = contrailStep;
-  let x = 0, y = 0, jump = false;
-  if (writing) {
-    if (f < 0.06) {
-      const t = f / 0.06;
-      x = contrailPX[0] - W * 0.10 * (1 - t); y = contrailPY[0];
-    } else if (f > 0.94) {
-      const t = (f - 0.94) / 0.06;
-      x = contrailPX[n - 1] + W * 0.10 * t; y = contrailPY[n - 1];
-    } else {
-      const fi = ((f - 0.06) / 0.88) * (n - 1);
-      const i = Math.min(n - 2, fi | 0);
-      const fr = fi - i;
-      x = contrailPX[i] + (contrailPX[i + 1] - contrailPX[i]) * fr;
-      y = contrailPY[i] + (contrailPY[i + 1] - contrailPY[i]) * fr;
-      const sx = contrailPX[i + 1] - contrailPX[i], sy = contrailPY[i + 1] - contrailPY[i];
-      jump = sx * sx + sy * sy > step * step * 5.76;   // 2.4 格以上：这一帧不冒烟
-    }
-    /* 这一帧跨得太远（换行长跳 / 严重掉帧）：锚点直接跟上、这一段不冒烟，
-       免得在字上横拉出一道本来不存在的杂线 */
-    let ddx = x - contrailTrPX, ddy = y - contrailTrPY;
-    let dd = Math.sqrt(ddx * ddx + ddy * ddy);
-    const gap = step * 1.5;
-    if (jump || dd > step * 14) {
-      contrailTrPX = x; contrailTrPY = y;
-    } else {
-      const ang = Math.atan2(ddy, ddx);
-      let guard = 16;                                 // 掉帧时一步最多补 16 枚，保证不断线
-      while (dd >= gap && guard-- > 0) {
-        contrailTrPX += ddx / dd * gap;
-        contrailTrPY += ddy / dd * gap;
-        contrailTX[contrailTrHead] = contrailTrPX;
-        contrailTY[contrailTrHead] = contrailTrPY;
-        contrailTA[contrailTrHead] = ang;
-        contrailTT[contrailTrHead] = T;
-        contrailTrHead = (contrailTrHead + 1) % CONTRAIL_TRAIL;
-        if (contrailTrN < CONTRAIL_TRAIL) contrailTrN++;
-        ddx = x - contrailTrPX; ddy = y - contrailTrPY;
-        dd = Math.sqrt(ddx * ddx + ddy * ddy);
-      }
-    }
-  }
-  /* 尾迹：淡入 0.16s → 2.4s 内沉回烘焙层的稳定亮度（刚写出最亮，然后落下来），
-     同时极轻微向上飘、缓慢摊开一点 —— 有扩散感但不把字形飘散。
-     用 lighter 叠一层泛在笔画外的柔光晕，并把"沿飞行方向拉长"烘进 12 张方向
-     sprite —— 每帧只做一次 drawImage，不 save/rotate/restore。 */
-  if (contrailTrN && contrailDirSpr[0]) {
-    const base = step * 1.5;
-    ctx.globalCompositeOperation = 'lighter';
-    for (let s = 0; s < contrailTrN; s++) {
-      const idx = (contrailTrHead - 1 - s + CONTRAIL_TRAIL * 2) % CONTRAIL_TRAIL;
-      const age = T - contrailTT[idx];
-      if (age < 0 || age > 2.4) continue;
-      const k = age < 0.16 ? age / 0.16 : 1 - (age - 0.16) / 2.24;
-      const a = 0.3 * k * k;
-      if (a < 0.012) continue;
-      let di = Math.round(contrailTA[idx] / CONTRAIL_DANG) % CONTRAIL_DIRS;
-      if (di < 0) di += CONTRAIL_DIRS;
-      const hs = base * (1 + age * 0.045);
-      ctx.globalAlpha = a;
-      ctx.drawImage(contrailDirSpr[di], contrailTX[idx] - hs,
-        contrailTY[idx] + bgY - age * 1.1 - hs, hs * 2, hs * 2);
-    }
-    ctx.globalAlpha = 1;
-  }
-  /* 飞机本体：机头沿路径方向平滑转动 */
-  if (writing) {
-    const dx = x - contrailLX, dy = y - contrailLY;
-    if (dx * dx + dy * dy > 0.25) {
-      const want = Math.atan2(dy, dx);
-      let diff = want - contrailAng;
-      while (diff > Math.PI) diff -= 6.2832;
-      while (diff < -Math.PI) diff += 6.2832;
-      contrailAng += diff * Math.min(1, 0.3);
-    }
-    contrailLX = x; contrailLY = y;
-    const ps = Math.max(12, Math.min(26, step * 4.2));
+  /* 下飘雪花：从字形处缓缓落下、左右轻摆、末端淡出 */
+  ctx.globalCompositeOperation = 'source-over';
+  for (let k = 0; k < snowflakeDropN; k++) {
+    let cyc = (T * snowflakeDropSpd[k] + snowflakeDropPh[k]) % 1;
+    if (cyc < 0) cyc += 1;
+    const y = snowflakeDropY0[k] + cyc * snowflakeDropLen[k];
+    const x = snowflakeDropX[k] + Math.sin(cyc * 6.2832 * snowflakeDropSw[k] + snowflakeDropPh[k]) * 9;
+    let fade = cyc < 0.10 ? cyc / 0.10 : (cyc > 0.82 ? (1 - cyc) / 0.18 : 1);
+    fade *= enter;
+    if (fade < 0.02) continue;
+    const d = snowflakeDropR[k];
     ctx.save();
     ctx.translate(x, y + bgY);
-    ctx.rotate(contrailAng);
-    ctx.drawImage(planeSpr, -ps, -ps, ps * 2, ps * 2);
+    ctx.rotate(T * 0.6 + snowflakeDropPh[k]);
+    ctx.globalAlpha = 0.55 * fade;
+    ctx.drawImage(snowflakeSpr[snowflakeDropFam[k]][snowflakeDropSize[k]], -d / 2, -d / 2, d, d);
     ctx.restore();
   }
   ctx.globalCompositeOperation = 'source-over';
@@ -3887,8 +3842,8 @@ function draw(dt) {
     ctx.globalAlpha = 1;
   }
 
-  /* ---------- djl 专属：飞机拉烟署名 —— 静态烟字已在 bg 层里，这里只叠加再描动画 ---------- */
-  contrailDraw(bgY);
+  /* ---------- djl 专属：雪花拼字署名 —— 静态雪字已在 bg 层里，这里只叠加活雪花的自转/闪烁/下飘 ---------- */
+  snowflakeDraw(bgY);
 
   /* ---------- 星尘（缓慢自转，加法混合，顺序无关紧要） ---------- */
   ctx.globalCompositeOperation = 'lighter';
