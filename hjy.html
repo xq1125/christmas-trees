@@ -1688,6 +1688,9 @@ function hjyFandomDraw(it) {
  *      特别大。下限 bLo 一定要抬到肉眼可见 —— 上一轮 bLo 0.06 把整片压暗，字就是这么
  *      散掉的；像星靠位置随机、大小不一、各自闪烁和少数特别亮，不靠整体发暗。
  *      尺寸跟着亮度走；笔画主体整体比边缘略亮，字的"脊"因此更清楚；
+ *   4b) 每颗星画三层：光晕（负责"这片有星"）+ 应援色实核 + 一颗更小的白热核
+ *      （负责"这一颗是星"）。清晰度全押在放大光晕上就会糊成一团柔光 ——
+ *      光晕收回格距以内、靠白热核撑边缘，笔画才利落，暗星也才有自己的尖；
  *   5) 笔画端点 / 转折 / 交叉处挑 13~20 颗主角星，给四角星芒（一半再带斜芒），
  *      并在它们之间连 alpha 0.07 的极淡星座连线；
  *   6) 应援色按 Voronoi 分片（一块一块的观众席），区内留 13% 串色，七色整体
@@ -1696,7 +1699,11 @@ function hjyFandomDraw(it) {
  *      亮星只是轻微闪；完全不闪的稳定星只留给暗区氛围那几十颗，笔画里一颗不留 ——
  *      稳定星混进笔画，那一段就不闪了，读起来像贴上去的一块死皮；
  *   8) 星位 / 亮度 / 颜色 / 主角星都存在离屏坐标系里并按网格缓存，四个界面状态
- *      共用同一片星野；底下那片半透明暗区保留，让灯"坐进"场景；
+ *      共用同一片星野；底下那片半透明暗区只留"比夜空稍深一点"的程度，纯粹让灯
+ *      坐进场景，不靠黑底衬字 —— 字形靠星点本身立住。曾经加过"远处观众举着的头"
+ *      那排更暗的小软包和一层大半径星云雾，实测前者读成一团团近黑色墨斑、后者
+ *      把笔画边缘全糊掉，两处都已删掉；暗区椭圆的起伏和大小差异也收到很小，
+ *      免得下缘读成一条波浪状的更暗带；
  *   9) 仍然全程烘进静态层，每帧只有一次静态 drawImage + 三次小尺寸呼吸层
  *      drawImage，零对象新建、零渐变新建，性能比改动前更好；
  *  10) 全程 try/catch，且一旦 getImageData 返回的宽高/数据长度明显不对
@@ -1718,7 +1725,7 @@ const nameglowCFG = {
   weak: 0.13,         // 弱门槛：过这条才进候选区。只圈定撒点范围，不再补边缘把笔画填实
   jit: 0.72,          // 抖动幅度（单位：格）。>0.5 后相邻格的可放区域互相重叠，行列彻底散架
   tries: 4,           // 每格撒点尝试次数（拒绝采样 + 最小间距松弛）
-  dens: 0.92,         // 覆盖率：笔画主体格里留这么多灯位。上一轮 0.70 把笔画拆断了
+  dens: 0.99,         // 覆盖率：笔画主体格里基本不留空洞，字形才实。上一轮 0.70 把笔画拆断了
   densEdge: 0.40,     // 边缘格（weak~ratio）的覆盖率：主体密、边缘疏，字才立得住
   mdK: 0.82,          // 相邻两颗星的最小间距 = 格 × mdK（挤掉扎堆，也挤掉残余晶格）
   spK: 0.0109, spMin: 4.2, spMax: 6.8,    // 撒点格距 = 名字宽 × spK（夹在 min~max）
@@ -1726,11 +1733,15 @@ const nameglowCFG = {
   wMax: 0.46, wMin: 0.34, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
   yMin: 0.015, yMax: 0.30, yMax2: 0.46,   // 首选横带 1.5%~30%；放不下再放宽到 46%
   aspectGuess: 3.05,
-  haloK: 1.18,        // 亮星光晕半径 = 格距 × haloK（暗星按亮度缩到一半以下）
-  coreK: 0.15,        // 中心亮点半径 = 格距 × coreK（同样按亮度缩）
+  haloK: 0.94,        // 亮星光晕半径 = 格距 × haloK（暗星按亮度缩到一半以下）。
+                      //       上一轮 1.18 让相邻光晕连成一片，笔画边缘全糊掉了 ——
+                      //       每颗星得先是"一颗清楚的星"，才谈得上是一片星
+  coreK: 0.28,        // 中心亮点半径 = 格距 × coreK（同样按亮度缩）：光晕收小后
+                      //       靠这颗实核撑清晰度，星才不会退化成一颗雾点
   bPow: 1.9,          // 亮度分布指数：b = rand()^bPow —— 仍然绝大多数暗、极少数特别亮。
                       //       指数只保留"长尾"，不再配 0.06 的下限：2.7 配 0.06 等于整片压暗
-  bLo: 0.32,          // 下限：最暗那批星也要肉眼可见。"像星"靠位置随机/大小不一/各自闪，
+  bLo: 0.45,          // 下限：最暗那批星也要肉眼可见，它们也是构成笔画的点。
+                      //       "像星"靠位置随机/大小不一/各自闪，
                       //       不靠整体发暗 —— 上一轮把下限压到 0.06，字就是这么散掉的
   heroMin: 13,        // 主角星（带四角星芒）数量下限
   heroMax: 20,        // 上限：再多就成装饰图案了
@@ -1759,7 +1770,7 @@ const nameglowCOL = nameglowSOFT_RGB.map(function (c) { return 'rgba(' + c + ',1
 /* 背景星专用的冷白（第 8 个"颜色"）：字外面那几十颗不该也是五颜六色的应援色 */
 const nameglowAMBER_RGB = '198,214,234';
 nameglowCOL.push('rgba(' + nameglowAMBER_RGB + ',1)');
-/* 静态层：暗区 + 人群暗示 + 全部灯点，一次烘好，每帧只 drawImage 一次 */
+/* 静态层：暗区 + 全部灯点，一次烘好，每帧只 drawImage 一次 */
 let nameglowLayer = null;
 let nameglowLayerBox = { x: 0, y: 0, w: 0, h: 0 };
 /* 呼吸层：按相位分组的亮点，每组一张，每帧 drawImage + 改 alpha */
@@ -2216,7 +2227,7 @@ function nameglowBuild(state) {
     if (!stars || !stars.length) return;
     // 半径跟着灯间距一起缩：网格密了、点还大就会把笔画糊成一团（和"太稀"相反的翻车方式）
     const hsBase = clamp(sp * nameglowCFG.haloK, 2.0, 7.2);
-    const rBase = clamp(sp * nameglowCFG.coreK, 0.42, 1.1);
+    const rBase = clamp(sp * nameglowCFG.coreK, 0.42, 1.35);
     const list = [];
     for (let i = 0; i < stars.length; i++) {
       const st = stars[i], b = st.b, hb = st.hero ? 1.5 : 1;
@@ -2227,9 +2238,9 @@ function nameglowBuild(state) {
         hero: st.hero,
         b: b,
         // 尺寸跟着亮度走：暗星只有 1px 上下的点，亮星才有像样的核心 + 大光晕
-        hs: hsBase * (0.48 + 1.00 * b * b) * hb,
+        hs: hsBase * (0.56 + 0.92 * b * b) * hb,
         r: rBase * (0.38 + 1.35 * b * b) * hb,
-        lit: 0.30 + 0.68 * b,   // 下限 0.30 起步：暗星也要看得见，层次交给大小和闪烁
+        lit: 0.60 + 0.40 * b,   // 下限 0.60 起步：暗星也要看得见，层次交给大小和闪烁
         // 呼吸幅度：暗星可以几乎熄灭再回来，亮星只是轻微闪
         tw: st.g < 0 ? 0 : (0.15 + 0.33 * (1 - b)) * st.amp,
         g: st.g
@@ -2287,7 +2298,7 @@ function nameglowBuild(state) {
 }
 
 /* 一团"什么都没有的边缘"：径向渐变椭圆，中心最实、到边缘正好归零。
- * 暗区与人群暗示全部用它叠出来，所以天生没有硬边，不需要 blur 滤镜。 */
+ * 暗区用它叠出来，所以天生没有硬边，不需要 blur 滤镜。 */
 function nameglowSoft(g, x, y, rx, ry, rgb, a0) {
   if (!(rx > 0) || !(ry > 0) || !(a0 > 0)) return;
   g.save();
@@ -2325,7 +2336,7 @@ function nameglowRay(g, x, y, len, wid, rgb, a, ang) {
  * 普通星只有点和晕，这几颗要一眼就被抓住。 */
 function nameglowFlare(g, p, k) {
   const rgb = nameglowSOFT_RGB[p.ci];
-  const L = p.hs * 4.4, L2 = p.hs * 3.3, Wd = Math.max(0.9, p.r * 0.9);
+  const L = p.hs * 3.5, L2 = p.hs * 2.6, Wd = Math.max(0.9, p.r * 0.9);
   nameglowRay(g, p.x, p.y, L, Wd, rgb, 0.50 * k, 0);
   nameglowRay(g, p.x, p.y, L2, Wd * 0.85, rgb, 0.44 * k, Math.PI / 2);
   if (nameglowRnd(p.x * 1.7 + p.y * 5.3 + 8.9) < 0.5) {   // 斜芒只给一半的主角星，全带就成装饰图案了
@@ -2381,20 +2392,21 @@ function nameglowLinks(g, lamps, w) {
   }
 }
 
-/* 一次性烘静态层：底下那片半透明暗区 + 极淡的人群暗示 + 全部星点。
+/* 一次性烘静态层：底下那片半透明暗区 + 全部星点。
  * 之后每帧只是把这张图 drawImage 出来，笔画再密也不会拖慢游戏。 */
 function nameglowBake(lamps, best, hsBase, res) {
   const w = best.w, h = best.h;
-  // ---- 暗区：一串互相重叠的柔和椭圆，上缘靠正弦起伏，略微下宽上窄 ----
+  // ---- 暗区：一串互相重叠的柔和椭圆。起伏和大小差异都收到很小，
+  //      为的是"一片均匀柔和地暗下去"，而不是下缘一排波浪状的更暗带 ----
   const blobs = [];
-  const nb = 9;
+  const nb = 7;
   for (let i = 0; i < nb; i++) {
     const t = i / (nb - 1);
     blobs.push({
       x: best.x0 + w * (-0.05 + 1.10 * t),
-      y: best.y0 + h * (0.52 + Math.sin(t * 6.283 * 1.35 + 0.5) * 0.15 + (nameglowRnd(i * 7.7) - 0.5) * 0.10),
-      rx: w * (0.29 + 0.09 * nameglowRnd(i * 3.3)),
-      ry: h * (0.58 + 0.22 * nameglowRnd(i * 5.1))
+      y: best.y0 + h * (0.50 + Math.sin(t * 6.283 * 1.35 + 0.5) * 0.04 + (nameglowRnd(i * 7.7) - 0.5) * 0.03),
+      rx: w * (0.34 + 0.04 * nameglowRnd(i * 3.3)),
+      ry: h * (0.64 + 0.05 * nameglowRnd(i * 5.1))
     });
   }
   let bx = 1e9, by = 1e9, bX = -1e9, bY = -1e9;
@@ -2420,42 +2432,30 @@ function nameglowBake(lamps, best, hsBase, res) {
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.translate(-bx, -by);
 
-  // 1) 半透明深色区域：夜空本体是 #04101c，所以暗区要明显更深一档才读得出来；
-  //    一串柔和椭圆互相叠加，边缘靠渐变自然淡出，天生没有可见边框
-  for (const b of blobs) nameglowSoft(g, b.x, b.y, b.rx, b.ry, '1,5,12', 0.30);
-  // 2) 极淡的人群暗示：暗区下缘一排更暗的小软包，像远处观众举着的头；克制到不抢字
-  const crowdY = best.y0 + h * 1.00;
-  const nc = Math.max(12, Math.round(w / 10));
-  for (let i = 0; i < nc; i++) {
-    const t = nc > 1 ? i / (nc - 1) : 0.5;
-    const hx = best.x0 + w * (-0.03 + 1.06 * t) + (nameglowRnd(i * 13.1) - 0.5) * h * 0.06;
-    const hy = crowdY + (nameglowRnd(i * 5.7) - 0.5) * h * 0.12 + Math.sin(t * 9.4) * h * 0.035;
-    const hr = h * (0.040 + 0.030 * nameglowRnd(i * 2.3));
-    nameglowSoft(g, hx, hy, hr, hr * 1.25, '0,3,8', 0.42);
-  }
-  // 3) 极淡的星云雾：真实夜空里"一片星"之所以在远处也读得出形状，是因为密处
-  //    的天空本身就比别处亮一点点。这层雾摊得比星距宽得多、单颗几乎为零，
-  //    叠出来只剩大尺度的疏密 —— 正常距离字立刻读得出来，放大看仍是一颗一颗
-  //    清晰的星，不会变成一团糊。（要是雾摊得跟星距一样小，就会糊成毛玻璃。）
-  g.globalCompositeOperation = 'lighter';
-  const mistR = hsBase * 5.0;
-  for (let i = 0; i < lamps.length; i += 2) {
-    const p = lamps[i];
-    nameglowSoft(g, p.x, p.y, mistR, mistR, '118,158,214', 0.0085);
-  }
-  // 4) 星点：光晕 + 中心亮点。亮度是幂律分布的 —— 一眼看过去
+  // 1) 半透明深色区域：只是"比夜空稍深一点"的一片柔和暗下去，不是靠黑底衬字。
+  //    一串柔和椭圆互相叠加，边缘靠渐变自然淡出，天生没有可见边框；
+  //    浓度刻意压低 —— 上一版单颗 0.30、九颗叠完核心区到 0.6，下缘那几个椭圆
+  //    的起伏就读成了一团团近黑色墨斑。现在靠星点本身构成字形，暗区只兜个底。
+  for (const b of blobs) nameglowSoft(g, b.x, b.y, b.rx, b.ry, '1,5,12', 0.19);
+  // 2) 星点：光晕 + 中心亮点。亮度是幂律分布的 —— 一眼看过去
   //    是"一片星，其中几颗特别扎眼"，而不是一墙等大的灯珠。
   for (let i = 0; i < 8; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(i < 7 ? nameglowSOFT_RGB[i] : nameglowAMBER_RGB, 24);
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < lamps.length; i++) {
     const p = lamps[i];
-    g.globalAlpha = clamp(p.lit * (0.44 + 0.46 * p.b), 0, 1);
+    g.globalAlpha = clamp(p.lit * (0.85 + 0.55 * p.b), 0, 1);
     g.drawImage(nameglowSprites[p.ci], p.x - p.hs, p.y - p.hs, p.hs * 2, p.hs * 2);
     g.globalAlpha = clamp(p.lit, 0, 1);
     g.fillStyle = nameglowCOL[p.ci];
     g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+    // 再点一颗更小的白热核：光晕负责"这片有星"，这颗核负责"这一颗是星"。
+    // 上一轮把清晰度全押在放大光晕上，结果笔画边缘全糊成一团柔光 ——
+    // 核收小、提白，边缘才利落，暗星也才有自己的尖。
+    g.globalAlpha = clamp(p.lit * (0.58 + 0.42 * p.b), 0, 1);
+    g.fillStyle = 'rgba(224,238,252,1)';
+    g.beginPath(); g.arc(p.x, p.y, p.r * 0.80, 0, 7); g.fill();
   }
-  // 5) 主角星的星芒 + 极淡的星座连线，同样烘进静态层（一次性的，每帧不重复算）
+  // 3) 主角星的星芒 + 极淡的星座连线，同样烘进静态层（一次性的，每帧不重复算）
   for (let i = 0; i < lamps.length; i++) if (lamps[i].hero) nameglowFlare(g, lamps[i], 1);
   nameglowLinks(g, lamps, w);
   g.globalAlpha = 1;
@@ -2463,7 +2463,7 @@ function nameglowBake(lamps, best, hsBase, res) {
   res.layer = cv2;
   res.box = { x: bx, y: by, w: cw, h: chh };
 
-  // 6) 呼吸层：亮点按相位分几组各烘一张，每帧只做 drawImage + 改 alpha，零对象零渐变新建。
+  // 4) 呼吸层：亮点按相位分几组各烘一张，每帧只做 drawImage + 改 alpha，零对象零渐变新建。
   //    每颗星的呼吸幅度烘在自己的那一点上（暗星几乎熄灭、亮星只是轻微闪），
   //    还有一小撮稳定背景星根本不进这一层 —— 有稳的才有深浅。
   //    这几张只圈住星点本身（星芒留在静态层里不跟着放大，真实照片上的衍射芒
