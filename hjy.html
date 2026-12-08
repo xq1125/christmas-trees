@@ -107,7 +107,7 @@
 .rp-quota b{color:#ffd970}
 </style>
 </head>
-<body data-hint-btn-bottom="52" data-gift-hint="本局集满 *520 分* 就一定有回应：还没在这棵树上拆过的话，礼盒会从天上掉下来（比别的礼物慢一些），用雪橇*接住*就能拆；要是已经拆过了，会弹一句庆祝提示，随时点右下角 *我的兑奖券* 回看。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
+<body data-hint-btn-bottom="52" data-gift-hint="本局集满 *520 分* 就会*直接打开礼盒*进抽奖，不用再拿雪橇去接住它；要是已经在这棵树上拆过一次、额度用完了，会弹一句庆祝提示，随时点右下角 *我的兑奖券* 回看。" data-reset-keys="xmas_gift_best,xmas_gift_plays" data-exit-hint="← → 移动 · 空格 暂停 / 继续 · Esc 退出" data-rp-tree="03">
 
 <button class="corner" id="sndBtn" type="button">🔊 音效开</button>
 <canvas id="game"></canvas>
@@ -650,9 +650,12 @@ const GIFT_COLORS = [
 
 // 生成一个掉落物；bad 类型会避开玩家正上方，保证可反应
 function spawnItem() {
-  // ---- 彩蛋掉落物：圣诞礼盒改由"集满 520 分"触发（见 rp520Update），不再走这里的随机替换 ----
+  // ---- 彩蛋掉落物：圣诞礼盒不再随机掉，也不再有"接住"这一步 —— 集满 520 分当场开奖（见 rp520Update / rp520OpenNow）----
   // ---- hjy 彩蛋掉落物：应援棒（独立类型，第 2 关起，本局最多 2 个；命中判定即替换本次生成）----
   if (penlightShouldSpawn()) { game.items.push(penlightMakeItem()); return; }
+  // ---- hjy 彩蛋：追星向掉落物（小卡 / Layla / 便当 / CD / 拨片 / 黄牛票），同样只替换本次生成 ----
+  const hjyFd = hjyFandomShouldSpawn();
+  if (hjyFd) { game.items.push(hjyFd); return; }
   const lv = game.level;
   const badChance = Math.min(0.36, 0.10 + lv * 0.022);
   const roll = Math.random();
@@ -821,23 +824,28 @@ function heartPopDraw() {
 }
 
 /* ============================================================
- *  彩蛋：圣诞礼盒 —— 稀有掉落物（独立类型 redpacket）
- *  触发方式：本局累计得分第一次达到 RP_TARGET_SCORE(520) 时，
- *  若 RP.available() 为真且场上无未拆礼盒，则必定掉下一个礼盒；
- *  若没接住（飘出屏幕），在分数仍 ≥520 且未拆过的前提下，
- *  每隔约 RP520_REDROP(4) 秒再补掉一个，直到接住或本局结束。
- *  接住不加分 / 不扣命 / 不影响连击；特效走独立数组 rpFx。
+ *  彩蛋：圣诞礼盒 —— 集满 520 分直接开奖
+ *  触发方式：本局累计得分第一次达到 RP_TARGET_SCORE(520) 时，若 RP.available()
+ *  为真，就当场在画面正中摆出礼盒、弹横幅、放上行铃音，停 RP520_CEREMONY 秒
+ *  让这一下有仪式感，然后直接调用已有的开奖入口 RP.open(...) 进抽奖浮层。
+ *  不再需要"用雪橇接住"这一步 —— 好不容易攒到 520，不该再担心接不住。
+ *  浮层开着期间游戏真暂停（复用页面已有的 paused + rpAwaitTicket 轮询），
+ *  关掉浮层自动恢复，并给在飞物留出缓冲，不会一回来就被砸脸。
+ *  额度已用完时保持原行为：只弹横幅 + 亮片 + 说明去哪回看，不开浮层。
+ *  特效仍走独立数组 rpFx；rpMakeItem / rpOnCatch 都还在用，只是不再往下掉。
  * ============================================================ */
-const RP_TARGET_SCORE = 520;   // 集满这个分数就掉礼盒（520 = "我爱你"谐音）
+const RP_TARGET_SCORE = 520;   // 集满这个分数就开礼盒（520 = "我爱你"谐音）
 const RP520_HINT_MIN = 450;    // 分数进入此区间起，HUD 显示"还差 N 分"轻提示
-const RP520_REDROP = 4;        // 礼盒飘走没接住后，隔这么久再补掉一个（秒）
+const RP520_CEREMONY = 1.0;    // 达标后先停这么久（秒）再进抽奖浮层
 let rpSpawnedThisGame = false;   // （旧随机机制遗留，现由 rp520Earned 取代，保留复位不影响）
-let rpGotThisGame = 0;           // 本局成功拆到的礼盒数（仅供结算卡片展示）
+let rpGotThisGame = 0;           // 本局开成礼盒的次数（仅供结算卡片展示）
 let rpAwaitTicket = false;       // 兑奖券弹出后等待关闭 → 轮询自动恢复
 const rpFx = [];                 // 礼盒特效（预告文字 / 开盖 / 亮片），独立数组
 let rp520Earned = false;         // 本局是否已首次达标（≥520）并触发过礼盒
-let rp520Caught = false;         // 本局是否已接住过礼盒（接住后不再补掉）
-let rp520DropTimer = 0;          // 距下次补掉礼盒的累计时间（秒）
+let rp520Caught = false;         // 本局礼盒是否已开过（开过不再触发）
+let rp520Opening = false;        // 正在播"达标 → 开礼盒"那一秒仪式
+let rp520OpenT = 0;              // 仪式已走的秒数
+let rp520Gift = null;            // 仪式期间摆在画面中央的那只礼盒
 
 function rp520Available() {
   return typeof RP !== 'undefined' && RP && RP.available && RP.available();
@@ -877,59 +885,73 @@ function rp520NoQuotaFx() {
   Snd.tone(2637, 0.14, 'sine', 0.07, 0.17);
 }
 
-// 每帧检查：首次达标必掉 + 失手后按计时补掉（不再走随机）
+// 每帧检查：首次达标 → 摆礼盒 + 仪式一秒 → 直接开奖（不再需要接住，也不再补掉）
 function rp520Update(dt) {
-  if (!rp520Earned) {
-    if (game.score >= RP_TARGET_SCORE) {
-      // 520 这个里程碑永远要有回应，不管额度在不在：
-      // 额度在 → 掉礼盒；额度已用完 → 横幅 + 庆祝 + 告诉他去哪回看。
-      // 原来这里写着 `&& rp520Available()`，拆过一次之后整条分支永远不进，
-      // 而提示又在 score≥520 时返回 null，结果 520 分变成一个无声的死胡同。
-      rp520Earned = true;
-      rp520DropTimer = 0;
-      if (rp520Available()) {
-        game.banner = { text: '🎁 集满 520 分！礼盒掉下来了', t: 0, dur: 2.2 };
-        game.items.push(rpMakeItem());   // 首次达标：立刻掉一个（rpMakeItem 自带铃音 + 预告）
-      } else {
-        rp520NoQuotaFx();
-      }
-    }
-    return;
-  }
-  if (!rp520Available()) return;   // 额度已用完 → 不再补掉礼盒
-  if (rp520Caught) return;
+  if (rp520Earned) return;
   if (game.score < RP_TARGET_SCORE) return;
-  for (const it of game.items) { if (it.kind === 'redpacket') { rp520DropTimer = 0; return; } }  // 场上有未拆礼盒 → 等接
-  rp520DropTimer += dt;
-  if (rp520DropTimer >= RP520_REDROP) {
-    rp520DropTimer = 0;
-    game.items.push(rpMakeItem());   // 没接住 → 隔约 4 秒补掉一个
+  // 520 这个里程碑永远要有回应，不管额度在不在：
+  // 额度在 → 当场开礼盒进抽奖；额度已用完 → 横幅 + 庆祝 + 告诉他去哪回看。
+  rp520Earned = true;
+  if (rp520Available()) {
+    game.banner = { text: '🎁 集满 520 分！开礼盒 🎁', t: 0, dur: RP520_CEREMONY };
+    rp520Gift = rpMakeItem(true);
+    game.items.push(rp520Gift);
+    rp520Opening = true;
+    rp520OpenT = 0;
+  } else {
+    rp520NoQuotaFx();
   }
 }
 
-// 生成礼盒掉落物：同一速度公式 × 0.75（慢一点，接得到）；附带金色预告 + 清脆铃音
-function rpMakeItem() {
+/* 生成礼盒。hold=true 时它不往下掉，而是摆在画面正中等着被拆开（520 直接开奖）；
+ * hold=false 保留原来的"从天上掉下来"一套，万一以后还要用。 */
+function rpMakeItem(hold) {
   const lv = game.level;
   const it = {
     kind: 'redpacket', type: 'redpacket',
-    x: rand(40, W - 40), y: -34, r: 22,
-    vy: (140 + lv * 24) * rand(0.85, 1.15) * 0.75,
-    rot: 0, vrot: 0, sway: rand(0, 6.28), trail: [], alpha: 1
+    x: hold ? W / 2 : rand(40, W - 40),
+    y: hold ? H * 0.40 : -34, r: 22,
+    vy: hold ? 0 : (140 + lv * 24) * rand(0.85, 1.15) * 0.75,
+    rot: 0, vrot: 0, sway: rand(0, 6.28), trail: [], alpha: 1, hold: !!hold
   };
-  rpFx.push({ kind: 'announce', text: '有个礼盒掉下来了！', x: clamp(it.x, 96, W - 96), y: 74, t: 0, life: 1.7 });
+  rpFx.push({
+    kind: 'announce',
+    text: hold ? '🎁 520 分集满！开礼盒！' : '有个礼盒掉下来了！',
+    x: clamp(it.x, 96, W - 96), y: hold ? H * 0.27 : 74, t: 0, life: 1.7
+  });
   Snd.tone(1568, 0.10, 'sine', 0.12);          // 复用 Snd.tone，不新建 AudioContext
   Snd.tone(2093, 0.12, 'sine', 0.09, 0.08);
+  if (hold) Snd.tone(2637, 0.18, 'sine', 0.08, 0.17);   // 仪式那一下再往上走一个音
   return it;
 }
 
-// 接住礼盒：盒盖顶起翻开 + 蝴蝶结崩开 + 金色粒子与亮片从盒口喷出 + 庆祝音效 → 尝试开兑奖券；成功才复用暂停机制
+/* 仪式走完：把悬在中央的那只礼盒拆开 —— 复用原来"开盖 + 亮片 + 开奖 + 暂停"那一整套。
+ * 现在它是被"打开"的，不是被"接住"的，所以特效位置跟着礼盒走。 */
+function rp520OpenNow() {
+  rp520Opening = false;
+  rp520OpenT = 0;
+  // 横幅是画在 every state 里的，暂停后它的计时器就停了；不主动收掉会一直挂在浮层后面
+  if (game.banner && game.banner.text.indexOf('520') >= 0) game.banner = null;
+  const it = rp520Gift;
+  rp520Gift = null;
+  if (it) {
+    for (let i = game.items.length - 1; i >= 0; i--) {
+      if (game.items[i] === it) game.items.splice(i, 1);
+    }
+  }
+  rpOnCatch(it);
+}
+
+// 拆开礼盒：盒盖顶起翻开 + 蝴蝶结崩开 + 金色粒子与亮片喷出 + 庆祝音效 → 开兑奖券
 function rpOnCatch(it) {
-  rp520Caught = true;   // 已接住 → 本局不再补掉礼盒
-  rpFx.push({ kind: 'tear', x: player.x, y: groundY - 44, t: 0, life: 0.95 });
+  rp520Caught = true;   // 已开过 → 本局不再触发
+  const gx = (it && it.x != null) ? it.x : player.x;
+  const gy = (it && it.y != null) ? it.y : groundY - 44;
+  rpFx.push({ kind: 'tear', x: gx, y: gy, t: 0, life: 0.95 });
   for (let k = 0; k < 20; k++) {
     const a = rand(-Math.PI * 0.85, -Math.PI * 0.15), sp = rand(70, 240);
     rpFx.push({
-      kind: 'spark', x: player.x, y: groundY - 56,
+      kind: 'spark', x: gx, y: gy - 12,
       vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60,
       rot: rand(0, 6.28), vrot: rand(-8, 8), size: rand(2, 5),
       color: ['#ffd76a', '#ffe9a8', '#f5c456', '#ff9ec3'][Math.floor(Math.random() * 4)],
@@ -945,6 +967,15 @@ function rpOnCatch(it) {
       game.state = 'paused';   // 复用页面已有的暂停机制；关掉兑奖券后由轮询自动继续
     }
   }
+}
+
+/* 关掉兑奖券回到场上：把已经飞到雪橇头顶那一段的在飞物清掉，再给生成留一点缓冲，
+ * 免得浮层一关就被砸脸。这些没接到的东西本来就不加分也不扣命，清掉不动任何数值。 */
+function rp520ResumeBuffer() {
+  for (let i = game.items.length - 1; i >= 0; i--) {
+    if (game.items[i].y > groundY - 300) game.items.splice(i, 1);
+  }
+  game.spawnTimer = Math.max(game.spawnTimer, 1.2);
 }
 
 // 礼盒本体绘制：方形红盒身（明暗面 + 左上高光）+ 十字暖金缎带 + 略宽盒盖 + 蝴蝶结（双环 + 飘带 + 结珠）+ 呼吸金光晕 + 淡金拖尾
@@ -1245,48 +1276,485 @@ function deerMaplePath(r) {
   ctx.closePath();
 }
 
+/* ============================================================
+ *  hjy 专属彩蛋 C：追星向掉落物（hjyFandom）
+ *  掉下来的东西应该像"她追的东西"，而不只是通用圣诞物。这里加五种加分物
+ *  （小卡 / Layla / 便当 / CD《Given-Taken》/ 吉他拨片）和一种坏东西（黄牛票）。
+ *  · 全部走 spawnItem 这一个入口，不新建生成计时器；加分物 kind 仍是 'good'、
+ *    坏东西 kind 仍是 'bad'，所以得分、连击、护盾、扣命全部沿用现有结算分支，
+ *    一个数值都没改。
+ *  · 出现比例沿用 spawnItem 里那条 badChance 关卡曲线，整体难度不变。
+ *  · 小卡稀有但每局必出：第 2 关后若本局还没出现过，下一次生成强制排它。
+ *  · 造型全部 Canvas 现画；小卡上只有应援色边框 + 连字符 + 成员名，
+ *    没有任何真人肖像。坏东西是"票"，不是任何人。
+ *  · 标识符一律 hjyFandom / hjyF 前缀，不碰 nameglow / rp520 / penlight。
+ * ============================================================ */
+const HJYF = {
+  chance: 0.14,        // 每次生成约 14% 换成追星向掉落物（其余照旧是圣诞物）
+  cardShare: 0.11,     // 追星向好东西里小卡的占比：稀有，但每局一定碰得到
+  maxPerGame: 40       // 本局上限，免得满屏都是新东西冲淡圣诞感
+};
+// 成员印象色（Jay 绿 / Jake 橙 / Sunghoon 蓝 / Sunoo 粉 / Jungwon 黄 / Ni-ki 紫）
+const HJYF_CARD_HUES = ['#3ecf8e', '#ff9f43', '#4aa3ff', '#ff8fb8', '#ffd76a', '#a97bff'];
+const HJYF_CARD_NAMES = ['JAY', 'JAKE', 'SUNGHOON', 'SUNOO', 'JUNGWON', 'NIKI'];
+// Jake（沈载伦）是她主要追的那位，小卡里出现概率最高
+const HJYF_CARD_W = [0.12, 0.40, 0.12, 0.12, 0.14, 0.10];
+const HJYF_TINT = {
+  card: '#ffd76a', layla: '#ffe3b0', bento: '#ff9ec3', cd: '#8fe9ff',
+  pick: '#ff9f43', scalper: '#ff6b6b'
+};
+const HJYF_TOAST = {
+  card: ['抽到 ' + 'Jake' + ' 的小卡！📸', '这张小卡成色极好 📸', '卡册里又多了一张 📸', '本命小卡落地成盒 📸'],
+  layla: ['Layla 叼来一份好运 🐕', '边境牧羊犬 Layla 扑进怀里 🐕', 'Layla：汪！加分！🐕', '奶油色修勾接住啦 🐕'],
+  bento: ['妈妈味便当，热乎的 🍱', '连做 5 年饭的手艺 🍱', '便当里塞了煎蛋卷 🍱', '和 Jake 一起做的便当 🍱'],
+  cd: ['《Given-Taken》前奏一响 🎧', '出道那张专辑收到了 💿', 'Given-Taken 循环 +1 💿', 'Border : Day One 🎧'],
+  pick: ['Jake 的吉他拨片 🎸', '拨片一响，副歌来了 🎸', '这块拨片带着 riff 🎸', '创作担当的拨片 🎸'],
+  scalper: ['黄牛票！这我不收 🎫', '抢不到正版票的痛 😤', '黄牛退散 🎫', '这票来路不正，扣钱 🎫']
+};
+let hjySpawnedThisGame = 0;   // 本局已生成的追星向掉落物数
+let hjyCardSpawned = false;   // 本局是否已经出过小卡（保证每局至少一张）
+
+// 坏东西不落在玩家正上方，规则和 spawnItem 里那条 fairX 完全一致
+function hjyFandomX(bad) {
+  let x = rand(34, W - 34);
+  if (bad && Math.abs(x - player.x) < 110) {
+    x = player.x < W / 2 ? rand(W * 0.62, W - 34) : rand(34, W * 0.38);
+  }
+  return x;
+}
+
+function hjyFandomCardFace() {
+  let r = Math.random(), acc = 0, idx = 1;
+  for (let i = 0; i < HJYF_CARD_W.length; i++) {
+    acc += HJYF_CARD_W[i];
+    if (r < acc) { idx = i; break; }
+  }
+  return { hue: HJYF_CARD_HUES[idx], name: HJYF_CARD_NAMES[idx] };
+}
+
+// 五种加分物：分值参考现有好东西的档位（糖果15 / 星星30 / 大礼盒40），不越界
+function hjyFandomMakeGood(force) {
+  const lv = game.level;
+  let t = force;
+  if (!t) {
+    const r = Math.random();
+    t = r < HJYF.cardShare ? 'card'
+      : r < 0.33 ? 'layla'
+      : r < 0.56 ? 'bento'
+      : r < 0.79 ? 'cd' : 'pick';
+  }
+  const spec = { card: [60, 17], layla: [45, 18], bento: [35, 17], cd: [40, 17], pick: [25, 15] }[t];
+  const it = {
+    kind: 'good', type: t, fandom: 1, pts: spec[0],
+    x: hjyFandomX(false), y: -24, r: spec[1], vy: 0,
+    rot: rand(-0.22, 0.22), vrot: rand(-1.1, 1.1)
+  };
+  it.color = HJYF_TINT[t];
+  if (t === 'card') { const f = hjyFandomCardFace(); it.hue = f.hue; it.cname = f.name; }
+  it.vy = (140 + lv * 24) * rand(0.85, 1.15);
+  return it;
+}
+
+// 坏东西：黄牛票。扣分与掉命完全走现有 'bad' 分支，数值和冰锥一档
+function hjyFandomMakeBad() {
+  const lv = game.level;
+  const it = {
+    kind: 'bad', type: 'scalper', fandom: 1, pts: -25,
+    x: hjyFandomX(true), y: -26, r: 17, vy: 0,
+    rot: rand(-0.3, 0.3), vrot: rand(-1.6, 1.6)
+  };
+  it.vy = (140 + lv * 24) * rand(0.85, 1.15);
+  return it;
+}
+
+// 每次生成时先问一句：这一发要不要换成追星向的东西
+function hjyFandomShouldSpawn() {
+  if (hjySpawnedThisGame >= HJYF.maxPerGame) return null;
+  const cardDue = game.level >= 2 && !hjyCardSpawned;
+  if (!cardDue && Math.random() >= HJYF.chance) return null;
+  hjySpawnedThisGame += 1;
+  if (cardDue) { hjyCardSpawned = true; return hjyFandomMakeGood('card'); }   // 每局至少一张
+  // 好坏比例沿用 spawnItem 里那条关卡曲线，整体难度一点没变
+  const badChance = Math.min(0.36, 0.10 + game.level * 0.022);
+  if (Math.random() < badChance) return hjyFandomMakeBad();
+  const it = hjyFandomMakeGood(null);
+  if (it.type === 'card') hjyCardSpawned = true;
+  return it;
+}
+
+// 接住 / 撞到时的应援文案（纯跳字，不碰任何数值）
+function hjyFandomToast(it) {
+  const arr = HJYF_TOAST[it.type];
+  if (!arr || !arr.length) return;
+  let s = arr[randInt(0, arr.length - 1)];
+  if (it.type === 'card' && it.cname) s = s.replace('Jake', it.cname);   // 抽到谁就说谁
+  popText(clamp(player.x, 210, W - 210), groundY - 152, s, HJYF_TINT[it.type] || '#ffe9a8');
+}
+
+/* ---------------- 造型：五种加分物 + 一种坏东西，各自一眼能分辨 ---------------- */
+
+/* 小卡：白边卡体 + 一块"照片区"（成员印象色的渐变，里面是连字符和星芒）+ 底部色带。
+ * 这个尺寸下印字只会糊成一团，所以全靠形状和配色说话；没有任何真人肖像。 */
+function hjyFDrawCard(it) {
+  const r = it.r, w = r * 1.30, h = r * 1.88;
+  const hue = it.hue || '#ffd76a';
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  rr(-w / 2 + 1.6, -h / 2 + 2.4, w, h, 3.2); ctx.fill();
+  const bg = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  bg.addColorStop(0, '#fdfbf5'); bg.addColorStop(0.55, '#f4f0e7'); bg.addColorStop(1, '#e2dbcc');
+  ctx.fillStyle = bg;
+  rr(-w / 2, -h / 2, w, h, 3.2); ctx.fill();
+  // 照片区：印象色渐变底
+  const px = -w / 2 + w * 0.11, py = -h / 2 + h * 0.10, pw = w * 0.78, ph = h * 0.60;
+  const pg = ctx.createLinearGradient(px, py, px + pw, py + ph);
+  pg.addColorStop(0, hue); pg.addColorStop(0.5, 'rgba(255,246,232,0.55)'); pg.addColorStop(1, hue);
+  ctx.fillStyle = pg;
+  rr(px, py, pw, ph, 2); ctx.fill();
+  // 照片区里的抽象"应援海"：三颗小光点 + 一道连字符
+  ctx.save();
+  rr(px, py, pw, ph, 2); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath();
+    ctx.arc(px + pw * (0.24 + i * 0.26), py + ph * (0.72 - (i % 2) * 0.12), pw * 0.075, 0, 7);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(48,42,38,0.80)';
+  rr(px + pw * 0.26, py + ph * 0.30, pw * 0.48, ph * 0.13, 1.6); ctx.fill();
+  ctx.restore();
+  // 星芒压在照片区上方
+  ctx.save();
+  ctx.translate(0, py + ph * 0.16); ctx.fillStyle = 'rgba(255,252,244,0.95)';
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + i * Math.PI * 2 / 5, a2 = a + Math.PI / 5;
+    ctx.lineTo(Math.cos(a) * r * 0.20, Math.sin(a) * r * 0.20);
+    ctx.lineTo(Math.cos(a2) * r * 0.088, Math.sin(a2) * r * 0.088);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // 底部印象色色带（成员名靠颜色区分，不印字）
+  ctx.fillStyle = hue;
+  rr(px, py + ph + h * 0.055, pw, h * 0.085, 1.4); ctx.fill();
+  // 全息斜光扫过
+  ctx.save();
+  rr(-w / 2, -h / 2, w, h, 3.2); ctx.clip();
+  const sx = ((game.clock * 0.55) % 1.8 - 0.9) * w;
+  const hg = ctx.createLinearGradient(sx - w * 0.3, -h / 2, sx + w * 0.3, h / 2);
+  hg.addColorStop(0, 'rgba(255,255,255,0)');
+  hg.addColorStop(0.5, 'rgba(255,255,255,0.40)');
+  hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hg; ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(120,108,92,0.55)'; ctx.lineWidth = 0.8;
+  rr(-w / 2, -h / 2, w, h, 3.2); ctx.stroke();
+}
+
+/* Layla：奶油色边境牧羊犬的脑袋 —— 折耳、白流星、黑鼻头、小粉舌。是动物，可以画。 */
+function hjyFDrawLayla(it) {
+  const r = it.r;
+  glowAt('255,225,176', 0, 0, 24, 0.22 + 0.10 * Math.sin(game.clock * 3));
+  // 两只折下来的耳朵（比头深一号的奶油）
+  ctx.fillStyle = '#c9a875';
+  for (const s of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(s * r * 0.62, -r * 0.52);
+    ctx.quadraticCurveTo(s * r * 1.16, -r * 0.30, s * r * 0.86, r * 0.30);
+    ctx.quadraticCurveTo(s * r * 0.58, -r * 0.06, s * r * 0.42, -r * 0.42);
+    ctx.closePath(); ctx.fill();
+  }
+  // 头：奶油色，带顶部光
+  const hg = ctx.createRadialGradient(-r * 0.2, -r * 0.35, r * 0.1, 0, 0, r * 1.05);
+  hg.addColorStop(0, '#fdf0d8'); hg.addColorStop(0.55, '#f0dcb8'); hg.addColorStop(1, '#d8bd93');
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.ellipse(0, -r * 0.04, r * 0.82, r * 0.78, 0, 0, 7); ctx.fill();
+  // 白流星（额前一道）
+  ctx.fillStyle = 'rgba(255,253,248,0.92)';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.10, -r * 0.76);
+  ctx.quadraticCurveTo(r * 0.14, -r * 0.30, -r * 0.02, r * 0.06);
+  ctx.quadraticCurveTo(-r * 0.24, -r * 0.30, -r * 0.10, -r * 0.76);
+  ctx.closePath(); ctx.fill();
+  // 口鼻
+  ctx.fillStyle = '#f7ead4';
+  ctx.beginPath(); ctx.ellipse(0, r * 0.36, r * 0.44, r * 0.32, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#3a3230';
+  ctx.beginPath(); ctx.ellipse(0, r * 0.20, r * 0.15, r * 0.11, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#5a4d45'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(0, r * 0.31); ctx.lineTo(0, r * 0.44); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, r * 0.44, r * 0.16, 0.35, Math.PI - 0.35); ctx.stroke();
+  // 眼睛 + 高光
+  ctx.fillStyle = '#2f2724';
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.ellipse(s * r * 0.32, -r * 0.10, r * 0.115, r * 0.135, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.beginPath(); ctx.arc(s * r * 0.29, -r * 0.15, r * 0.042, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2f2724';
+  }
+  // 小粉舌
+  ctx.fillStyle = '#ff9ec3';
+  ctx.beginPath(); ctx.ellipse(r * 0.06, r * 0.62, r * 0.12, r * 0.16, 0.2, 0, 7); ctx.fill();
+}
+
+/* 便当：掀开一点的盖子 + 白饭 / 煎蛋卷 / 小番茄 / 西兰花 / 海苔，呼应"跟妈妈做了 5 年饭" */
+function hjyFDrawBento(it) {
+  const r = it.r, w = r * 1.9, h = r * 1.34;
+  // 盒身
+  const bg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  bg.addColorStop(0, '#e0576a'); bg.addColorStop(0.5, '#c23a52'); bg.addColorStop(1, '#96253d');
+  ctx.fillStyle = bg;
+  rr(-w / 2, -h / 2, w, h, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,225,0.35)'; ctx.lineWidth = 1;
+  rr(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 3); ctx.stroke();
+  // 食物区（内缩）
+  const ix = -w / 2 + w * 0.09, iy = -h / 2 + h * 0.12, iw = w * 0.82, ih = h * 0.76;
+  ctx.fillStyle = '#2f2a26';
+  rr(ix, iy, iw, ih, 2.5); ctx.fill();
+  // 白饭（一半面积，带米粒）
+  ctx.fillStyle = '#f8f6f0';
+  rr(ix + 1.5, iy + 1.5, iw * 0.46, ih - 3, 2); ctx.fill();
+  ctx.fillStyle = 'rgba(210,208,198,0.85)';
+  for (let i = 0; i < 7; i++) {
+    ctx.fillRect(ix + 3 + (i % 3) * iw * 0.13, iy + 3 + Math.floor(i / 3) * ih * 0.26, 2.2, 1.2);
+  }
+  // 海苔 + 梅干
+  ctx.fillStyle = '#22331f';
+  ctx.fillRect(ix + iw * 0.16, iy + ih * 0.30, iw * 0.14, ih * 0.34);
+  ctx.fillStyle = '#c0392b';
+  ctx.beginPath(); ctx.arc(ix + iw * 0.30, iy + ih * 0.22, r * 0.11, 0, 7); ctx.fill();
+  // 煎蛋卷（Jake 妈妈那道的样子）
+  const eg = ctx.createLinearGradient(0, iy, 0, iy + ih);
+  eg.addColorStop(0, '#ffe08a'); eg.addColorStop(1, '#f0b53f');
+  ctx.fillStyle = eg;
+  rr(ix + iw * 0.50, iy + 1.5, iw * 0.22, ih - 3, 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(180,120,30,0.5)'; ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.moveTo(ix + iw * 0.61, iy + 2); ctx.lineTo(ix + iw * 0.61, iy + ih - 2); ctx.stroke();
+  // 小番茄
+  ctx.fillStyle = '#e2483c';
+  ctx.beginPath(); ctx.arc(ix + iw * 0.80, iy + ih * 0.30, r * 0.15, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.beginPath(); ctx.arc(ix + iw * 0.77, iy + ih * 0.25, r * 0.05, 0, 7); ctx.fill();
+  // 西兰花
+  ctx.fillStyle = '#2e7d54';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.arc(ix + iw * (0.74 + i * 0.06), iy + ih * (0.66 + (i % 2) * 0.08), r * 0.12, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#7bbf8e';
+  ctx.beginPath(); ctx.arc(ix + iw * 0.80, iy + ih * 0.66, r * 0.05, 0, 7); ctx.fill();
+  // 掀开的盖子（斜搭在左上，露出食物）
+  ctx.save();
+  ctx.translate(-w * 0.30, -h * 0.62); ctx.rotate(-0.22);
+  const lg = ctx.createLinearGradient(0, -h * 0.2, 0, h * 0.2);
+  lg.addColorStop(0, '#f07a86'); lg.addColorStop(1, '#b8324a');
+  ctx.fillStyle = lg;
+  rr(-w * 0.34, -h * 0.20, w * 0.68, h * 0.40, 3.5); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,235,238,0.5)'; ctx.lineWidth = 1;
+  rr(-w * 0.28, -h * 0.14, w * 0.56, h * 0.28, 2.5); ctx.stroke();
+  ctx.restore();
+}
+
+/* CD《Given-Taken》：彩虹光盘 + 银色内圈 + 中心标签上一道连字符，
+ * 再加一道随时间扫过的高光。小尺寸下不印字，靠"光盘"这个形就够认。 */
+function hjyFDrawCd(it) {
+  const r = it.r;
+  glowAt('143,233,255', 0, 0, 24, 0.20 + 0.10 * Math.sin(game.clock * 2.6));
+  // 盘面：彩虹渐变
+  const rg = ctx.createLinearGradient(-r, -r, r, r);
+  rg.addColorStop(0, '#8fe9ff'); rg.addColorStop(0.26, '#a97bff');
+  rg.addColorStop(0.50, '#ff8fb8'); rg.addColorStop(0.74, '#ffd76a'); rg.addColorStop(1, '#3ecf8e');
+  ctx.fillStyle = rg;
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.95, 0, 7); ctx.stroke();
+  // 细密同心纹
+  ctx.strokeStyle = 'rgba(20,26,40,0.15)'; ctx.lineWidth = 0.6;
+  for (let i = 1; i <= 4; i++) { ctx.beginPath(); ctx.arc(0, 0, r * (0.44 + i * 0.12), 0, 7); ctx.stroke(); }
+  // 扫过的一道高光
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, 7); ctx.clip();
+  const a = game.clock * 1.1;
+  const hg = ctx.createLinearGradient(Math.cos(a) * -r, Math.sin(a) * -r, Math.cos(a) * r, Math.sin(a) * r);
+  hg.addColorStop(0, 'rgba(255,255,255,0)');
+  hg.addColorStop(0.44, 'rgba(255,255,255,0.55)');
+  hg.addColorStop(0.56, 'rgba(255,255,255,0.55)');
+  hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hg; ctx.fillRect(-r, -r, r * 2, r * 2);
+  ctx.restore();
+  // 中心标签：奶白圆 + 一道连字符 + 主轴孔
+  ctx.fillStyle = '#f6f3ec';
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.40, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,112,100,0.5)'; ctx.lineWidth = 0.7;
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.40, 0, 7); ctx.stroke();
+  ctx.fillStyle = 'rgba(58,52,46,0.85)';
+  rr(-r * 0.22, -r * 0.05, r * 0.44, r * 0.10, 1); ctx.fill();
+  ctx.fillStyle = '#2b3550';
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.10, 0, 7); ctx.fill();
+}
+
+/* 黄牛票：票根形（两侧半圆缺口 + 撕开虚线）+ 刺眼黄底 + 条形码 + 一个红色大叉。
+ * 是"票"，不是任何人 —— 坏东西只能拿追星生活里的麻烦开玩笑，不碰成员和粉丝。 */
+function hjyFDrawScalper(it) {
+  const r = it.r, w = r * 2.05, h = r * 1.22;
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  rr(-w / 2 + 1.5, -h / 2 + 2.2, w, h, 3); ctx.fill();
+  const tg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  tg.addColorStop(0, '#ffe9a8'); tg.addColorStop(0.5, '#f2cf72'); tg.addColorStop(1, '#cfa244');
+  ctx.fillStyle = tg;
+  rr(-w / 2, -h / 2, w, h, 3); ctx.fill();
+  // 两侧半圆缺口
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * w / 2, 0, h * 0.24, 0, 7); ctx.fill(); }
+  ctx.restore();
+  // 条形码：主票区一排粗细不一的竖条
+  ctx.fillStyle = 'rgba(52,40,16,0.88)';
+  let bx = -w * 0.44;
+  for (let i = 0; i < 11 && bx < -w * 0.02; i++) {
+    const bw = 0.9 + (i % 3) * 0.7;
+    ctx.fillRect(bx, -h * 0.30, bw, h * 0.60);
+    bx += bw + 1.6 + (i % 2) * 0.9;
+  }
+  // 撕开虚线
+  ctx.strokeStyle = 'rgba(110,78,16,0.8)'; ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]); ctx.lineDashOffset = -game.clock * 8;
+  ctx.beginPath(); ctx.moveTo(w * 0.08, -h / 2 + 2); ctx.lineTo(w * 0.08, h / 2 - 2); ctx.stroke();
+  ctx.setLineDash([]);
+  // 副券：三行短横线，像"票价 / 座位"那类信息
+  ctx.fillStyle = 'rgba(110,78,16,0.75)';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillRect(w * 0.16, -h * 0.26 + i * h * 0.24, w * (i === 2 ? 0.20 : 0.28), h * 0.09);
+  }
+  // 红色大叉
+  ctx.strokeStyle = 'rgba(198,40,40,0.9)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-w * 0.40, -h * 0.34); ctx.lineTo(w * 0.40, h * 0.34);
+  ctx.moveTo(w * 0.40, -h * 0.34); ctx.lineTo(-w * 0.40, h * 0.34);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(110,78,16,0.6)'; ctx.lineWidth = 0.9;
+  rr(-w / 2, -h / 2, w, h, 3); ctx.stroke();
+}
+
+/* 吉他拨片：经典水滴三角 + 日落渐变 + 磨痕 + 一个连字符刻印（创作 / 吉他担当） */
+function hjyFDrawPick(it) {
+  const r = it.r;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.98);
+  ctx.quadraticCurveTo(-r * 1.02, r * 0.10, -r * 0.62, -r * 0.72);
+  ctx.quadraticCurveTo(0, -r * 1.06, r * 0.62, -r * 0.72);
+  ctx.quadraticCurveTo(r * 1.02, r * 0.10, 0, r * 0.98);
+  ctx.closePath();
+  const pg = ctx.createLinearGradient(-r, -r, r, r);
+  pg.addColorStop(0, '#ffcf6a'); pg.addColorStop(0.42, '#ff9f43');
+  pg.addColorStop(0.75, '#e2603c'); pg.addColorStop(1, '#a8342a');
+  ctx.fillStyle = pg; ctx.fill();
+  ctx.strokeStyle = 'rgba(70,28,18,0.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+  // 边缘亮面 + 磨痕
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.98);
+  ctx.quadraticCurveTo(-r * 1.02, r * 0.10, -r * 0.62, -r * 0.72);
+  ctx.quadraticCurveTo(0, -r * 1.06, r * 0.62, -r * 0.72);
+  ctx.quadraticCurveTo(r * 1.02, r * 0.10, 0, r * 0.98);
+  ctx.closePath(); ctx.clip();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath(); ctx.ellipse(-r * 0.34, -r * 0.30, r * 0.20, r * 0.42, -0.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,210,0.45)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(-r * 0.5, r * 0.30); ctx.lineTo(r * 0.5, r * 0.22); ctx.stroke();
+  ctx.restore();
+  // 刻印的连字符
+  ctx.fillStyle = 'rgba(60,24,16,0.75)';
+  rr(-r * 0.26, -r * 0.06, r * 0.52, r * 0.13, 1.5); ctx.fill();
+}
+
+function hjyFandomDraw(it) {
+  if (it.type === 'card') hjyFDrawCard(it);
+  else if (it.type === 'layla') hjyFDrawLayla(it);
+  else if (it.type === 'bento') hjyFDrawBento(it);
+  else if (it.type === 'cd') hjyFDrawCd(it);
+  else if (it.type === 'pick') hjyFDrawPick(it);
+  else if (it.type === 'scalper') hjyFDrawScalper(it);
+}
+
 /* ---------------- 新增：夜空应援灯海拼出「韩佳韵」（nameglow） ---------------- */
 /* 本节全部为新增，标识符一律 nameglow 前缀，不参与任何玩法计算。
- * 名字不是手画的中文点阵（手画几乎一定糊），而是「字体采样」出来的：
+ * 目标：夜空中闪烁的星星拼出「韩佳韵」—— 不是钻石画，也不是 LED 点阵屏。
+ * 名字仍然靠「字体采样」拿到真实字形，但灯位不再落在网格中心：
  *   1) 离屏画布用 800 字重的系统字体把「韩佳韵」横排画一遍；
- *   2) getImageData 读回像素，按 cell 的网格扫描：格子里 alpha 达标的像素
- *      占比超过 ratio 就在这一格落一盏灯 —— 灯位天然就是真实字形；
- *   3) 灯位只在启动与 resize 时各算一次，存进定长数组；每帧只是把预存的
- *      光点画出来（呼吸靠每帧改 globalAlpha），零对象新建、零渐变新建，
- *      光晕 sprite 走既有 glowSprite 缓存，一次生成、反复 drawImage；
- *   4) 全程 try/catch，且一旦 getImageData 返回的宽高/数据长度明显不对
+ *   2) getImageData 读回每格墨迹覆盖率 cov 和单像素 alpha 图 am；
+ *   3) 撒点而不是排点：cov 达标的格子进候选区，先随机丢掉一部分（留空隙），
+ *      留下的格子在 ±0.72 格内随机取点 —— 抖动幅度超过半格，相邻格的可放区域
+ *      互相重叠，"行列"这件事从原理上就不存在；再用 am 做拒绝采样（点必须真
+ *      落在笔画里）和最小间距松弛（挤掉扎堆）。随机源是格号哈希，同一位置
+ *      每次重算结果完全一致，resize 不洗牌、换机器不变样；
+ *   4) 亮度 b = rand()^2.7 的幂律分布：绝大多数很暗很小，极少数特别亮特别大，
+ *      尺寸跟着亮度走；笔画主体整体比边缘略亮，字的"脊"因此更清楚；
+ *   5) 笔画端点 / 转折 / 交叉处挑 13~20 颗主角星，给四角星芒（一半再带斜芒），
+ *      并在它们之间连 alpha 0.07 的极淡星座连线；
+ *   6) 应援色按 Voronoi 分片（一块一块的观众席），区内留 13% 串色，七色整体
+ *      往灰蓝压 20% 去掉糖果感；
+ *   7) 呼吸分 3 组不同频率不同相位，每颗星还有自己的幅度：暗星几乎熄灭、
+ *      亮星只是轻微闪，另有 17% 稳定背景星完全不闪 —— 有稳的才有深浅；
+ *   8) 星位 / 亮度 / 颜色 / 主角星都存在离屏坐标系里并按网格缓存，四个界面状态
+ *      共用同一片星野；底下那片半透明暗区保留，让灯"坐进"场景；
+ *   9) 仍然全程烘进静态层，每帧只有一次静态 drawImage + 三次小尺寸呼吸层
+ *      drawImage，零对象新建、零渐变新建，性能比改动前更好；
+ *  10) 全程 try/catch，且一旦 getImageData 返回的宽高/数据长度明显不对
  *      （tools/smoke.js 的 Canvas 桩只回 1x1、4 字节）就静默放弃生成，绝不崩。
  * 摆放：在夜空里找一块完整避开「标题 / 缎带副标 / 怎么玩卡片 / 开始按钮 /
  *   历史战绩 / 结算卡片 / 左上退出条与角上松枝 / 右上音效钮 / 左上分数牌 /
  *   右上生命牌 / 右侧连击条 / 月亮 / 大圣诞树与树顶星芒 / 右下胶囊 / 地面村庄」
  *   的矩形，宽度从画面 42% 往下逐档试，优先落在画面高度 10%~27% 那一横带。
- * 观感：每盏灯 = 一小团柔和光晕 + 中心亮点，像远处观众举的应援棒；颜色按
- *   ENHYPEN 应援色系轮换（绿 Jay / 橙 Jake / 蓝 Sunghoon / 粉 Sunoo /
- *   黄 Jungwon / 紫 Ni-ki / 水色官方应援棒，即 PENLIGHT_RGB 那七色），
- *   每盏灯各自呼吸、相位错开，整片名字微微起伏；alpha 压在 0.30~0.70，
- *   远看是「一片灯海隐约拼成三个字」，不是刺眼的霓虹招牌。 */
+ * 观感：远看是「夜空里一片星隐约拼成三个字」，放大看是完全自然散布的星点，
+ *   看不出格子行列；alpha 压在暗区之上，不是刺眼的霓虹招牌。 */
 
 const nameglowCFG = {
   text: '韩佳韵',
   fs: 220,            // 离屏字号（越大采样越细）
   track: 0.12,        // 字与字之间额外留白（em）：把整行压扁一点，天空里才放得下
   cell0: 6,           // 第一遍采样网格（离屏像素）—— 只为量出宽高比，够细即可
-  alpha: 100,         // 单像素算「有墨」的 alpha 门槛
-  ratio: 0.30,        // 强门槛：格内墨迹覆盖率过这条就必亮
-  weak: 0.11,         // 弱门槛（磁贴）：没过强门槛但过这条、且四邻有强格的也亮 —— 专治笔画断裂
-  spK: 0.0109, spMin: 4.2, spMax: 6.8,    // 目标灯间距 = 名字宽 × spK（夹在 min~max）
+  alpha: 110,         // 单像素算「有墨」的 alpha 门槛（拒绝采样就靠它判点在不在笔画里）
+  ratio: 0.30,        // 强门槛：格内墨迹覆盖率过这条算「笔画主体」
+  weak: 0.13,         // 弱门槛：过这条才进候选区。只圈定撒点范围，不再补边缘把笔画填实
+  jit: 0.72,          // 抖动幅度（单位：格）。>0.5 后相邻格的可放区域互相重叠，行列彻底散架
+  tries: 4,           // 每格撒点尝试次数（拒绝采样 + 最小间距松弛）
+  dens: 0.70,         // 覆盖率：候选格里最终只留这么多灯位 —— 笔画里留出暗的间隙
+  mdK: 0.82,          // 相邻两颗星的最小间距 = 格 × mdK（挤掉扎堆，也挤掉残余晶格）
+  spK: 0.0109, spMin: 4.2, spMax: 6.8,    // 撒点格距 = 名字宽 × spK（夹在 min~max）
   cellMin: 5, cellMax: 7,                 // 采样网格允许范围（离屏像素）
   wMax: 0.46, wMin: 0.34, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
   yMin: 0.015, yMax: 0.30, yMax2: 0.46,   // 首选横带 1.5%~30%；放不下再放宽到 46%
   aspectGuess: 3.05,
-  haloK: 0.95,        // 光晕半径 = 灯间距 × haloK（略大于半间距，相邻光晕连成笔画）
-  coreK: 0.17,        // 中心亮点半径 = 灯间距 × coreK
-  twkGroups: 3,       // 呼吸分组数：同组同相位，组间相位错开 → 整片灯海此起彼伏
-  maxLamp: 4200       // 灯数上限（比原来宽得多：抽稀是笔画断裂的元凶，只在极端情况兜底）
+  haloK: 1.05,        // 亮星光晕半径 = 格距 × haloK（暗星按亮度缩到一半以下）
+  coreK: 0.15,        // 中心亮点半径 = 格距 × coreK（同样按亮度缩）
+  bPow: 2.7,          // 亮度分布指数：b = rand()^bPow —— 绝大多数很暗，极少数特别亮
+  bLo: 0.06,          // 最暗一颗也留一点点光，别整片黑掉
+  heroMin: 13,        // 主角星（带四角星芒）数量下限
+  heroMax: 20,        // 上限：再多就成装饰图案了
+  heroGap: 0.15,      // 主角星最小间距 = 墨迹宽 × 这个比例，保证撒在三个字上
+  zoneK: 9,           // 应援色分区数（Voronoi 种子）：一块一块的观众席，不是每颗随机换色
+  speck: 0.13,        // 区内杂色比例：留一点串色更像真实灯海
+  softK: 0.20,        // 七色往灰蓝里压一点，别太糖果
+  stableFrac: 0.17,   // 几乎不闪的背景星比例（有稳的才有层次）
+  twkGroups: 3,       // 呼吸分组数：同组同相位，组间相位错开 → 整片星此起彼伏
+  maxLamp: 2600       // 灯数上限（降密度后本来就在 1200 上下，这里只兜极端情况）
 };
 const nameglow = { lamps: [], n: 0, x0: 0, y0: 0, w: 0, h: 0 };
 const nameglowSprites = [];
-const nameglowCOL = PENLIGHT_RGB.map((c) => 'rgba(' + c + ',1)');
+/* 七色应援色先往暗灰蓝里压一点再用：颜色认得出来，但不再是一颗一颗的糖果碎纸屑 */
+const nameglowSOFT_RGB = PENLIGHT_RGB.map(function (c) {
+  const p = c.split(',');
+  let o = '';
+  for (let i = 0; i < 3; i++) {
+    const v = Math.round(+p[i] * (1 - nameglowCFG.softK) + [95, 105, 125][i] * nameglowCFG.softK);
+    o += (i ? ',' : '') + (v > 255 ? 255 : (v < 0 ? 0 : v));
+  }
+  return o;
+});
+const nameglowCOL = nameglowSOFT_RGB.map(function (c) { return 'rgba(' + c + ',1)'; });
+/* 背景星专用的冷白（第 8 个"颜色"）：字外面那几十颗不该也是五颜六色的应援色 */
+const nameglowAMBER_RGB = '198,214,234';
+nameglowCOL.push('rgba(' + nameglowAMBER_RGB + ',1)');
 /* 静态层：暗区 + 人群暗示 + 全部灯点，一次烘好，每帧只 drawImage 一次 */
 let nameglowLayer = null;
 let nameglowLayerBox = { x: 0, y: 0, w: 0, h: 0 };
@@ -1299,9 +1767,10 @@ function nameglowRnd(x) {
   return s - Math.floor(s);
 }
 
-/* 字体采样：把名字画到离屏画布，按网格量出每格「墨迹覆盖率」，再双门槛决定亮不亮。
- * 强门槛 ratio 保证笔画主体亮；弱门槛 weak + 四邻相接（磁贴/迟滞）把笔画边缘也接上，
- * 于是「韵」的音与匀、 「佳」的亻与圭之间不会断成两截 —— 这正是原来字被读错的原因。 */
+/* 字体采样：把名字画到离屏画布，只量两样东西 —— 每格「墨迹覆盖率」cov 与
+ * 单像素 alpha 图 am。cov 圈定撒点范围（weak 以上进候选、ratio 以上算笔画主体），
+ * am 给后面的拒绝采样判「这个点到底在不在笔画里」。
+ * 这里不再做双门槛迟滞补边缘：那正是把笔画铺成实心墙、一眼像钻石画的根因。 */
 function nameglowSample(fs, cell) {
   const SW = Math.round(fs * 4.4), SH = Math.round(fs * 1.9);
   let sc = null, sx = null, img = null;
@@ -1345,19 +1814,17 @@ function nameglowSample(fs, cell) {
       cov[gy * gw + gx] = tot > 0 ? ink / tot : 0;
     }
   }
-  const strong = new Uint8Array(nCell);
+  // 强门槛格 = 笔画主体：用来量字形外框（宽高比）和挑主角星。
+  // 弱门槛不再靠"四邻有强格就补亮"把边缘糊满 —— 那正是把字铺成实心墙的根因，
+  // 现在 weak 只用来圈定撒点范围，空隙是故意留的。
   const mark = new Uint8Array(nCell);
-  for (let i = 0; i < nCell; i++) if (cov[i] > nameglowCFG.ratio) { strong[i] = 1; mark[i] = 1; }
-  if (nameglowCFG.weak > 0) {
-    for (let gy = 0; gy < gh; gy++) {
-      for (let gx = 0; gx < gw; gx++) {
-        const i = gy * gw + gx;
-        if (strong[i] || cov[i] <= nameglowCFG.weak) continue;
-        const nb = (gx + 1 < gw ? strong[i + 1] : 0) + (gx > 0 ? strong[i - 1] : 0) +
-                   (gy + 1 < gh ? strong[i + gw] : 0) + (gy > 0 ? strong[i - gw] : 0);
-        if (nb >= 1) mark[i] = 1;
-      }
-    }
+  for (let i = 0; i < nCell; i++) if (cov[i] > nameglowCFG.ratio) mark[i] = 1;
+  // 单像素 alpha 图留着：撒点时要拿它做拒绝采样（点必须真落在笔画里），
+  // 所以这里只多存一份 0.4MB 的 Uint8Array，换来「位置不受网格摆布」的能力。
+  const am = new Uint8Array(SW * SH);
+  for (let py = 0; py < SH; py++) {
+    const row = py * SW * 4, arow = py * SW;
+    for (let px = 0; px < SW; px++) am[arow + px] = d[row + px * 4 + 3];
   }
   const cells = [];
   let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
@@ -1373,7 +1840,8 @@ function nameglowSample(fs, cell) {
     }
   }
   if (cells.length < 120 || maxX <= minX || maxY <= minY) return null;
-  return { cells: cells, mark: mark, gw: gw, gh: gh, cell: cell,
+  return { cells: cells, mark: mark, cov: cov, am: am, SW: SW, SH: SH,
+           gw: gw, gh: gh, cell: cell,
            minX: minX, minY: minY, inkW: maxX - minX, inkH: maxY - minY };
 }
 
@@ -1383,6 +1851,177 @@ function nameglowEdge(smp, gx, gy) {
   const at = (x, y) => (x >= 0 && y >= 0 && x < gw && y < gh) ? mark[y * gw + x] : 0;
   const n4 = at(gx + 1, gy) + at(gx - 1, gy) + at(gx, gy - 1) + at(gx, gy + 1);
   return n4 <= 1;
+}
+
+/* 格子的笔画拓扑：3=端点 2=交叉/打结 1=直角转折 0=普通笔画段。
+ * 主角星（带星芒的那几颗）就挑在这些地方 —— 字形的骨架点。 */
+function nameglowTopo(smp, gx, gy) {
+  if (nameglowEdge(smp, gx, gy)) return 3;
+  const gw = smp.gw, gh = smp.gh, mark = smp.mark;
+  const at = (x, y) => (x >= 0 && y >= 0 && x < gw && y < gh) ? mark[y * gw + x] : 0;
+  const r = at(gx + 1, gy), l = at(gx - 1, gy), u = at(gx, gy - 1), dn = at(gx, gy + 1);
+  if (r + l + u + dn >= 3) return 2;
+  if ((r + l) === 1 && (u + dn) === 1) return 1;
+  return 0;
+}
+
+/* 打散晶格（这一节最关键的一步）。不再「一格一盏灯摆在格心」，而是：
+ *   1) cov > weak 的格子进候选区，先按 dens 随机丢掉一部分 —— 笔画里留出暗的间隙；
+ *   2) 留下的格子在 ±jit 格内随机取点。jit=0.72 > 0.5，相邻格的可放区域互相重叠，
+ *      「行列」这件事从原理上就不存在了，不是靠事后加噪糊过去的；
+ *   3) 用单像素 alpha 图做拒绝采样：点必须真落在笔画墨迹里，否则换个抖动再试；
+ *   4) 最小间距松弛挤掉扎堆，让星与星之间是自然疏密而不是等距。
+ * 随机源是 nameglowRnd(格号)：同一个位置每次重算结果完全一致，resize 不洗牌、
+ * 换机器也不变样。撒出来的星位连同亮度 / 颜色 / 主角星标记都存在离屏坐标系里，
+ * 四个界面状态共用同一片星野，只是搬到屏幕上的位置不同。 */
+function nameglowScatter(smp) {
+  const cfg = nameglowCFG;
+  const gw = smp.gw, gh = smp.gh, cell = smp.cell;
+  const cov = smp.cov, am = smp.am, SW = smp.SW, SH = smp.SH;
+  const jit = cell * cfg.jit, md2 = cell * cfg.mdK * (cell * cfg.mdK);
+  const occ = new Array(gw * gh);
+  const pts = [];
+  // 应援色分区：先撒几个 Voronoi 种子，每颗星取最近种子的颜色 —— 一块一块的观众席
+  const zones = [];
+  for (let i = 0; i < cfg.zoneK; i++) {
+    zones.push([smp.minX + smp.inkW * nameglowRnd(i * 7.31 + 11.7),
+                smp.minY + smp.inkH * nameglowRnd(i * 7.31 + 63.2),
+                (i * 3 + 1) % 7]);
+  }
+  for (let gy = 0; gy < gh; gy++) {
+    for (let gx = 0; gx < gw; gx++) {
+      const id = gy * gw + gx;
+      const cv = cov[id];
+      if (cv <= cfg.weak) continue;
+      const s = id * 2.117 + 5.9;
+      if (nameglowRnd(s + 3.7) > cfg.dens) continue;      // 不填满：靠星团疏密读字
+      const cx = (gx + 0.5) * cell, cy = (gy + 0.5) * cell;
+      let px = -1, py = -1;
+      for (let a = 0; a < cfg.tries; a++) {
+        const q = s + a * 17.31;
+        const qx = cx + (nameglowRnd(q + 31.3) - 0.5) * 2 * jit;
+        const qy = cy + (nameglowRnd(q + 57.1) - 0.5) * 2 * jit;
+        const ix = qx | 0, iy = qy | 0;
+        if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) continue;
+        if (am[iy * SW + ix] <= cfg.alpha) continue;      // 拒绝：这点不在笔画里
+        let ok = true;
+        for (let dy = -1; dy <= 1 && ok; dy++) {
+          const yy = gy + dy;
+          if (yy < 0 || yy >= gh) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = gx + dx;
+            if (xx < 0 || xx >= gw) continue;
+            const arr = occ[yy * gw + xx];
+            if (!arr) continue;
+            for (let i = 0; i < arr.length; i++) {
+              const ex = arr[i][0] - qx, ey = arr[i][1] - qy;
+              if (ex * ex + ey * ey < md2) { ok = false; break; }
+            }
+            if (!ok) break;
+          }
+        }
+        if (!ok) continue;
+        px = qx; py = qy; break;
+      }
+      if (px < 0) {
+        // 几次都没挤进去：笔画主体宁可回到格心附近（仍带小抖动，绝不落回格点），
+        // 也不能让笔画断掉；边缘格就干脆放弃 —— 空隙本来就是要留的。
+        if (cv <= cfg.ratio) continue;
+        const qx = cx + (nameglowRnd(s + 913.7) - 0.5) * cell * 0.55;
+        const qy = cy + (nameglowRnd(s + 147.3) - 0.5) * cell * 0.55;
+        const ix = qx | 0, iy = qy | 0;
+        if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) continue;
+        if (am[iy * SW + ix] <= cfg.alpha) continue;
+        px = qx; py = qy;
+      }
+      const oi = ((py / cell) | 0) * gw + ((px / cell) | 0);
+      if (oi >= 0 && oi < occ.length) { if (!occ[oi]) occ[oi] = []; occ[oi].push([px, py]); }
+      // 亮度：幂律分布。绝大多数很小很暗（接近背景），极少数特别亮；
+      // 笔画主体（cov 高）整体略亮一点，边缘略暗 —— 字的"脊"因此更清楚。
+      let b = Math.pow(nameglowRnd(s + 5.31), cfg.bPow) * (0.68 + 0.46 * (cv > 1 ? 1 : cv));
+      if (b > 1) b = 1;
+      b = cfg.bLo + (1 - cfg.bLo) * b;
+      let zi = 0, zd = 1e18;
+      for (let i = 0; i < zones.length; i++) {
+        const zx = zones[i][0] - px, zy = zones[i][1] - py, dd = zx * zx + zy * zy;
+        if (dd < zd) { zd = dd; zi = i; }
+      }
+      let ci = zones[zi][2];
+      if (nameglowRnd(s + 23.9) < cfg.speck) ci = (ci + 1 + ((nameglowRnd(s + 44.5) * 6) | 0)) % 7;
+      pts.push({
+        x: px, y: py, b: b, ci: ci, hero: 0,
+        g: nameglowRnd(s + 60.7) < cfg.stableFrac ? -1
+           : ((nameglowRnd(s + 71.3) * cfg.twkGroups) | 0) % cfg.twkGroups,
+        amp: 0.55 + 0.45 * nameglowRnd(s + 83.1)
+      });
+    }
+  }
+  nameglowHeroPick(smp, pts, zones);
+  return pts;
+}
+
+/* 主角星：在笔画端点 / 转折 / 交叉处挑 13~20 颗，给它们四角星芒。
+ * 这些是人眼能"抓住"的锚点，也是星座感的来源 —— 数量必须克制。
+ * 优先把已经撒出来的星就地升级（不额外加灯），附近实在没有星才补一颗。 */
+function nameglowHeroPick(smp, pts, zones) {
+  const cfg = nameglowCFG;
+  const cand = [];
+  for (let gy = 1; gy < smp.gh - 1; gy++) {
+    for (let gx = 1; gx < smp.gw - 1; gx++) {
+      const k = nameglowTopo(smp, gx, gy);
+      if (!k) continue;
+      const id = gy * smp.gw + gx;
+      cand.push({ x: (gx + 0.5) * smp.cell, y: (gy + 0.5) * smp.cell,
+                  w: k * 10 + nameglowRnd(id * 1.713 + 7.7) });
+    }
+  }
+  cand.sort(function (a, b) { return (b.w - a.w) || (a.x - b.x) || (a.y - b.y); });
+  const gap2 = smp.inkW * cfg.heroGap * (smp.inkW * cfg.heroGap);
+  const picked = [];
+  for (let round = 0; round < 2; round++) {
+    const g2 = round === 0 ? gap2 : gap2 * 0.42;
+    for (let i = 0; i < cand.length && picked.length < cfg.heroMax; i++) {
+      const c = cand[i];
+      let ok = true;
+      for (let j = 0; j < picked.length; j++) {
+        const dx = picked[j].x - c.x, dy = picked[j].y - c.y;
+        if (dx * dx + dy * dy < g2) { ok = false; break; }
+      }
+      if (ok) picked.push(c);
+    }
+    if (picked.length >= cfg.heroMin) break;
+  }
+  const near2 = (smp.cell * 2.4) * (smp.cell * 2.4);
+  for (let i = 0; i < picked.length; i++) {
+    const c = picked[i];
+    let bi = -1, bd = 1e18;
+    for (let j = 0; j < pts.length; j++) {
+      const p = pts[j];
+      if (p.hero) continue;
+      const dx = p.x - c.x, dy = p.y - c.y, dd = dx * dx + dy * dy;
+      if (dd < bd) { bd = dd; bi = j; }
+    }
+    const gi = i % cfg.twkGroups;
+    if (bi >= 0 && bd < near2) {
+      const p = pts[bi];
+      p.hero = 1;
+      if (p.b < 0.74) p.b = 0.74 + 0.26 * nameglowRnd(p.x * 3.1 + p.y * 7.7);
+      if (p.g < 0) p.g = gi;                 // 主角星都要参与呼吸，别当稳定背景星
+    } else if (bi >= 0) {
+      pts.push({ x: c.x, y: c.y, b: 0.88, ci: pts[bi].ci, hero: 1, g: gi, amp: 0.8 });
+    }
+  }
+  return picked.length;
+}
+
+/* 星野按网格尺寸缓存：跟画面大小无关，四个状态、每次 resize 都是同一片星 */
+const nameglowStarCache = {};
+function nameglowStars(smp) {
+  const key = smp.cell + '|' + smp.gw;
+  if (nameglowStarCache[key]) return nameglowStarCache[key];
+  const p = nameglowScatter(smp);
+  if (p && p.length > 60) nameglowStarCache[key] = p;
+  return p;
 }
 
 function nameglowHit(b, x0, y0, w, h) {
@@ -1561,23 +2200,49 @@ function nameglowBuild(state) {
     const sp = smp.cell * k;
     if (!(sp > 1) || !(k > 0)) return;
 
-    // 灯点半径跟着灯间距一起缩：网格密了、点还大就会把笔画糊成一团（和"太稀"相反的翻车方式）
-    const hsBase = clamp(sp * nameglowCFG.haloK, 2.2, 6.4);
-    const rBase = clamp(sp * nameglowCFG.coreK, 0.5, 1.15);
-    const cells = smp.cells, list = [];
-    for (let i = 0; i < cells.length; i++) {
-      const cl = cells[i];
-      const t = cl.gx * 31.71 + cl.gy * 17.37;
-      const ci = (Math.floor(cl.gx / 2) + Math.floor(cl.gy / 2) + Math.floor(nameglowRnd(t + 21.7) * 2.2)) % 7;
-      const edge = nameglowEdge(smp, cl.gx, cl.gy);
+    // 星野：撒点 / 亮度 / 颜色 / 主角星都在离屏坐标系里算好并按网格缓存，
+    // 这里只做一次线性映射搬到屏幕上 —— 换状态、换窗口都是同一片星，不会重新洗牌。
+    const stars = nameglowStars(smp);
+    if (!stars || !stars.length) return;
+    // 半径跟着灯间距一起缩：网格密了、点还大就会把笔画糊成一团（和"太稀"相反的翻车方式）
+    const hsBase = clamp(sp * nameglowCFG.haloK, 2.0, 7.2);
+    const rBase = clamp(sp * nameglowCFG.coreK, 0.42, 1.1);
+    const list = [];
+    for (let i = 0; i < stars.length; i++) {
+      const st = stars[i], b = st.b, hb = st.hero ? 1.5 : 1;
       list.push({
-        x: best.x0 + (cl.x - smp.minX) * k + (nameglowRnd(t) - 0.5) * sp * 0.14,
-        y: best.y0 + (cl.y - smp.minY) * k + (nameglowRnd(t + 91.3) - 0.5) * sp * 0.14,
-        ci: ci,
-        hs: hsBase * (0.86 + 0.26 * nameglowRnd(t + 3.13)),
-        r: rBase * (edge ? 1.18 : 1) * (0.85 + 0.30 * nameglowRnd(t + 7.11)),
-        lit: edge ? 1 : 0.86,
-        g: Math.floor(nameglowRnd(t + 60.7) * nameglowCFG.twkGroups) % nameglowCFG.twkGroups
+        x: best.x0 + (st.x - smp.minX) * k,
+        y: best.y0 + (st.y - smp.minY) * k,
+        ci: st.ci,
+        hero: st.hero,
+        b: b,
+        // 尺寸跟着亮度走：暗星只有 1px 上下的点，亮星才有像样的核心 + 大光晕
+        hs: hsBase * (0.48 + 1.00 * b * b) * hb,
+        r: rBase * (0.38 + 1.35 * b * b) * hb,
+        lit: 0.26 + 0.62 * b,
+        // 呼吸幅度：暗星可以几乎熄灭再回来，亮星只是轻微闪
+        tw: st.g < 0 ? 0 : (0.15 + 0.33 * (1 - b)) * st.amp,
+        g: st.g
+      });
+    }
+    // 暗区里再撒几十颗「不属于字」的背景星：真实夜空不会只在笔画上有星。
+    // 有了这层"别处也稀稀拉拉有星"，字才像是从同一片星野里"密"出来的，
+    // 而不是贴上去的一个图案。它们一律冷白色、很暗，绝不跟七色应援区抢戏。
+    const amb = Math.round(clamp(best.w * 0.13, 30, 72));
+    for (let i = 0; i < amb; i++) {
+      const s = 7013.7 + i * 3.771;
+      const ax = best.x0 + (nameglowRnd(s) * 1.5 - 0.25) * best.w;
+      const ay = best.y0 + (nameglowRnd(s + 13.3) * 1.9 - 0.45) * best.h;
+      if (ax < 6 || ax > W - 6 || ay < 4 || ay > H * 0.60) continue;
+      const b = 0.04 + 0.22 * Math.pow(nameglowRnd(s + 41.7), 2.3);
+      list.push({
+        x: ax, y: ay, ci: nameglowRnd(s + 61.3) < 0.78 ? 7 : ((nameglowRnd(s + 77.1) * 7) | 0) % 7,
+        hero: 0, b: b,
+        hs: hsBase * (0.42 + 0.70 * b),
+        r: rBase * (0.34 + 0.70 * b * b),
+        lit: 0.10 + 0.34 * b,
+        tw: nameglowRnd(s + 91.7) < 0.45 ? 0 : (0.10 + 0.22 * (1 - b)) * (0.6 + 0.4 * nameglowRnd(s + 103.1)),
+        g: nameglowRnd(s + 91.7) < 0.45 ? -1 : ((nameglowRnd(s + 111.3) * nameglowCFG.twkGroups) | 0) % nameglowCFG.twkGroups
       });
     }
     let lamps = list;
@@ -1622,7 +2287,85 @@ function nameglowSoft(g, x, y, rx, ry, rgb, a0) {
   g.restore();
 }
 
-/* 一次性烘静态层：底下那片半透明暗区 + 极淡的人群暗示 + 全部灯点。
+/* 一道软光条：把径向渐变压扁成细长椭圆，用来画主角星的星芒。
+ * 和 nameglowSoft 同一套路子 —— 天生没有硬边，不需要 blur 滤镜。 */
+function nameglowRay(g, x, y, len, wid, rgb, a, ang) {
+  if (!(len > 0) || !(wid > 0) || !(a > 0.004)) return;
+  g.save();
+  g.translate(x, y);
+  if (ang) g.rotate(ang);
+  g.scale(1, wid / len);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, len);
+  rg.addColorStop(0, 'rgba(' + rgb + ',' + a.toFixed(3) + ')');
+  rg.addColorStop(0.26, 'rgba(' + rgb + ',' + (a * 0.40).toFixed(3) + ')');
+  rg.addColorStop(0.62, 'rgba(' + rgb + ',' + (a * 0.10).toFixed(3) + ')');
+  rg.addColorStop(1, 'rgba(' + rgb + ',0)');
+  g.fillStyle = rg;
+  g.beginPath(); g.arc(0, 0, len, 0, 7); g.fill();
+  g.restore();
+}
+
+/* 主角星：四角星芒（十字光芒，一半再带一对斜芒）+ 一颗偏白的亮核。
+ * 普通星只有点和晕，这几颗要一眼就被抓住。 */
+function nameglowFlare(g, p, k) {
+  const rgb = nameglowSOFT_RGB[p.ci];
+  const L = p.hs * 4.4, L2 = p.hs * 3.3, Wd = Math.max(0.9, p.r * 0.9);
+  nameglowRay(g, p.x, p.y, L, Wd, rgb, 0.50 * k, 0);
+  nameglowRay(g, p.x, p.y, L2, Wd * 0.85, rgb, 0.44 * k, Math.PI / 2);
+  if (nameglowRnd(p.x * 1.7 + p.y * 5.3 + 8.9) < 0.5) {   // 斜芒只给一半的主角星，全带就成装饰图案了
+    nameglowRay(g, p.x, p.y, L * 0.42, Wd * 0.7, rgb, 0.22 * k, Math.PI / 4);
+    nameglowRay(g, p.x, p.y, L * 0.42, Wd * 0.7, rgb, 0.22 * k, -Math.PI / 4);
+  }
+  g.globalAlpha = clamp(0.72 * k, 0, 1);
+  g.fillStyle = 'rgba(226,238,252,1)';
+  g.beginPath(); g.arc(p.x, p.y, Math.max(0.7, p.r * 1.05), 0, 7); g.fill();
+}
+
+/* 静态层要留出的边距：主角星的星芒比灯珠本身长得多，不一起算就会被切掉一角 */
+function nameglowFlareMargin(lamps, hsBase) {
+  let mg = hsBase + 6;
+  for (let i = 0; i < lamps.length; i++) {
+    const p = lamps[i];
+    const e = (p.hero ? p.hs * 4.7 : p.hs) + 4;
+    if (e > mg) mg = e;
+  }
+  return mg;
+}
+
+/* 主角星之间连极淡的线：像星座连线，帮眼睛把"一片星"读成"一个字"。
+ * 两头用渐变淡出，alpha 压在 0.09 以下 —— 绝不能变成描边。 */
+function nameglowLinks(g, lamps, w) {
+  const hs = [];
+  for (let i = 0; i < lamps.length; i++) if (lamps[i].hero) hs.push(lamps[i]);
+  const lo = w * 0.05, hi = w * 0.24;
+  const lo2 = lo * lo, hi2 = hi * hi;
+  const used = {};
+  let n = 0;
+  g.lineWidth = 0.8;
+  for (let i = 0; i < hs.length && n < 11; i++) {
+    let bi = -1, bd = 1e18;
+    for (let j = 0; j < hs.length; j++) {
+      if (i === j) continue;
+      const dx = hs[j].x - hs[i].x, dy = hs[j].y - hs[i].y, dd = dx * dx + dy * dy;
+      if (dd < lo2 || dd > hi2 || dd >= bd) continue;
+      bd = dd; bi = j;
+    }
+    if (bi < 0) continue;
+    const key = (i < bi ? i : bi) * 1000 + (i < bi ? bi : i);
+    if (used[key]) continue;
+    used[key] = 1; n++;
+    const a = hs[i], b2 = hs[bi];
+    const lg = g.createLinearGradient(a.x, a.y, b2.x, b2.y);
+    lg.addColorStop(0, 'rgba(176,206,240,0)');
+    lg.addColorStop(0.22, 'rgba(176,206,240,0.072)');
+    lg.addColorStop(0.78, 'rgba(176,206,240,0.072)');
+    lg.addColorStop(1, 'rgba(176,206,240,0)');
+    g.strokeStyle = lg;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b2.x, b2.y); g.stroke();
+  }
+}
+
+/* 一次性烘静态层：底下那片半透明暗区 + 极淡的人群暗示 + 全部星点。
  * 之后每帧只是把这张图 drawImage 出来，笔画再密也不会拖慢游戏。 */
 function nameglowBake(lamps, best, hsBase, res) {
   const w = best.w, h = best.h;
@@ -1645,7 +2388,7 @@ function nameglowBake(lamps, best, hsBase, res) {
     if (b.x + b.rx > bX) bX = b.x + b.rx;
     if (b.y + b.ry > bY) bY = b.y + b.ry;
   }
-  const mg = hsBase + 6;
+  const mg = nameglowFlareMargin(lamps, hsBase);
   bx = Math.min(bx, best.x0 - mg); by = Math.min(by, best.y0 - mg);
   bX = Math.max(bX, best.x0 + w + mg); bY = Math.max(bY, best.y0 + h + mg);
   bx = Math.max(0, Math.floor(bx)); by = Math.max(0, Math.floor(by));
@@ -1663,7 +2406,7 @@ function nameglowBake(lamps, best, hsBase, res) {
 
   // 1) 半透明深色区域：夜空本体是 #04101c，所以暗区要明显更深一档才读得出来；
   //    一串柔和椭圆互相叠加，边缘靠渐变自然淡出，天生没有可见边框
-  for (const b of blobs) nameglowSoft(g, b.x, b.y, b.rx, b.ry, '1,5,12', 0.27);
+  for (const b of blobs) nameglowSoft(g, b.x, b.y, b.rx, b.ry, '1,5,12', 0.30);
   // 2) 极淡的人群暗示：暗区下缘一排更暗的小软包，像远处观众举着的头；克制到不抢字
   const crowdY = best.y0 + h * 1.00;
   const nc = Math.max(12, Math.round(w / 10));
@@ -1674,45 +2417,87 @@ function nameglowBake(lamps, best, hsBase, res) {
     const hr = h * (0.040 + 0.030 * nameglowRnd(i * 2.3));
     nameglowSoft(g, hx, hy, hr, hr * 1.25, '0,3,8', 0.42);
   }
-  // 3) 灯点：光晕 + 中心亮点，加色叠在暗区里 —— 明暗对比让字更清楚，也整片"坐"进场景
-  for (let i = 0; i < 7; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(PENLIGHT_RGB[i], 24);
+  // 3) 极淡的星云雾：真实夜空里"一片星"之所以在远处也读得出形状，是因为密处
+  //    的天空本身就比别处亮一点点。这层雾摊得比星距宽得多、单颗几乎为零，
+  //    叠出来只剩大尺度的疏密 —— 正常距离字立刻读得出来，放大看仍是一颗一颗
+  //    清晰的星，不会变成一团糊。（要是雾摊得跟星距一样小，就会糊成毛玻璃。）
+  g.globalCompositeOperation = 'lighter';
+  const mistR = hsBase * 5.0;
+  for (let i = 0; i < lamps.length; i += 3) {
+    const p = lamps[i];
+    nameglowSoft(g, p.x, p.y, mistR, mistR, '118,158,214', 0.0060);
+  }
+  // 4) 星点：光晕 + 中心亮点。亮度是幂律分布的 —— 一眼看过去
+  //    是"一片星，其中几颗特别扎眼"，而不是一墙等大的灯珠。
+  for (let i = 0; i < 8; i++) if (!nameglowSprites[i]) nameglowSprites[i] = glowSprite(i < 7 ? nameglowSOFT_RGB[i] : nameglowAMBER_RGB, 24);
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < lamps.length; i++) {
     const p = lamps[i];
-    g.globalAlpha = 0.46 * p.lit;
+    g.globalAlpha = clamp(p.lit * (0.44 + 0.46 * p.b), 0, 1);
     g.drawImage(nameglowSprites[p.ci], p.x - p.hs, p.y - p.hs, p.hs * 2, p.hs * 2);
-    g.globalAlpha = 0.64 * p.lit;
+    g.globalAlpha = clamp(p.lit, 0, 1);
     g.fillStyle = nameglowCOL[p.ci];
     g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
   }
+  // 5) 主角星的星芒 + 极淡的星座连线，同样烘进静态层（一次性的，每帧不重复算）
+  for (let i = 0; i < lamps.length; i++) if (lamps[i].hero) nameglowFlare(g, lamps[i], 1);
+  nameglowLinks(g, lamps, w);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
   res.layer = cv2;
   res.box = { x: bx, y: by, w: cw, h: chh };
 
-  // 4) 呼吸层：亮点按相位分几组各烘一张，每帧只做 drawImage + 改 alpha，零对象零渐变新建
+  // 6) 呼吸层：亮点按相位分几组各烘一张，每帧只做 drawImage + 改 alpha，零对象零渐变新建。
+  //    每颗星的呼吸幅度烘在自己的那一点上（暗星几乎熄灭、亮星只是轻微闪），
+  //    还有一小撮稳定背景星根本不进这一层 —— 有稳的才有深浅。
+  //    这几张只圈住星点本身（星芒留在静态层里不跟着放大，真实照片上的衍射芒
+  //    本来就不呼吸），面积只有静态层的一半多一点：组数即使加到和原来一样，
+  //    每帧总填充量也比改动前低。
   res.twk.length = 0;
-  for (let gi = 0; gi < nameglowCFG.twkGroups; gi++) {
-    const cv3 = document.createElement('canvas');
-    cv3.width = cv2.width; cv3.height = cv2.height;
-    const g3 = cv3.getContext ? cv3.getContext('2d') : null;
-    if (!g3) { nameglowTwk.length = 0; break; }
-    g3.setTransform(DPR, 0, 0, DPR, 0, 0);
-    g3.translate(-bx, -by);
-    g3.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < lamps.length; i++) {
-      const p = lamps[i];
-      if (p.g !== gi) continue;
-      g3.globalAlpha = 0.42 * p.lit;
-      g3.fillStyle = nameglowCOL[p.ci];
-      g3.beginPath(); g3.arc(p.x, p.y, p.r * 1.35, 0, 7); g3.fill();
+  let lx0 = 1e9, ly0 = 1e9, lx1 = -1e9, ly1 = -1e9;
+  for (let i = 0; i < lamps.length; i++) {
+    const p = lamps[i];
+    const rr = p.hs + 3;
+    if (p.x - rr < lx0) lx0 = p.x - rr;
+    if (p.y - rr < ly0) ly0 = p.y - rr;
+    if (p.x + rr > lx1) lx1 = p.x + rr;
+    if (p.y + rr > ly1) ly1 = p.y + rr;
+  }
+  const tm = 2;
+  const tx0 = Math.max(0, Math.floor(lx0 - tm)), ty0 = Math.max(0, Math.floor(ly0 - tm));
+  const tx1 = Math.min(W, Math.ceil(lx1 + tm)), ty1 = Math.min(H, Math.ceil(ly1 + tm));
+  const tw2 = tx1 - tx0, th2 = ty1 - ty0;
+  if (tw2 > 4 && th2 > 4) {
+    for (let gi = 0; gi < nameglowCFG.twkGroups; gi++) {
+      const cv3 = document.createElement('canvas');
+      cv3.width = Math.max(1, Math.floor(tw2 * DPR));
+      cv3.height = Math.max(1, Math.floor(th2 * DPR));
+      const g3 = cv3.getContext ? cv3.getContext('2d') : null;
+      if (!g3) { nameglowTwk.length = 0; break; }
+      g3.setTransform(DPR, 0, 0, DPR, 0, 0);
+      g3.translate(-tx0, -ty0);
+      g3.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < lamps.length; i++) {
+        const p = lamps[i];
+        if (p.g !== gi || !(p.tw > 0)) continue;
+        g3.globalAlpha = clamp(p.tw, 0, 1);
+        if (p.hero) {
+          // 主角星：呼吸时把光晕撑开一点；星芒留在静态层里不动（真实照片上的
+          // 衍射芒本来就不跟着闪），所以这张图不必把芒的长度圈进来。
+          g3.drawImage(nameglowSprites[p.ci], p.x - p.hs * 1.5, p.y - p.hs * 1.5, p.hs * 3, p.hs * 3);
+          g3.globalAlpha = clamp(p.tw * 1.5, 0, 1);
+        }
+        g3.fillStyle = nameglowCOL[p.ci];
+        g3.beginPath(); g3.arc(p.x, p.y, p.r * 1.5, 0, 7); g3.fill();
+      }
+      g3.globalAlpha = 1;
+      res.twk.push({
+        cv: cv3,
+        bx: tx0, by: ty0, bw: tw2, bh: th2,
+        ph: nameglowRnd(gi * 17.3 + 2.1) * 6.283,
+        br: 0.42 + 0.95 * nameglowRnd(gi * 7.1 + 0.9)
+      });
     }
-    g3.globalAlpha = 1;
-    res.twk.push({
-      cv: cv3,
-      ph: nameglowRnd(gi * 17.3 + 2.1) * 6.283,
-      br: 0.50 + 0.46 * nameglowRnd(gi * 7.1 + 0.9)
-    });
   }
 }
 
@@ -1731,8 +2516,8 @@ function nameglowDraw() {
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < nameglowTwk.length; i++) {
     const t = nameglowTwk[i];
-    ctx.globalAlpha = 0.20 + 0.34 * (0.5 + 0.5 * Math.sin(ck * t.br + t.ph));
-    ctx.drawImage(t.cv, b.x, b.y, b.w, b.h);
+    ctx.globalAlpha = 0.05 + 0.68 * (0.5 + 0.5 * Math.sin(ck * t.br + t.ph));
+    ctx.drawImage(t.cv, t.bx, t.by, t.bw, t.bh);
   }
   ctx.restore();
 }
@@ -2225,9 +3010,11 @@ function startGame() {
   game.newRecord = false; game.shakeT = 0; game.flashA = 0;
   game.items.length = 0; game.particles.length = 0; game.pops.length = 0;
   rpSpawnedThisGame = false; rpGotThisGame = 0; rpAwaitTicket = false;
-  rp520Earned = false; rp520Caught = false; rp520DropTimer = 0;   // 520 分触发复位
+  rp520Earned = false; rp520Caught = false;                       // 520 直接开奖：复位
+  rp520Opening = false; rp520OpenT = 0; rp520Gift = null;
   rpFx.length = 0; heartPopFx.length = 0;
   penlightSpawnedThisGame = 0; penlightFx.length = 0; hjySeaFx.length = 0;   // hjy 彩蛋：应援棒 / 灯海复位
+  hjySpawnedThisGame = 0; hjyCardSpawned = false;                            // hjy 彩蛋：追星向掉落物复位（小卡每局必出一张）
   game.banner = { text: '第 1 关！', t: 0, dur: 1.6 };
   game.speedMul = 1; game.speedTarget = 1;
   powers.magnet = 0; powers.speed = 0; powers.shield = 0; powers.dbl = 0;
@@ -2270,7 +3057,25 @@ function update(dt) {
   hjySeaUpdate(dt);     // hjy 彩蛋：七色应援灯海
   if (rpAwaitTicket && (typeof RP === 'undefined' || !RP.isOpen || !RP.isOpen())) {
     rpAwaitTicket = false;
-    if (game.state === 'paused') game.state = 'playing';   // 玩家关掉兑奖券后自动继续
+    if (game.state === 'paused') {
+      game.state = 'playing';   // 玩家关掉兑奖券后自动继续
+      rp520ResumeBuffer();      // 顺手清掉头顶那一段在飞物 + 缓一下再生成，不砸脸
+    }
+  }
+
+  // ---- 520 开奖仪式：横幅与上行铃音先响一秒，礼盒悬在画面正中，玩法完全停手 ----
+  // 位置很关键：在 state 判断之前、game.time 累加之前。这一秒里不推进关卡、不生成、
+  // 不下落、不碰撞、雪橇不动、分数不变 —— 复用的就是页面已有的"这一帧不推进玩法"
+  // 那条边界，没有新造暂停机制。只有横幅和氛围动画还在走（game.clock 无条件累加）。
+  if (rp520Opening) {
+    rp520OpenT += dt;
+    if (rp520Gift) rp520Gift.rot = Math.sin(game.clock * 2.6) * 0.15;
+    if (game.banner) {
+      game.banner.t += dt;
+      if (game.banner.t > game.banner.dur) game.banner = null;
+    }
+    if (rp520OpenT >= RP520_CEREMONY) rp520OpenNow();
+    return;
   }
 
   if (game.state !== 'playing') return;
@@ -2344,6 +3149,7 @@ function update(dt) {
 
     // ---- 礼盒：独立运动（慢落 + 摆动 + 拖尾 + 错过淡出），走自己的碰撞判定后 continue，绝不进主逻辑 ----
     if (it.kind === 'redpacket') {
+      if (it.hold) continue;   // 520 仪式中悬在画面中央的那只，由仪式那段统一接管
       it.y += it.vy * game.speedMul * dt;
       it.sway += dt * 2.4;
       it.rot = Math.sin(it.sway) * 0.32;
@@ -2458,6 +3264,7 @@ function handleCatch(it) {
     game.score += gain;
     Snd.ding(game.combo);
     popText(it.x, it.y - 10, '+' + gain, '#ffd76a');
+    if (it.fandom) hjyFandomToast(it);   // hjy 彩蛋：接到追星向的东西，多跳一句应援文案
     burst(it.x, it.y, it.color || '#ffd76a', 8, 140);
     // 连击里程碑跳字
     if (game.combo === 5 || game.combo === 12) {
@@ -2503,6 +3310,7 @@ function handleCatch(it) {
       game.score = Math.max(0, game.score + it.pts);
       game.combo = 0; game.turboArmed = false; game.turboT = 0;
       popText(it.x, it.y - 10, it.pts + ' 好疼！', '#ff6b6b', true);
+      if (it.fandom) hjyFandomToast(it);   // hjy 彩蛋：撞到黄牛票，吐槽一句
       burst(it.x, it.y, '#8a8f9c', 10, 130);
       Snd.poof();
       game.shakeT = 0.18; game.shakeMag = 5;
@@ -2524,7 +3332,7 @@ function handleCatch(it) {
       if (game.lives <= 0) endGame();
     }
   }
-  if (it.kind === 'redpacket') rpOnCatch(it);
+  if (it.kind === 'redpacket') rpOnCatch(it);   // 兜底：礼盒现在由 520 仪式直接拆开（rp520OpenNow），万一还走到这里也走同一套开奖
 }
 
 /* ---------------- 绘制 ---------------- */
@@ -3273,7 +4081,9 @@ function drawItem(it) {
   ctx.translate(it.x, it.y);
   if (it.kind !== 'deer') ctx.rotate(it.rot);
 
-  if (it.kind === 'good' && it.type === 'gift') {
+  if (it.fandom) {
+    hjyFandomDraw(it);   // hjy 彩蛋：追星向掉落物各画各的，其余类型逐字照旧
+  } else if (it.kind === 'good' && it.type === 'gift') {
     drawGiftBox(it.size, it.color, it.ribbon, 0.10);
   } else if (it.kind === 'good' && it.type === 'star') {
     drawStarItem(it.r, it.rot);
@@ -3975,7 +4785,7 @@ function menuLayout() {
   // hjy 专属排版占位（纯视觉：结算卡片底部小字）
   const hjyFoot = clamp(H * 0.026, 16, 24);
   const g1 = 10, g2 = 16, g3 = 20, g4 = 20;   // 标题→副标→卡片→按钮→战绩
-  const rows = 7;
+  const rows = 9;   // 「怎么玩」行数：加了追星向掉落物一行 + 520 当场开奖一行
   const cardW = clamp(Math.min(W * 0.44, 560), Math.min(300, W * 0.88), 560);
   // 卡片右下角不能压到大圣诞树：按树形宽度反推允许的最底位置
   const slack = Math.max(0, S.tx - (cx + cardW / 2) - 14);
@@ -4137,6 +4947,16 @@ function menuIcon(kind, x, y, s) {
     ctx.fillStyle = '#ffd76a';
     rr(-7.5, -9, 15, 5.6, 2.8); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 0.9; ctx.stroke();
+  } else if (kind === 'card') {
+    // hjy 追星小图标：奶白小卡 + 印象色内框 + 中间一个连字符
+    ctx.fillStyle = '#f6f2e9';
+    rr(-6, -8, 12, 16, 2); ctx.fill();
+    ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 1.2;
+    rr(-4.4, -6.4, 8.8, 12.8, 1.4); ctx.stroke();
+    ctx.fillStyle = '#4aa3ff';
+    rr(-3.2, -0.9, 6.4, 1.8, 0.9); ctx.fill();
+    ctx.strokeStyle = 'rgba(120,108,92,0.7)'; ctx.lineWidth = 0.7;
+    rr(-6, -8, 12, 16, 2); ctx.stroke();
   } else if (kind === 'pause') {
     ctx.fillStyle = PAL.ice;
     rr(-6, -8, 4, 16, 2); ctx.fill();
@@ -4208,10 +5028,12 @@ function drawMenu() {
   const lines = [
     { ic: 'keys', t: '← → / A D 或 移动鼠标、按住拖动 控制雪橇' },
     { ic: 'gift', t: '接住 礼物盒 · 星星 · 糖果 · 热可可 得分，连击倍率最高 x5' },
-    { ic: 'coal', t: '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹（3 条命，小心！）' },
+    { ic: 'card', t: '也能接到 小卡 · Layla · 便当 · CD《Given-Taken》· 吉他拨片' },
+    { ic: 'coal', t: '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹 · 黄牛票（3 条命，小心！）' },
     { ic: 'power', t: '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数' },
     { ic: 'bolt', t: '连击 20 触发「圣诞极速模式」，小鹿彩蛋 +300' },
     { ic: 'penlight', t: '接住应援棒 Penlight Hyphen，点亮七色应援灯海' },
+    { ic: 'gift', t: '本局集满 520 分，礼盒当场打开，直接进抽奖' },
     { ic: 'pause', t: '空格 暂停 / 继续，回车 开始' }
   ];
   const rowPx0 = clamp(L.rowH * 0.52, 10, 15);
@@ -4644,7 +5466,11 @@ function render(now) {
   drawVignette();
 
   if (game.state === 'menu') drawMenu();
-  else if (game.state === 'paused') drawPaused();
+  else if (game.state === 'paused') {
+    // 520 开奖引起的暂停：抽奖浮层已经盖满整屏，后面再顶一块「已暂停」木牌只会碍眼。
+    // 玩家自己按空格暂停时浮层没开，木牌照常出现，「↩ 回到主页面」也照常可点。
+    if (!(typeof RP !== 'undefined' && RP && RP.isOpen && RP.isOpen())) drawPaused();
+  }
   else if (game.state === 'gameover') drawGameOver();
 
   heartPopDraw();   // 彩蛋爱心粒子画在最上层，暂停蒙层下也看得见
