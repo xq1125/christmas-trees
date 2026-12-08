@@ -1266,7 +1266,24 @@ function snowflakeBuildSprites() {
     snowflakeSpr[f] = row;
   }
   for (let v = 0; v < SNOWFLAKE_DUSTV; v++) snowflakeDustSpr[v] = snowflakeMakeDust(v);
+  snowflakeHalo = snowflakeMakeHalo();          // 新增：唤醒光晕，一次性预渲染，每帧只 drawImage
   snowflakeSprReady = true;
+}
+
+/* 新增：唤醒 / 结霜时压在晶体下面的那层冷白柔光。渐变只在这里建一次，
+   每帧只是 drawImage 同一张 sprite，不新建任何对象。 */
+function snowflakeMakeHalo() {
+  const px = 64, c = document.createElement('canvas');
+  c.width = c.height = px;
+  const g = c.getContext('2d');
+  const h = px / 2;
+  const grd = g.createRadialGradient(h, h, 0, h, h, h);
+  grd.addColorStop(0.00, 'rgba(228,243,255,0.60)');
+  grd.addColorStop(0.34, 'rgba(198,228,255,0.24)');
+  grd.addColorStop(1.00, 'rgba(180,215,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, px, px);
+  return c;
 }
 
 /* 字体采样：离屏粗体系统字体画「董杰琳」→ getImageData → 按 step 网格统计每格墨迹
@@ -1324,6 +1341,10 @@ function snowflakeBuild() {
   const fs = Math.max(30, Math.min(bh / 1.35, bw / 3.35));
   const cw = fs * 3.35, ch = fs * 1.35;
   const offX = left + (bw - cw) / 2, offY = top + 6;
+  /* 新增：记下名字包围盒（背景层坐标）供指针命中与交互换算。只读这几个局部量，
+     不参与任何落点计算；若后面采样失败提前 return，snowflakeN=0 → 命中判定自动失效 */
+  snowflakeBoxX0 = offX; snowflakeBoxY0 = bgM + offY;
+  snowflakeBoxX1 = offX + cw; snowflakeBoxY1 = bgM + offY + ch;
   /* 层 1 采样网格要密（step 2~3px）：小点直径 2~3.5px，笔画内部接近连续才认得出字。
      采不到（桩/异常）就放粗网格重来。 */
   let step = clamp(Math.round(fs / 46), 2, 3);
@@ -1468,6 +1489,8 @@ function snowflakeBake(g) {
 function snowflakeDraw(bgY) {
   if (!snowflakeN || !snowflakeSprReady) return;
   const enter = T < 1.6 ? T / 1.6 : 1;              // 入场：活雪花微光在前 1.6s 渐显
+  snowflakeDbgDraw = 0;                             // 新增：本帧「交互新增绘制」计数，静止时必须为 0
+  snowflakeStep(T - snowflakeLastT, bgY);           // 新增：霜与风的状态推进（静止时几乎零开销）
   /* 活雪花：加法叠一层旋转 + 闪烁的微光 */
   ctx.globalCompositeOperation = 'lighter';
   for (let k = 0; k < snowflakeLiveN; k++) {
@@ -1480,13 +1503,37 @@ function snowflakeDraw(bgY) {
     }
     a *= enter;
     if (a < 0.02) continue;
-    const ang = snowflakeRot[i] + T * snowflakeLiveSpin[k];
-    const d = snowflakeR[i] * 1.04;
+    let ang = snowflakeRot[i] + T * snowflakeLiveSpin[k];
+    let d = snowflakeR[i] * 1.04;
+    let fam = snowflakeFam[i], si = snowflakeSize[i];
+    /* 新增：交互叠加（① 唤醒提亮提速 / ③ 结霜临时"长复杂"）。snowflakeActAny=0 时
+       整段跳过，且此时偏移与额外转角恒为 0 → 画出来与改动前逐像素一致。 */
+    if (snowflakeActAny) {
+      const w = snowflakeWake[i], b = snowflakeFrostB[i];
+      ang += snowflakeSpinAcc[i];
+      if (w > 0) {
+        const tw2 = 0.5 + 0.5 * Math.sin(T * snowflakeLiveTw[k] * 2.6 + snowflakeLivePh[k] * 1.7);
+        a += w * (0.16 + 0.42 * tw2 * tw2) * enter; // 闪烁幅度加大（叠加项，w=0 时恒等）
+        a *= 1 + SNOWFLAKE_WAKE_GLOW * w;          // 整体变亮
+        d *= 1 + 0.16 * w;                         // 光晕略微扩大
+      }
+      if (b > 0) {
+        a += 0.55 * b * enter;                       // 结霜冲高
+        d *= 1 + 0.30 * b;                           // 放大到 1.15~1.45 倍
+        fam = snowflakeFrostFam[i]; si = snowflakeFrostSz[i];   // 换更华丽的族（只换 sprite 索引）
+      }
+    }
     ctx.save();
-    ctx.translate(snowflakeX[i], snowflakeY[i] + bgY);
+    ctx.translate(snowflakeX[i] + snowflakeOfX[i], snowflakeY[i] + bgY + snowflakeOfY[i]);
     ctx.rotate(ang);
     ctx.globalAlpha = a > 1 ? 1 : a;
-    ctx.drawImage(snowflakeSpr[snowflakeFam[i]][snowflakeSize[i]], -d / 2, -d / 2, d, d);
+    ctx.drawImage(snowflakeSpr[fam][si], -d / 2, -d / 2, d, d);
+    if (snowflakeActAny && snowflakeWake[i] > 0.12) {   // 新增：唤醒光晕（同一张预渲染 sprite）
+      const hs = d * (1.5 + 1.1 * snowflakeWake[i]);
+      ctx.globalAlpha = 0.30 * snowflakeWake[i];
+      ctx.drawImage(snowflakeHalo, -hs / 2, -hs / 2, hs, hs);
+      snowflakeDbgDraw++;
+    }
     ctx.restore();
   }
   /* 下飘雪花：从字形处缓缓落下、左右轻摆、末端淡出 */
@@ -1507,9 +1554,463 @@ function snowflakeDraw(bgY) {
     ctx.drawImage(snowflakeSpr[snowflakeDropFam[k]][snowflakeDropSize[k]], -d / 2, -d / 2, d, d);
     ctx.restore();
   }
+  /* ===== 新增：交互补画层。静止时 snowflakeActAny=0 / snowflakeShN=0，两段一次布尔
+     判断即跳过，每帧零新增绘制；只有光标真的唤醒到雪花、或真的在结霜时才画。 ===== */
+  if (snowflakeActAny && snowflakeN > snowflakeLiveN) {
+    /* 没被挑进"活雪花"子集的那十几片本来每帧不画，被唤醒 / 被霜扫到时补一层同样的
+       微光，否则名字右半边会有一半不响应 —— 只画真的动了的那几片 */
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < snowflakeN; i++) {
+      if (snowflakeIsLive[i]) continue;
+      const w = snowflakeWake[i], b = snowflakeFrostB[i];
+      if (w < 0.004 && b < 0.004) continue;
+      const ph = snowflakeHash(i, 19) * 6.2832, twk = 0.5 + snowflakeHash(i, 23) * 1.3;
+      const tw = 0.5 + 0.5 * Math.sin(T * twk + ph);
+      let a = (0.10 + 0.30 * tw * tw) * enter;
+      let d = snowflakeR[i] * 1.04, fam = snowflakeFam[i], si = snowflakeSize[i];
+      if (w > 0) { a += w * (0.16 + 0.42 * tw * tw) * enter; a *= 1 + SNOWFLAKE_WAKE_GLOW * w; d *= 1 + 0.16 * w; }
+      if (b > 0) { a += 0.55 * b * enter; d *= 1 + 0.30 * b; fam = snowflakeFrostFam[i]; si = snowflakeFrostSz[i]; }
+      if (a < 0.02) continue;
+      snowflakeDbgDraw++;
+      ctx.save();
+      ctx.translate(snowflakeX[i] + snowflakeOfX[i], snowflakeY[i] + bgY + snowflakeOfY[i]);
+      ctx.rotate(snowflakeRot[i] + T * snowflakeRate[i] + snowflakeSpinAcc[i]);
+      ctx.globalAlpha = a > 1 ? 1 : a;
+      ctx.drawImage(snowflakeSpr[fam][si], -d / 2, -d / 2, d, d);
+      if (w > 0.12) {                              // 新增：与活雪花同一张光晕 sprite
+        const hs = d * (1.5 + 1.1 * w);
+        ctx.globalAlpha = 0.30 * w;
+        ctx.drawImage(snowflakeHalo, -hs / 2, -hs / 2, hs, hs);
+        snowflakeDbgDraw++;
+      }
+      ctx.restore();
+    }
+  }
+  if (snowflakeShN) {
+    /* ③ 的赠品：结霜时从名字上摘下来的小雪片，缓缓下飘 + 左右轻摆 + 淡出 */
+    ctx.globalCompositeOperation = 'source-over';
+    for (let k = 0; k < snowflakeShN; k++) {
+      const age = snowflakeShAge[k];
+      if (age < 0) continue;                        // 还在等波前走到它
+      const life = snowflakeShLife[k];
+      let fade = age < 0.18 ? age / 0.18 : (age > life * 0.55 ? (life - age) / (life * 0.45) : 1);
+      fade *= enter;
+      if (fade < 0.02) continue;
+      const d = snowflakeShR[k];
+      snowflakeDbgDraw++;
+      ctx.save();
+      ctx.translate(snowflakeShX[k], snowflakeShY[k] + bgY);
+      ctx.rotate(snowflakeShRot[k]);
+      ctx.globalAlpha = 0.62 * (fade > 1 ? 1 : fade);
+      ctx.drawImage(snowflakeSpr[snowflakeShFam[k]][snowflakeShSz[k]], -d / 2, -d / 2, d, d);
+      ctx.restore();
+    }
+  }
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = 1;
 }
+
+/* ==========================================================================
+   djl 专属 · 雪花署名的「霜与风」交互（新增标识符一律 snowflake 前缀）
+   —— 静态管线（层 1 雪粉烘进背景 + 层 2 大雪花自转/闪烁/下飘）一个字没动，
+       这里只在它上面叠三层自然现象：
+   ① 靠近唤醒：光标 SNOWFLAKE_WAKE_R 半径内的雪花自转加速（提到 1+2.6 倍）、变亮、
+      光晕略扩、闪烁幅度加大。每片一个 0~1 唤醒值，上升快（11/s）下降慢（3/s）的
+      非对称缓动 → 靠近逐渐醒、离开逐渐睡；光标出画 / 窗口失焦目标直接归 0，
+      同样平滑回落，绝不会卡在最亮那一格。
+   ② 划过起风：按光标速度给附近雪花一个同向加速度，位移硬上限 SNOWFLAKE_WIND_MAX=7px，
+      再用弹簧（k=46 / c=5.6 → ζ≈0.41）带回原位、带一点点过冲，像被风拂过的雪晶
+      自己转回来。上限压到 7px 是故意的：宁可吹得轻，字形任何时候都得读得出。
+   ③ 点击结霜：以大雪花落点为节点、只连 ≤46px 的邻居做 Dijkstra（= 沿笔画链走，
+      不跨字间空白抄近路），从离点击最近的那片起算传播距离，归一化成每片的起霜
+      时刻；每片各自「冲高快（0.26）回落慢（0.74）」地临时长复杂 —— 换成更华丽的
+      族、放大 1.15~1.45 倍、亮度冲高，全程 1.57s，看得见霜在蔓延而不是整片同时闪。
+      同时按波前顺序从名字上摘 6~12 片小雪片缓缓下飘淡出（数量克制，不飘缺字）。
+   —— 性能：唤醒值 / 偏移 / 速度 / 额外转角 / 结霜进度全在定长 Float32Array，
+      小雪片用定长池，每帧零对象新建、零渐变新建、sprite 继续复用 6 族 × 5 档；
+      静止时 snowflakeActAny=0，snowflakeDraw 里所有新增分支一次布尔判断就跳过。
+   ========================================================================== */
+const SNOWFLAKE_WAKE_R = 96;              // 唤醒半径（CSS px）
+const SNOWFLAKE_WAKE_RISE = 11;           // 唤醒上升速率（1/s）—— 靠近时快
+const SNOWFLAKE_WAKE_FALL = 3.0;          // 平息下降速率（1/s）—— 离开时慢
+const SNOWFLAKE_WAKE_SPIN = 2.6;          // 唤醒额外自转倍率（1 → 3.6 倍）
+const SNOWFLAKE_WAKE_GLOW = 0.60;         // 唤醒提亮系数
+const SNOWFLAKE_WIND_R = 120;             // 风的半径
+const SNOWFLAKE_WIND_MAX = 7;             // 偏移硬上限（px）：字形永远清晰
+const SNOWFLAKE_WIND_K = 46;              // 弹簧刚度（ω≈6.8 rad/s，周期≈0.92s）
+const SNOWFLAKE_WIND_C = 5.6;             // 弹簧阻尼（ζ≈0.41 → 回位时轻微过冲）
+const SNOWFLAKE_WIND_A = 2400;            // 风力（px/s²，按光标速度归一）
+const SNOWFLAKE_WIND_SP = 1200;           // 光标速度饱和值（px/s）
+const SNOWFLAKE_WIND_MIN = 70;            // 低于这个速度（px/s）不算"划过"
+const SNOWFLAKE_FROST_LEAD = 0.92;        // 波前走完整个名字的时间（s）
+const SNOWFLAKE_FROST_BLOOM = 0.55;       // 单片冲高→回落的时长（s）
+const SNOWFLAKE_FROST_SPAN = 1.62;        // 一次结霜总时长（含最后一起化霜）
+const SNOWFLAKE_FROST_EDGE = 46;          // 笔画连通图的边长上限（px）
+const SNOWFLAKE_FROST_RISE = 0.22;        // 单片冲高占时比（其余时间慢慢回落）
+const SNOWFLAKE_FROST_CRUST = 0.55;       // 波前过后留在原地的薄霜强度
+const SNOWFLAKE_FROST_CRISE = 0.16;       // 薄霜铺上来所需的时间（s）
+const SNOWFLAKE_FROST_MELT = 0.50;        // 波前走完后整片一起化霜的时长（s）
+const SNOWFLAKE_SHED_MAX = 14;            // 结霜摘下来的小雪片池（定长）
+const SNOWFLAKE_SHED_MIN = 6;             // 每次摘 6~12 片
+
+/* —— 交互状态：全部定长数组，按大雪花下标 i 索引，每帧只读写不新建 —— */
+const snowflakeWake = f32(SNOWFLAKE_MAX);         // 0~1 唤醒值
+const snowflakeOfX = f32(SNOWFLAKE_MAX), snowflakeOfY = f32(SNOWFLAKE_MAX);
+const snowflakeOfVX = f32(SNOWFLAKE_MAX), snowflakeOfVY = f32(SNOWFLAKE_MAX);
+const snowflakeSpinAcc = f32(SNOWFLAKE_MAX);      // 唤醒/阵风累积下来的额外转角
+const snowflakeSpinKick = f32(SNOWFLAKE_MAX);     // 阵风瞬时角速度（rad/s）
+const snowflakeRate = f32(SNOWFLAKE_MAX);         // 每片的自转角速度（与活雪花表同源）
+const snowflakeFrostAt = f32(SNOWFLAKE_MAX);      // 该片起霜时刻（相对本次 bloom）
+const snowflakeFrostB = f32(SNOWFLAKE_MAX);       // 当前结霜强度 0~1
+const snowflakeFrostFam = new Uint8Array(SNOWFLAKE_MAX);   // 结霜时换用的华丽族
+const snowflakeFrostSz = new Uint8Array(SNOWFLAKE_MAX);    // 结霜时换用的大一号档位
+const snowflakeFrostDone = new Uint8Array(SNOWFLAKE_MAX);
+const snowflakeIsLive = new Uint8Array(SNOWFLAKE_MAX);
+const snowflakeShPick = new Uint8Array(SNOWFLAKE_MAX);
+const snowflakeDist = f32(SNOWFLAKE_MAX * SNOWFLAKE_MAX);  // 落点两两距离（重排时算一次）
+/* —— 摘下来的小雪片：定长池，死亡与末位交换，每帧零新建 —— */
+const snowflakeShX = f32(SNOWFLAKE_SHED_MAX), snowflakeShY = f32(SNOWFLAKE_SHED_MAX);
+const snowflakeShVX = f32(SNOWFLAKE_SHED_MAX), snowflakeShVY = f32(SNOWFLAKE_SHED_MAX);
+const snowflakeShAge = f32(SNOWFLAKE_SHED_MAX), snowflakeShLife = f32(SNOWFLAKE_SHED_MAX);
+const snowflakeShRot = f32(SNOWFLAKE_SHED_MAX), snowflakeShSpin = f32(SNOWFLAKE_SHED_MAX);
+const snowflakeShR = f32(SNOWFLAKE_SHED_MAX), snowflakeShPh = f32(SNOWFLAKE_SHED_MAX);
+const snowflakeShFam = new Uint8Array(SNOWFLAKE_SHED_MAX);
+const snowflakeShSz = new Uint8Array(SNOWFLAKE_SHED_MAX);
+let snowflakeShN = 0;
+/* —— 运行时标量 —— */
+let snowflakeBoxX0 = 0, snowflakeBoxY0 = 0, snowflakeBoxX1 = 0, snowflakeBoxY1 = 0;
+let snowflakeBgY = 0, snowflakeLastT = 0, snowflakeGeomN = -1;
+let snowflakePtrPX = 0, snowflakePtrPY = 0, snowflakePtrVX = 0, snowflakePtrVY = 0, snowflakePtrPrev = 0;
+let snowflakeAway = 0, snowflakeTouchUp = 1, snowflakePtrTouch = 0;
+let snowflakeActAny = 0, snowflakeFrostOn = 0, snowflakeFrostT = 0;
+let snowflakeFrostSX = 0, snowflakeFrostSY = 0, snowflakeFrostSrc = -1;
+let snowflakeBoomMute = 0, snowflakeBoomMuteX = -1, snowflakeBoomMuteY = -1;
+let snowflakeDbgDraw = 0, snowflakeDbgStep = 0;
+let snowflakeHalo = null;                       // 唤醒光晕 sprite（预渲染复用）
+
+/* 落点变了（resize / 重新烘焙）才重算一次：活雪花标记 + 每片自转速度 + 两两距离矩阵。
+   n≤64 → 4096 次开方，一次性的；顺带把交互状态清零，不带着旧偏移去新位置。 */
+function snowflakeSyncGeom() {
+  const n = snowflakeN;
+  snowflakeGeomN = n;
+  snowflakeIsLive.fill(0);
+  for (let k = 0; k < snowflakeLiveN; k++) {
+    const i = snowflakeLiveIdx[k];
+    if (i >= 0 && i < n) snowflakeIsLive[i] = 1;
+  }
+  for (let i = 0; i < n; i++) {
+    snowflakeRate[i] = (snowflakeHash(i, 5) - 0.5) * 0.5;      // 与活雪花表同一公式
+    for (let j = 0; j < n; j++) {
+      const dx = snowflakeX[i] - snowflakeX[j], dy = snowflakeY[i] - snowflakeY[j];
+      snowflakeDist[i * n + j] = Math.sqrt(dx * dx + dy * dy);
+    }
+  }
+  snowflakeWake.fill(0); snowflakeOfX.fill(0); snowflakeOfY.fill(0);
+  snowflakeOfVX.fill(0); snowflakeOfVY.fill(0);
+  snowflakeSpinAcc.fill(0); snowflakeSpinKick.fill(0);
+  snowflakeFrostB.fill(0); snowflakeFrostAt.fill(0);
+  snowflakeShN = 0; snowflakeFrostOn = 0; snowflakeFrostT = 0; snowflakeFrostSrc = -1;
+  snowflakeActAny = 0; snowflakePtrPrev = 0; snowflakePtrVX = 0; snowflakePtrVY = 0;
+}
+
+/* 每帧推进交互状态。dt 由主循环的 T 差算出（不依赖墙上时钟，虚拟时间下也稳）。 */
+function snowflakeStep(dtRaw, bgY) {
+  const dt = dtRaw > 0 ? (dtRaw < 0.05 ? dtRaw : 0.05) : 0;
+  snowflakeLastT = T;
+  snowflakeBgY = bgY;
+  if (snowflakeN !== snowflakeGeomN) snowflakeSyncGeom();
+  const n = snowflakeN;
+  if (dt <= 0 || n <= 0) { snowflakeActAny = 0; return; }
+  /* 指针是否算"在场"：鼠标看 mouseIn；触屏只在按住时算；失焦 / 隐藏一律算离场 */
+  const ptrOn = (mouseIn && !snowflakeAway && !(snowflakePtrTouch && snowflakeTouchUp)) ? 1 : 0;
+  if (ptrOn) {
+    if (snowflakePtrPrev) {
+      const iv = dt > 0.0004 ? 1 / dt : 0;
+      const kk = dt * 20 > 1 ? 1 : dt * 20;
+      snowflakePtrVX += ((mouseX - snowflakePtrPX) * iv - snowflakePtrVX) * kk;
+      snowflakePtrVY += ((mouseY - snowflakePtrPY) * iv - snowflakePtrVY) * kk;
+    }
+    snowflakePtrPX = mouseX; snowflakePtrPY = mouseY; snowflakePtrPrev = 1;
+  } else {
+    snowflakePtrPrev = 0;
+    const dec = Math.pow(0.004, dt);
+    snowflakePtrVX *= dec; snowflakePtrVY *= dec;
+  }
+  const px = mouseX, py = mouseY - bgY;            // 光标换算到背景层坐标
+  const psp = Math.sqrt(snowflakePtrVX * snowflakePtrVX + snowflakePtrVY * snowflakePtrVY);
+  const sn = psp > SNOWFLAKE_WIND_SP ? 1 : psp / SNOWFLAKE_WIND_SP;
+  const isv = psp > 1 ? 1 / psp : 0;
+  const windy = (ptrOn && psp > SNOWFLAKE_WIND_MIN) ? 1 : 0;
+  const invR = 1 / SNOWFLAKE_WAKE_R, invWR = 1 / SNOWFLAKE_WIND_R;
+  const kickDecay = Math.pow(0.22, dt);          // 阵风自转冲量的衰减（每帧一次，不进循环）
+  let any = 0;
+  for (let i = 0; i < n; i++) {
+    /* —— ① 唤醒值：smoothstep 距离衰减 + 上升快下降慢的非对称缓动 —— */
+    let tgt = 0;
+    if (ptrOn) {
+      const dx = snowflakeX[i] - px, dy = snowflakeY[i] - py;
+      const q = 1 - Math.sqrt(dx * dx + dy * dy) * invR;
+      if (q > 0) tgt = q * q * (3 - 2 * q);
+    }
+    if (snowflakeFrostOn && snowflakeFrostB[i] * 0.7 > tgt) tgt = snowflakeFrostB[i] * 0.7;
+    if (tgt > 1) tgt = 1;
+    const w0 = snowflakeWake[i];
+    const rate = tgt > w0 ? SNOWFLAKE_WAKE_RISE : SNOWFLAKE_WAKE_FALL;
+    let w = w0 + (tgt - w0) * (rate * dt > 1 ? 1 : rate * dt);
+    if (tgt === 0 && w < 0.002) w = 0;
+    snowflakeWake[i] = w;
+    /* —— ② 风：同向加速度 + 弹簧回位 + 硬上限 —— */
+    let ox = snowflakeOfX[i], oy = snowflakeOfY[i], vx = snowflakeOfVX[i], vy = snowflakeOfVY[i];
+    if (windy) {
+      const dx = snowflakeX[i] + ox - px, dy = snowflakeY[i] + oy - py;
+      const q = 1 - Math.sqrt(dx * dx + dy * dy) * invWR;
+      if (q > 0) {
+        const f = SNOWFLAKE_WIND_A * sn * q * q * dt;
+        vx += snowflakePtrVX * isv * f;
+        vy += snowflakePtrVY * isv * f;
+        /* 阵风顺带给一个自转冲量，转向由"风从哪一侧扫过来"（叉积符号）决定 */
+        snowflakeSpinKick[i] += ((dx * snowflakePtrVY - dy * snowflakePtrVX) * isv > 0 ? 1 : -1) * sn * q * 5.2;
+      }
+    }
+    vx += (-SNOWFLAKE_WIND_K * ox - SNOWFLAKE_WIND_C * vx) * dt;
+    vy += (-SNOWFLAKE_WIND_K * oy - SNOWFLAKE_WIND_C * vy) * dt;
+    ox += vx * dt; oy += vy * dt;
+    const om = Math.sqrt(ox * ox + oy * oy);
+    if (om > SNOWFLAKE_WIND_MAX) {                // 顶到上限时贴边滑行：只削掉向外那一份速度
+      const s = SNOWFLAKE_WIND_MAX / om;
+      ox *= s; oy *= s;
+      const rl = (ox * vx + oy * vy) / (om * om);
+      if (rl > 0) { vx -= ox * rl; vy -= oy * rl; }
+    }
+    if (Math.abs(ox) < 0.004 && Math.abs(vx) < 0.05) { ox = 0; vx = 0; }
+    if (Math.abs(oy) < 0.004 && Math.abs(vy) < 0.05) { oy = 0; vy = 0; }
+    snowflakeOfX[i] = ox; snowflakeOfY[i] = oy;
+    snowflakeOfVX[i] = vx; snowflakeOfVY[i] = vy;
+    /* —— 自转累积：唤醒把转速提到 1+2.6 倍，阵风另给一份瞬时角速度 —— */
+    let sk = snowflakeSpinKick[i] * kickDecay;
+    if (Math.abs(sk) < 0.002) sk = 0;
+    snowflakeSpinKick[i] = sk;
+    if (w !== 0 || sk !== 0) snowflakeSpinAcc[i] += dt * (snowflakeRate[i] * SNOWFLAKE_WAKE_SPIN * w + sk);
+    if (w !== 0 || ox !== 0 || oy !== 0 || snowflakeFrostB[i] !== 0 || sk !== 0) any = 1;
+  }
+  /* —— ③ 结霜进度：每片按自己的起霜时刻冲高 / 回落 —— */
+  if (snowflakeFrostOn) {
+    snowflakeFrostT += dt;
+    any = 1;
+    if (snowflakeFrostT >= SNOWFLAKE_FROST_SPAN) {
+      snowflakeFrostOn = 0; snowflakeFrostT = 0; snowflakeFrostB.fill(0);
+    } else {
+      const ft = snowflakeFrostT, fall = 1 - SNOWFLAKE_FROST_RISE;
+      /* 波前走完之后整片一起化霜；走完之前薄霜只增不减 —— 这样才看得见"在蔓延" */
+      let meltK = 1;
+      if (ft > SNOWFLAKE_FROST_LEAD) {
+        meltK = 1 - (ft - SNOWFLAKE_FROST_LEAD) / SNOWFLAKE_FROST_MELT;
+        if (meltK < 0) meltK = 0;
+      }
+      for (let i = 0; i < n; i++) {
+        const el = ft - snowflakeFrostAt[i];
+        let b = 0;
+        if (el > 0) {
+          const u = el / SNOWFLAKE_FROST_BLOOM;
+          if (u < 1) {
+            const p = u < SNOWFLAKE_FROST_RISE ? u / SNOWFLAKE_FROST_RISE : 1 - (u - SNOWFLAKE_FROST_RISE) / fall;
+            b = p * p * (3 - 2 * p);
+          }
+          const cr = (el < SNOWFLAKE_FROST_CRISE ? el / SNOWFLAKE_FROST_CRISE : 1) * SNOWFLAKE_FROST_CRUST * meltK;
+          if (cr > b) b = cr;
+        }
+        snowflakeFrostB[i] = b;
+      }
+    }
+  }
+  /* —— ④ 摘下来的小雪片：等波前走到才开始飘，飘完与末位交换 —— */
+  if (snowflakeShN) {
+    any = 1;
+    for (let k = snowflakeShN - 1; k >= 0; k--) {
+      const age = snowflakeShAge[k] + dt;
+      if (age >= snowflakeShLife[k]) {
+        const l = snowflakeShN - 1;
+        if (k !== l) {
+          snowflakeShX[k] = snowflakeShX[l]; snowflakeShY[k] = snowflakeShY[l];
+          snowflakeShVX[k] = snowflakeShVX[l]; snowflakeShVY[k] = snowflakeShVY[l];
+          snowflakeShAge[k] = snowflakeShAge[l]; snowflakeShLife[k] = snowflakeShLife[l];
+          snowflakeShRot[k] = snowflakeShRot[l]; snowflakeShSpin[k] = snowflakeShSpin[l];
+          snowflakeShR[k] = snowflakeShR[l]; snowflakeShPh[k] = snowflakeShPh[l];
+          snowflakeShFam[k] = snowflakeShFam[l]; snowflakeShSz[k] = snowflakeShSz[l];
+        }
+        snowflakeShN = l;
+        continue;
+      }
+      snowflakeShAge[k] = age;
+      if (age < 0) continue;
+      let vy = snowflakeShVY[k] + 9.5 * dt;
+      if (vy > 34) vy = 34;
+      snowflakeShVY[k] = vy;
+      snowflakeShY[k] += vy * dt;
+      snowflakeShX[k] += (snowflakeShVX[k] + Math.sin(age * 2.0 + snowflakeShPh[k]) * 15) * dt;
+      snowflakeShRot[k] += snowflakeShSpin[k] * dt;
+    }
+  }
+  snowflakeActAny = any;
+  snowflakeDbgStep++;
+}
+
+/* 名字包围盒（屏幕坐标）命中判定：只在盒子里成立，点夜空空白处一律不触发。 */
+function snowflakeHit(mx, my) {
+  if (!snowflakeN || !snowflakeBoxX1) return false;
+  const pad = 16;
+  const y0 = snowflakeBoxY0 + snowflakeBgY - pad, y1 = snowflakeBoxY1 + snowflakeBgY + pad;
+  return mx >= snowflakeBoxX0 - pad && mx <= snowflakeBoxX1 + pad && my >= y0 && my <= y1;
+}
+
+/* ③ 点击结霜：沿笔画蔓延的霜花绽放。
+   传播顺序 = 落点图上的 Dijkstra 最短路（边只连 ≤46px 的邻居），所以霜是顺着
+   笔画一颗一颗爬过去的，而不是按直线距离跨过空白同时点亮。 */
+function snowflakeBloom(mx, my) {
+  const n = snowflakeN;
+  if (!n || !snowflakeSprReady) return;
+  if (snowflakeFrostOn && snowflakeFrostT < 0.45) return;   // 双击的第二下不重复起波
+  if (n !== snowflakeGeomN) snowflakeSyncGeom();
+  const sy = my - snowflakeBgY;
+  let src = 0, bd = 1e18;
+  for (let i = 0; i < n; i++) {
+    const dx = snowflakeX[i] - mx, dy = snowflakeY[i] - sy, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; src = i; }
+  }
+  for (let i = 0; i < n; i++) { snowflakeFrostAt[i] = 1e9; snowflakeFrostDone[i] = 0; }
+  snowflakeFrostAt[src] = 0;
+  for (let it = 0; it < n; it++) {
+    let u = -1, bu = 1e9;
+    for (let i = 0; i < n; i++) {
+      if (snowflakeFrostDone[i]) continue;
+      const a = snowflakeFrostAt[i];
+      if (a < bu) { bu = a; u = i; }
+    }
+    if (u < 0) break;
+    snowflakeFrostDone[u] = 1;
+    const row = u * n;
+    for (let v = 0; v < n; v++) {
+      if (snowflakeFrostDone[v]) continue;
+      const e = snowflakeDist[row + v];
+      if (e > SNOWFLAKE_FROST_EDGE) continue;
+      const alt = bu + e;
+      if (alt < snowflakeFrostAt[v]) snowflakeFrostAt[v] = alt;
+    }
+  }
+  /* 离群点（笔画末端掉队的）用直线距离兜底，保证整片都会结霜、不留死角 */
+  let dmax = 1e-6;
+  for (let i = 0; i < n; i++) {
+    if (snowflakeFrostAt[i] > 1e8) {
+      const dx = snowflakeX[i] - mx, dy = snowflakeY[i] - sy;
+      snowflakeFrostAt[i] = Math.sqrt(dx * dx + dy * dy) * 1.15;
+    }
+    if (snowflakeFrostAt[i] > dmax) dmax = snowflakeFrostAt[i];
+  }
+  const inv = SNOWFLAKE_FROST_LEAD / dmax;
+  for (let i = 0; i < n; i++) {
+    snowflakeFrostAt[i] *= inv;
+    let f = snowflakeFam[i] + 2; if (f > SNOWFLAKE_FAM - 1) f = SNOWFLAKE_FAM - 1;
+    let s = snowflakeSize[i] + 1; if (s > 4) s = 4;
+    snowflakeFrostFam[i] = f; snowflakeFrostSz[i] = s;
+  }
+  snowflakeFrostOn = 1; snowflakeFrostT = 0;
+  snowflakeFrostSX = mx; snowflakeFrostSY = sy; snowflakeFrostSrc = src;
+  /* 真的飘下几片雪：只从波前头 0.6s 经过的雪花上摘 6~12 片，按起霜时刻排队 detach */
+  const want = SNOWFLAKE_SHED_MIN + ((snowflakeHash(mx | 0, my | 0) * 7) | 0);
+  snowflakeShPick.fill(0);
+  for (let c = 0; c < want && snowflakeShN < SNOWFLAKE_SHED_MAX; c++) {
+    let bi = -1, bv = 1e9;
+    for (let i = 0; i < n; i++) {
+      if (snowflakeShPick[i]) continue;
+      const a = snowflakeFrostAt[i];
+      if (a > 0.6) continue;
+      if (a < bv) { bv = a; bi = i; }
+    }
+    if (bi < 0) break;
+    snowflakeShPick[bi] = 1;
+    const k = snowflakeShN;
+    const h1 = snowflakeHash(bi + mx, 131), h2 = snowflakeHash(bi + my, 137), h3 = snowflakeHash(bi, 139);
+    snowflakeShX[k] = snowflakeX[bi]; snowflakeShY[k] = snowflakeY[bi];
+    snowflakeShVX[k] = (h1 - 0.5) * 16; snowflakeShVY[k] = 6 + h2 * 10;
+    snowflakeShAge[k] = -bv; snowflakeShLife[k] = 2.6 + h3 * 1.6;
+    snowflakeShRot[k] = snowflakeRot[bi]; snowflakeShSpin[k] = (h1 - 0.5) * 1.8;
+    snowflakeShR[k] = SNOWFLAKE_SIZES[0] * (0.75 + 0.45 * h2);
+    snowflakeShFam[k] = snowflakeFrostFam[bi]; snowflakeShSz[k] = 0;
+    snowflakeShPh[k] = h3 * 6.2832;
+    snowflakeShN++;
+  }
+  snowflakeChime(mx, my);
+  /* 点名字那一下不该再弹「点在树外啦」：记下坐标 + 时刻，tryBoom 里只吞这一发 */
+  snowflakeBoomMute = performance.now(); snowflakeBoomMuteX = mx; snowflakeBoomMuteY = my;
+}
+
+/* 霜结声 / 风铃：复用页面已有的 bell + pluck，不新建 AudioContext。
+   与礼盒 chime（72/76/79/84 中音上行）、值机 chime（60→86 上行）刻意区分：
+   这里走 89~103 的高音区、间隔更密、末尾一颗回落 —— 一听就是"呵口气结霜"。 */
+function snowflakeChime(mx, my) {
+  if (!actx || audioBroken || !S.audioOn) return;
+  try {
+    const t0 = actx.currentTime + 0.02;
+    const j = snowflakeHash(mx | 0, my | 0) * 0.05;
+    pluck(t0, midiFreq(96), 0.030);
+    bell(t0 + 0.03 + j, midiFreq(89), 0.095);
+    bell(t0 + 0.11 + j * 2, midiFreq(93), 0.085);
+    bell(t0 + 0.20 + j * 3, midiFreq(98), 0.100);
+    bell(t0 + 0.34 + j * 4, midiFreq(103), 0.070);
+    pluck(t0 + 0.52, midiFreq(91), 0.028);
+  } catch (e) { /* 音频异常不影响画面 */ }
+}
+
+/* 光标离场 / 窗口失焦：唤醒目标归零，靠 WAKE_FALL 平滑睡回去，不会卡在最亮 */
+function snowflakeLift() { snowflakeAway = 1; snowflakeTouchUp = 1; }
+
+window.addEventListener('blur', snowflakeLift);
+window.addEventListener('focus', function () { snowflakeAway = 0; });
+document.addEventListener('visibilitychange', function () { if (document.hidden) snowflakeLift(); else snowflakeAway = 0; });
+/* 触屏：手指按住才算"靠近"，抬起就平息（mouseIn 由已有监听器维护，这里只补触屏语义） */
+canvas.addEventListener('pointerdown', function (e) {
+  snowflakePtrTouch = e.pointerType && e.pointerType !== 'mouse' ? 1 : 0;
+  if (snowflakePtrTouch) snowflakeTouchUp = 0;
+}, { passive: true });
+canvas.addEventListener('pointermove', function (e) {
+  snowflakePtrTouch = e.pointerType && e.pointerType !== 'mouse' ? 1 : 0;
+  if (snowflakePtrTouch) snowflakeTouchUp = 0;
+}, { passive: true });
+canvas.addEventListener('pointerup', function (e) { if (e.pointerType && e.pointerType !== 'mouse') snowflakeTouchUp = 1; }, { passive: true });
+canvas.addEventListener('pointercancel', function (e) { if (e.pointerType && e.pointerType !== 'mouse') snowflakeTouchUp = 1; }, { passive: true });
+
+/* 自检探针（只在测试里用）：手动走帧 + 读回全部交互状态，页面自身不调用它 */
+window.snowflakeDbg = function (dt) {
+  if (dt > 0) snowflakeStep(dt, snowflakeBgY);
+  const n = snowflakeN;
+  let wakeMax = 0, wakeSum = 0, offMax = 0, frostMax = 0, frostSum = 0;
+  const wake = [], off = [], at = [], b = [];
+  for (let i = 0; i < n; i++) {
+    const w = snowflakeWake[i], ox = snowflakeOfX[i], oy = snowflakeOfY[i], fb = snowflakeFrostB[i];
+    const om = Math.sqrt(ox * ox + oy * oy);
+    if (w > wakeMax) wakeMax = w;
+    if (om > offMax) offMax = om;
+    if (fb > frostMax) frostMax = fb;
+    wakeSum += w; frostSum += fb;
+    wake.push(w); off.push(om); at.push(snowflakeFrostAt[i]); b.push(fb);
+  }
+  let spinSum = 0;
+  for (let i = 0; i < n; i++) spinSum += snowflakeSpinAcc[i];
+  return {
+    n: n, live: snowflakeLiveN, drop: snowflakeDropN, dust: snowflakeDustN,
+    wakeMax: wakeMax, wakeAvg: n ? wakeSum / n : 0,
+    offMax: offMax, offCap: SNOWFLAKE_WIND_MAX,
+    frostOn: snowflakeFrostOn, frostT: snowflakeFrostT,
+    frostMax: frostMax, frostLit: frostSum, frostDur: SNOWFLAKE_FROST_SPAN,
+    shed: snowflakeShN, actAny: snowflakeActAny, draws: snowflakeDbgDraw,
+    spinSum: spinSum, src: snowflakeFrostSrc, srcX: snowflakeFrostSX, srcY: snowflakeFrostSY,
+    sx: snowflakeX, sy: snowflakeY, fam: snowflakeFam, sz: snowflakeSize,
+    ffam: snowflakeFrostFam, fsz: snowflakeFrostSz,
+    at: at, wake: wake, off: off, b: b,
+    box: [snowflakeBoxX0, snowflakeBoxY0 + snowflakeBgY, snowflakeBoxX1, snowflakeBoxY1 + snowflakeBgY],
+    bgY: snowflakeBgY, T: T
+  };
+};
 
 /* ==========================================================================
    极光层：半分辨率离屏，主循环只做一次带呼吸透明度的 drawImage
@@ -3347,6 +3848,12 @@ function endPointer(e) {
       } else if (djlHit(e.clientX, e.clientY)) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
         djlTapShape();
+      } else if (snowflakeHit(e.clientX, e.clientY)) {
+        /* 新增：点在「董杰琳」上 = 霜花绽放。优先级排在礼盒小雪人、纸飞机/地球彩蛋
+           之后（小雪人 > 名字），并且照旧调用 queueBoom —— 双击切主题那条路完全没被
+           抢走；点名字这一发由 tryBoom 开头的 snowflakeBoomMute 静音，不炸树也不误 toast */
+        snowflakeBloom(e.clientX, e.clientY);
+        queueBoom(e.clientX, e.clientY);
       } else if (rpTapGuard && performance.now() - rpTapGuard < 260) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
       } else if (djlTapGuard && performance.now() - djlTapGuard < 260) {
@@ -3364,6 +3871,10 @@ canvas.addEventListener('pointerleave', function () { mouseIn = false; });
 /* 点击是否命中树身：用上一帧算出的屏幕包围盒 */
 let bboxX0 = 0, bboxX1 = 0, bboxY0 = 0, bboxY1 = 0;
 function tryBoom(mx, my) {
+  /* 新增：刚在名字上点过的那一发不炸树、也不弹「点在树外啦」（名字挂在天上，本来就不该炸）。
+     只认同一坐标 + 700ms 内，过期自动失效，点树身的引爆原样不动 */
+  if (snowflakeBoomMute && mx === snowflakeBoomMuteX && my === snowflakeBoomMuteY &&
+      performance.now() - snowflakeBoomMute < 700) { snowflakeBoomMute = 0; return; }
   const pad = 26;
   if (mx >= bboxX0 - pad && mx <= bboxX1 + pad && my >= bboxY0 - pad && my <= bboxY1 + pad) {
     const w = unproject(mx, my);

@@ -287,7 +287,8 @@ window.addEventListener('load', function () {
 `;
 
 const src = fs.readFileSync(path.join(root, target), 'utf8');
-const tmp = path.join(root, `_sfx_${target}-${winSize.replace(',', 'x')}`);
+/* 临时副本必须以 .html 结尾，否则 Chrome 按纯文本 dump，读不到 <title> */
+const tmp = path.join(root, `_sfx_${winSize.replace(',', 'x')}_${target}`);
 fs.writeFileSync(tmp, src.replace('</body>', `<script>${probe}</script></body>`), 'utf8');
 
 let title = '(读取失败)';
