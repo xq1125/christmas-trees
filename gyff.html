@@ -365,7 +365,7 @@
         饰品 <b id="cnt">0</b> 件 · 灯串 <b id="lights">0</b> 只 · 下一档 <b id="next">10</b>
       </div>
       <div class="rp-quota" id="rpQuota" style="display:none">🎁 本树 1/1</div>
-      <div class="rp-quota" id="giftProg" style="display:none">🎁 摇动 0/6</div>
+      <div class="rp-quota" id="giftProg" style="display:none">🎁 树梢动了动</div>
       <div class="keys">
         <kbd>1</kbd>–<kbd>8</kbd> 选饰品 · <kbd>空格</kbd> 摇树 · <kbd>D</kbd> 帮我装饰<br>
         <kbd>C</kbd> 清空 · <kbd>U</kbd> 撤销 · <kbd>S</kbd> 飘雪 · <kbd>M</kbd> 音效<br>
@@ -3497,7 +3497,7 @@ function giftTryDrop(){
 
   if (giftShakes === 2)      toast('树梢的雪又抖下来一层…');
   else if (giftShakes === 4) toast('树梢好像有什么在动 👀');
-  else if (giftShakes === giftNeed - 1) toast('快掉了！再摇一下 🎁');
+  else if (giftShakes === giftNeed - 1) toast('树梢有什么卡住了… 🎁');
 
   if (giftShakes < giftNeed) { giftUpdateProg(); return; }
 
@@ -3506,15 +3506,21 @@ function giftTryDrop(){
   rpDrop();
 }
 
-// 摇动进度胶囊：只在"还没掉出来、且还需要摇"的时候露出来
+// 摇动进度胶囊：只在"还没掉出来、且还需要摇"的时候露出来。
+// 刻意不报数字（原来写「再摇 3 下 (5/8)」）—— 那等于把门槛直接摊在屏幕上，
+// 和键位提示「或许摇动一下树」的含蓄口径冲突。改成只给"感觉"的四档文案，
+// 让她知道在往好的方向走，但不知道具体差几下。
 function giftUpdateProg(){
   var el = document.getElementById('giftProg');
   if (!el) return;
   var show = (typeof RP !== 'undefined') && RP.available && RP.available() &&
              !rpEnv && giftNeed > 0;
   if (!show) { el.style.display = 'none'; return; }
-  el.textContent = '🎁 再摇 ' + Math.max(0, giftNeed - giftShakes) + ' 下 (' +
-                   giftShakes + '/' + giftNeed + ')';
+  var f = giftNeed > 0 ? giftShakes / giftNeed : 0;
+  el.textContent = f < 0.3 ? '🎁 树梢动了动'
+                 : f < 0.6 ? '🎁 好像有什么在松'
+                 : f < 0.9 ? '🎁 快有了…'
+                 :           '🎁 就快了';
   el.style.display = '';
 }
 
