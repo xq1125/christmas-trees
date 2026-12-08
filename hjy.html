@@ -1678,19 +1678,23 @@ function hjyFandomDraw(it) {
  * 名字仍然靠「字体采样」拿到真实字形，但灯位不再落在网格中心：
  *   1) 离屏画布用 800 字重的系统字体把「韩佳韵」横排画一遍；
  *   2) getImageData 读回每格墨迹覆盖率 cov 和单像素 alpha 图 am；
- *   3) 撒点而不是排点：cov 达标的格子进候选区，先随机丢掉一部分（留空隙），
+ *   3) 撒点而不是排点：cov 达标的格子进候选区，先按 dens（笔画主体）/ densEdge（边缘）
+ *      随机丢掉一部分（留空隙），
  *      留下的格子在 ±0.72 格内随机取点 —— 抖动幅度超过半格，相邻格的可放区域
  *      互相重叠，"行列"这件事从原理上就不存在；再用 am 做拒绝采样（点必须真
  *      落在笔画里）和最小间距松弛（挤掉扎堆）。随机源是格号哈希，同一位置
  *      每次重算结果完全一致，resize 不洗牌、换机器不变样；
- *   4) 亮度 b = rand()^2.7 的幂律分布：绝大多数很暗很小，极少数特别亮特别大，
+ *   4) 亮度 b = bLo + (1-bLo)·rand()^bPow 的幂律分布：绝大多数偏暗偏小，极少数特别亮
+ *      特别大。下限 bLo 一定要抬到肉眼可见 —— 上一轮 bLo 0.06 把整片压暗，字就是这么
+ *      散掉的；像星靠位置随机、大小不一、各自闪烁和少数特别亮，不靠整体发暗。
  *      尺寸跟着亮度走；笔画主体整体比边缘略亮，字的"脊"因此更清楚；
  *   5) 笔画端点 / 转折 / 交叉处挑 13~20 颗主角星，给四角星芒（一半再带斜芒），
  *      并在它们之间连 alpha 0.07 的极淡星座连线；
  *   6) 应援色按 Voronoi 分片（一块一块的观众席），区内留 13% 串色，七色整体
  *      往灰蓝压 20% 去掉糖果感；
  *   7) 呼吸分 3 组不同频率不同相位，每颗星还有自己的幅度：暗星几乎熄灭、
- *      亮星只是轻微闪，另有 17% 稳定背景星完全不闪 —— 有稳的才有深浅；
+ *      亮星只是轻微闪；完全不闪的稳定星只留给暗区氛围那几十颗，笔画里一颗不留 ——
+ *      稳定星混进笔画，那一段就不闪了，读起来像贴上去的一块死皮；
  *   8) 星位 / 亮度 / 颜色 / 主角星都存在离屏坐标系里并按网格缓存，四个界面状态
  *      共用同一片星野；底下那片半透明暗区保留，让灯"坐进"场景；
  *   9) 仍然全程烘进静态层，每帧只有一次静态 drawImage + 三次小尺寸呼吸层
@@ -1714,24 +1718,28 @@ const nameglowCFG = {
   weak: 0.13,         // 弱门槛：过这条才进候选区。只圈定撒点范围，不再补边缘把笔画填实
   jit: 0.72,          // 抖动幅度（单位：格）。>0.5 后相邻格的可放区域互相重叠，行列彻底散架
   tries: 4,           // 每格撒点尝试次数（拒绝采样 + 最小间距松弛）
-  dens: 0.70,         // 覆盖率：候选格里最终只留这么多灯位 —— 笔画里留出暗的间隙
+  dens: 0.92,         // 覆盖率：笔画主体格里留这么多灯位。上一轮 0.70 把笔画拆断了
+  densEdge: 0.40,     // 边缘格（weak~ratio）的覆盖率：主体密、边缘疏，字才立得住
   mdK: 0.82,          // 相邻两颗星的最小间距 = 格 × mdK（挤掉扎堆，也挤掉残余晶格）
   spK: 0.0109, spMin: 4.2, spMax: 6.8,    // 撒点格距 = 名字宽 × spK（夹在 min~max）
   cellMin: 5, cellMax: 7,                 // 采样网格允许范围（离屏像素）
   wMax: 0.46, wMin: 0.34, wStep: 0.01,    // 名字宽度占画面宽的比例搜索区间
   yMin: 0.015, yMax: 0.30, yMax2: 0.46,   // 首选横带 1.5%~30%；放不下再放宽到 46%
   aspectGuess: 3.05,
-  haloK: 1.05,        // 亮星光晕半径 = 格距 × haloK（暗星按亮度缩到一半以下）
+  haloK: 1.18,        // 亮星光晕半径 = 格距 × haloK（暗星按亮度缩到一半以下）
   coreK: 0.15,        // 中心亮点半径 = 格距 × coreK（同样按亮度缩）
-  bPow: 2.7,          // 亮度分布指数：b = rand()^bPow —— 绝大多数很暗，极少数特别亮
-  bLo: 0.06,          // 最暗一颗也留一点点光，别整片黑掉
+  bPow: 1.9,          // 亮度分布指数：b = rand()^bPow —— 仍然绝大多数暗、极少数特别亮。
+                      //       指数只保留"长尾"，不再配 0.06 的下限：2.7 配 0.06 等于整片压暗
+  bLo: 0.32,          // 下限：最暗那批星也要肉眼可见。"像星"靠位置随机/大小不一/各自闪，
+                      //       不靠整体发暗 —— 上一轮把下限压到 0.06，字就是这么散掉的
   heroMin: 13,        // 主角星（带四角星芒）数量下限
   heroMax: 20,        // 上限：再多就成装饰图案了
   heroGap: 0.15,      // 主角星最小间距 = 墨迹宽 × 这个比例，保证撒在三个字上
   zoneK: 9,           // 应援色分区数（Voronoi 种子）：一块一块的观众席，不是每颗随机换色
   speck: 0.13,        // 区内杂色比例：留一点串色更像真实灯海
   softK: 0.20,        // 七色往灰蓝里压一点，别太糖果
-  stableFrac: 0.17,   // 几乎不闪的背景星比例（有稳的才有层次）
+  stableFrac: 0,      // 笔画里的星全部参与呼吸：稳定星只留给暗区氛围（见下面 amb 那段），
+                      // 混在笔画里会让一部分笔画"不闪"，读起来像一块死板的贴皮
   twkGroups: 3,       // 呼吸分组数：同组同相位，组间相位错开 → 整片星此起彼伏
   maxLamp: 2600       // 灯数上限（降密度后本来就在 1200 上下，这里只兜极端情况）
 };
@@ -1890,7 +1898,8 @@ function nameglowScatter(smp) {
       const cv = cov[id];
       if (cv <= cfg.weak) continue;
       const s = id * 2.117 + 5.9;
-      if (nameglowRnd(s + 3.7) > cfg.dens) continue;      // 不填满：靠星团疏密读字
+      // 不填满：主体格留 dens、边缘格只留 densEdge —— 靠"笔画密、四周疏"读字
+      if (nameglowRnd(s + 3.7) > (cv > cfg.ratio ? cfg.dens : cfg.densEdge)) continue;
       const cx = (gx + 0.5) * cell, cy = (gy + 0.5) * cell;
       let px = -1, py = -1;
       for (let a = 0; a < cfg.tries; a++) {
@@ -1920,15 +1929,20 @@ function nameglowScatter(smp) {
         px = qx; py = qy; break;
       }
       if (px < 0) {
-        // 几次都没挤进去：笔画主体宁可回到格心附近（仍带小抖动，绝不落回格点），
-        // 也不能让笔画断掉；边缘格就干脆放弃 —— 空隙本来就是要留的。
+        // 最小间距没挤进去：笔画不能断，但绝不能为此缩回格心 —— 抖动一缩，
+        // "行列"就重新长回来了（那正是钻石画）。所以放弃的是间距、不是抖动：
+        // 用和主路径同样的 ±jit 大抖动再试几次，只不做碰撞检查。边缘格就干脆放弃。
         if (cv <= cfg.ratio) continue;
-        const qx = cx + (nameglowRnd(s + 913.7) - 0.5) * cell * 0.55;
-        const qy = cy + (nameglowRnd(s + 147.3) - 0.5) * cell * 0.55;
-        const ix = qx | 0, iy = qy | 0;
-        if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) continue;
-        if (am[iy * SW + ix] <= cfg.alpha) continue;
-        px = qx; py = qy;
+        for (let a = 0; a < cfg.tries && px < 0; a++) {
+          const q = s + 913.7 + a * 29.7;
+          const qx = cx + (nameglowRnd(q) - 0.5) * 2 * jit;
+          const qy = cy + (nameglowRnd(q + 147.3) - 0.5) * 2 * jit;
+          const ix = qx | 0, iy = qy | 0;
+          if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) continue;
+          if (am[iy * SW + ix] <= cfg.alpha) continue;
+          px = qx; py = qy;
+        }
+        if (px < 0) continue;
       }
       const oi = ((py / cell) | 0) * gw + ((px / cell) | 0);
       if (oi >= 0 && oi < occ.length) { if (!occ[oi]) occ[oi] = []; occ[oi].push([px, py]); }
@@ -2215,7 +2229,7 @@ function nameglowBuild(state) {
         // 尺寸跟着亮度走：暗星只有 1px 上下的点，亮星才有像样的核心 + 大光晕
         hs: hsBase * (0.48 + 1.00 * b * b) * hb,
         r: rBase * (0.38 + 1.35 * b * b) * hb,
-        lit: 0.26 + 0.62 * b,
+        lit: 0.30 + 0.68 * b,   // 下限 0.30 起步：暗星也要看得见，层次交给大小和闪烁
         // 呼吸幅度：暗星可以几乎熄灭再回来，亮星只是轻微闪
         tw: st.g < 0 ? 0 : (0.15 + 0.33 * (1 - b)) * st.amp,
         g: st.g
@@ -2230,6 +2244,12 @@ function nameglowBuild(state) {
       const ax = best.x0 + (nameglowRnd(s) * 1.5 - 0.25) * best.w;
       const ay = best.y0 + (nameglowRnd(s + 13.3) * 1.9 - 0.45) * best.h;
       if (ax < 6 || ax > W - 6 || ay < 4 || ay > H * 0.60) continue;
+      // 背景星只当暗区氛围：落在笔画里的丢掉 —— 稳定星混进字里，那一段就不闪了，
+      // 读起来像贴上去的一块死皮，正好毁掉"整片星野里字是密出来的"这件事。
+      const igx = Math.floor(((ax - best.x0) / k + smp.minX) / smp.cell);
+      const igy = Math.floor(((ay - best.y0) / k + smp.minY) / smp.cell);
+      if (igx >= 0 && igy >= 0 && igx < smp.gw && igy < smp.gh &&
+          smp.cov[igy * smp.gw + igx] > nameglowCFG.weak) continue;
       const b = 0.04 + 0.22 * Math.pow(nameglowRnd(s + 41.7), 2.3);
       list.push({
         x: ax, y: ay, ci: nameglowRnd(s + 61.3) < 0.78 ? 7 : ((nameglowRnd(s + 77.1) * 7) | 0) % 7,
@@ -2419,9 +2439,9 @@ function nameglowBake(lamps, best, hsBase, res) {
   //    清晰的星，不会变成一团糊。（要是雾摊得跟星距一样小，就会糊成毛玻璃。）
   g.globalCompositeOperation = 'lighter';
   const mistR = hsBase * 5.0;
-  for (let i = 0; i < lamps.length; i += 3) {
+  for (let i = 0; i < lamps.length; i += 2) {
     const p = lamps[i];
-    nameglowSoft(g, p.x, p.y, mistR, mistR, '118,158,214', 0.0060);
+    nameglowSoft(g, p.x, p.y, mistR, mistR, '118,158,214', 0.0085);
   }
   // 4) 星点：光晕 + 中心亮点。亮度是幂律分布的 —— 一眼看过去
   //    是"一片星，其中几颗特别扎眼"，而不是一墙等大的灯珠。
