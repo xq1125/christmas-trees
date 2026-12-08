@@ -1612,6 +1612,59 @@ function updateParts(dt){
   }
 }
 
+/* 只读探针（供 tools/test-particles-in-globe.js 回归用）：把每个粒子（含光晕外圈）
+ * 相对球壁与球内裁剪圆的位置交出去，并可选地手动推进若干帧 —— headless 的
+ * --virtual-time-budget 实测只泵 2~6 帧 rAF，靠自然时间走不到「摇完再静置十秒」。
+ * 页面自身从不调用它，所以渲染与没有它时完全一致。 */
+var namestarPumpTs = 0;
+window.namestarPartsDbg = function(pump){
+  if(pump !== 0){
+    var raf0 = window.requestAnimationFrame;      // 手动走帧前先把 rAF 换成空桩
+    window.requestAnimationFrame = function(){ return 0; };
+    var step = pump > 0 ? 16.7 : 0;               // 负数 = 冻结时间只重画（dt 夹到 0.001）
+    for(var pf = 0; pf < (pump > 0 ? pump : -pump); pf++){ namestarPumpTs += step; frame(namestarPumpTs); }
+    window.requestAnimationFrame = raf0;
+  }
+  function scan(arr, spriteK){
+    var o = { n: arr.length, maxd: 0, out: 0, outBelowFloor: 0, overClip: 0, worst: null };
+    for(var i = 0; i < arr.length; i++){
+      var p = arr[i];
+      var d = Math.sqrt(p.u * p.u + p.v * p.v);
+      if(d > o.maxd){ o.maxd = d; o.worst = [ +p.u.toFixed(3), +p.v.toFixed(3) ]; }
+      if(d > 1){ o.out++; if(p.v >= FLOOR_V) o.outBelowFloor++; }
+      // 光晕外圈是否越过「球内裁剪圆」（半径 R-1，即 1 - 1/R 归一化）
+      if(d + p.r * spriteK > 1 - 1 / R) o.overClip++;
+    }
+    o.maxd = +o.maxd.toFixed(4);
+    return o;
+  }
+  var hl = Math.sqrt(hover.u * hover.u + hover.v * hover.v);
+  return {
+    n: parts.length, cn: confetti.length,
+    R: +R.toFixed(2), cx: +cx.toFixed(2), cy: +cy.toFixed(2), W: W, H: H, DPR: DPR,
+    floorV: FLOOR_V, floorU: +FLOOR_U.toFixed(4),
+    parts: scan(parts, 2.2),
+    confetti: scan(confetti, 2.4),
+    hoverLen: +hl.toFixed(4),
+    hlOuter: +((hl + 0.42) * R).toFixed(1),        // 跟随指针的玻璃高光外沿（px）
+    rimPx: +R.toFixed(1),
+    shakeOff: +Math.sqrt(globe.ox * globe.ox + globe.oy * globe.oy).toFixed(3)
+  };
+};
+
+/* 测试用：把粒子从画面里临时摘掉 / 装回，用来证明「粒子 + 光晕外圈」一像素都没画到球外。
+ * 只有回归脚本会调用，页面自身永远不调用。 */
+var namestarHiddenP = null, namestarHiddenC = null;
+window.namestarPartsHide = function(on){
+  if(on){
+    namestarHiddenP = parts.splice(0, parts.length);
+    namestarHiddenC = confetti.splice(0, confetti.length);
+  } else {
+    if(namestarHiddenP){ for(var i = 0; i < namestarHiddenP.length; i++) parts.push(namestarHiddenP[i]); namestarHiddenP = null; }
+    if(namestarHiddenC){ for(var j = 0; j < namestarHiddenC.length; j++) confetti.push(namestarHiddenC[j]); namestarHiddenC = null; }
+  }
+};
+
 function updateGlobeMotion(dt){
   // 球体晃动弹簧（回位 + 阻尼）
   var k = 46, c = 7.5;
@@ -1916,8 +1969,13 @@ function namestarDraw(){
   var glow = useFx ? fx.glow : 0;
   var FC = namestarFXCFG;
   /* 传光进行中：还没传到的星先压暗，「光跑到哪了」才看得出来；传完（run<0）自动取消，
-   * 所以静止时 dark=0、preK=1，渲染与没有这套交互时逐像素同构。 */
-  var dark = (useFx && fx.run >= 0) ? FC.dark * Math.min(1, fx.run * FC.darkIn) : 0;
+   * 所以静止时 dark=0、preK=1，渲染与没有这套交互时逐像素同构。
+   * 其它点击效果（流星 / 涟漪 / 连线）用同一个 fx.dk 做压暗，静止时也是硬 0。 */
+  var dark = 0;
+  if(useFx){
+    if(fx.run >= 0) dark = FC.dark * Math.min(1, fx.run * FC.darkIn);
+    else if(fx.dk > 0) dark = fx.dk;
+  }
   ctx.save();
   ctx.lineCap = 'round';
   var links = namestar.links;
@@ -1937,7 +1995,12 @@ function namestarDraw(){
     var st = list[j];
     var aw = useFx ? fx.awake[j] : 0;                 // 0~1 唤醒度：亮、大、闪得快
     var X = useFx ? fx.dx[j] : st.x, Y = useFx ? fx.dy[j] : st.y;
-    var br = 0.5 + 0.5 * Math.sin(time * st.sp + st.ph + (useFx ? fx.ap[j] : 0));
+    var phOff = 0;
+    if(useFx){
+      phOff = fx.ap[j];
+      if(fx.brs > 0) phOff += fx.brs * (st.ph - 3.14159) * 0.34;   // E 呼吸：相位略微散开（brs=0 时这一项是硬 0）
+    }
+    var br = 0.5 + 0.5 * Math.sin(time * st.sp + st.ph + phOff);
     // ③ 传光亮度：冲高（快起慢落）+ 余亮（已经跑过的）+ 传完瞬间整片提亮 + 起点额外
     var el = 0;
     if(useFx){
@@ -1952,6 +2015,7 @@ function namestarDraw(){
       if(av > 0) el += av * FC.afAmp;
       if(glow > 0) el += glow * FC.flAmp;
       if(j === fx.startStar) el += fx.srcGlow * FC.srcAmp;
+      if(fx.bre > 0) el += fx.bre * FC.breAmp;         // E 群星呼吸：整片一起亮起来再暗下去
       if(el > 1.7) el = 1.7;                          // 上限锁死：绝不糊成一片白
     }
     var boost = 1 + 1.00 * aw + 0.30 * el;
@@ -1984,7 +2048,7 @@ function namestarDraw(){
   }
   /* 光迹：波前在两颗星之间滑过的一小段彗尾，只沿笔画连线画；一跳去别处起笔就断开，
    * 免得跨字拉一条直线。整段一条 path + 一个圆点，零渐变、零对象新建。 */
-  if(useFx && fx.run >= 0 && fx.wf >= 0.5 && fx.seq){
+  if(useFx && fx.efx === 0 && fx.run >= 0 && fx.wf >= 0.5 && fx.seq){
     var maxJ2 = (fx.sp * 2.6) * (fx.sp * 2.6);
     var hx = fx.hx, hy = fx.hy;
     var t0 = fx.wf | 0; if(t0 > n - 1) t0 = n - 1;
@@ -2008,6 +2072,12 @@ function namestarDraw(){
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#fffbe8';
     ctx.beginPath(); ctx.arc(hx, hy, 2.3, 0, TAU); ctx.fill();
+  }
+  /* 点击效果的「额外画的东西」：流星尾迹 / 涟漪波环 / 星座连线。
+   * 静止时 fx.efx = -1，这一句直接跳过，一次遍历都不做。 */
+  if(useFx && fx.efx >= 0){
+    var fxDraw = namestarEFFECTS[fx.efx].draw;
+    if(fxDraw) fxDraw(dim);
   }
   ctx.restore();
 }
@@ -2044,12 +2114,34 @@ var namestarFXCFG = {
   trail: 6,                              // 波前后面拖几段光迹（沿笔画连线，换笔就断开）
   noteWant: 30, noteMin: 6, noteMax: 10,// 每 noteEvery 颗星发一个音（目标 ~30 音，夹在 6~10）
   blessIn: 0.36, blessHold: 2.0, blessOut: 0.6,
-  chimeBless: [1046.50, 1318.51, 1567.98]
+  chimeBless: [1046.50, 1318.51, 1567.98],
+  /* —— 以下都是「多种点击效果」新增参数：B 流星 / C 涟漪 / D 连线 / E 呼吸 —— */
+  metDur: 0.94, metHold: 0.34,          // B：流星横扫时长 / 飞出后尾迹收掉的停顿
+  metSpan: 1.66, metDrop: 0.62,         // B：横向扫过 1.66 倍名字宽、竖向落下 0.62 倍名字高（斜着划）
+  metLit: 3.4, metDark: 0.44, metNote: 13,   // B：离流星多近算被扫到（×星间距）/ 未扫到压暗 / 每几颗一点高音
+  ripSpeed: 205, ripK: 1.40,            // C：波前半径 px/s / 要扫到 1.40 倍「名字包围盒对角线的一半」
+  ripGap: 24, ripRingLife: 0.50, ripDark: 0.46, ripNote: 12,  // C：每隔多少 px 发一圈 / 每圈活多久 / 还没扫到的压暗
+  lineDur: 1.40, lineFade: 0.70,        // D：连线自绘时长 / 画完之后线与亮度一起缓缓退去
+  lineDark: 0.60, lineAf: 1.70,         // D：非主角星压暗（骨架才读得出）/ 主角星余亮初值（比传光更黏）
+  lineMax: 34, lineJump: 6.0, lineNote: 8,     // D：主角星最多取几颗（越少线越长越像星座）/ 超过几倍星间距算抬笔 / 大约几声「叮」
+  breDur: 1.88, breAmp: 1.05            // E：一次深呼吸时长 / 呼吸的提亮系数
 };
 /* 上行音阶：五声音阶 C-D-E-G-A 跨两个八度多一点。光每传一段就顺着它往上爬一级，
  * 整片传完正好爬完一遍，收尾接 chimeBless 那三个音 —— 是一段上行旋律，不是糊成一片的噪音。 */
 var namestarSCALE = [523.25, 587.33, 659.25, 783.99, 880.00,
                      1046.50, 1174.66, 1318.51, 1567.98, 1760.00];
+/* 每种效果各自的音效性格（都走既有 playNote/playChime，不新建 AudioContext）：
+ * B 流星 = 一串下滑的「咻」+ 零星几点高音；C 涟漪 = 一声低响 + 随半径逐级升高的琶音；
+ * D 连线 = 每连上一颗一声稀疏的「叮」；E 呼吸 = 错开起音叠成一个长音的渐强渐弱。 */
+var namestarSFX = {
+  metGlide: [1567.98, 1318.51, 1046.50, 880.00, 659.25],   // 由亮到暗的下滑
+  metPing:  [1760.00, 2093.00],                             // 被扫到的零星高音
+  ripRoot:  261.63,                                         // 起波那一声低响
+  lineDing: [1174.66, 1318.51, 1567.98, 1760.00],           // 清脆的连线「叮」
+  breath:   [392.00, 587.33, 783.99, 587.33]                // 叠成一次长呼吸的四个音
+};
+var namestarMTN = 20;      // 流星尾迹池：定长 20 个采样点（不播放时一次遍历都不做）
+var namestarRINGN = 4;     // 涟漪波环池：定长 4 圈
 var namestarFx = {
   cap: 0, awake: null, ox: null, oy: null, ovx: null, ovy: null, ap: null,
   dx: null, dy: null, pt: null, af: null, on: null,
@@ -2061,7 +2153,13 @@ var namestarFx = {
   startStar: -1, lastStar: -1, srcGlow: 0, hx: 0, hy: 0,
   noteEvery: 10, noteStep: 1, notes: 0, npk: -1, nplayed: 0,
   bless: -1, btext: '', bgrad: null, bfs: 18,
-  btextW: 160, btx: 0, bty: 0
+  btextW: 160, btx: 0, bty: 0,
+  /* —— 点击效果状态：全部定长、静止时全部归零（efx=-1 表示没有在跑的效果） —— */
+  efx: -1, et: 0, dk: 0,
+  mt: new Float32Array(namestarMTN * 3), mcnt: 0, mhead: 0, mFade: 0, mvx: 0, mvy: 0,
+  ring: new Float32Array(namestarRINGN * 2), rhead: 0, ripNext: 0, ripMax: 0,
+  pidx: null, pjmp: null, pcnt: 0, lineA: 0, lineFade: 0,
+  bre: 0, brs: 0, wait: 0
 };
 
 /* 笔画传播顺序：只在生成星位时算一次（resize 重算一次），每帧只是按下标取用。
@@ -2157,6 +2255,7 @@ function namestarAllocFx(list, sp, ord){
     fx.pt    = new Float32Array(c); fx.af  = new Float32Array(c);
     fx.on    = new Uint8Array(c);
     fx.ord   = new Int32Array(c);   fx.rk  = new Int32Array(c);   fx.seq = new Int32Array(c);
+    fx.pidx  = new Int32Array(c);   fx.pjmp = new Uint8Array(c);   // D 连线效果：主角星序列 + 抬笔标记
     fx.cap = c;
   }
   var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -2184,6 +2283,24 @@ function namestarAllocFx(list, sp, ord){
   fx.run = -1; fx.wf = -1; fx.cur = 0; fx.srcGlow = 0;
   fx.startStar = -1; fx.lastStar = -1;
   fx.bless = -1; fx.bgrad = null; fx.btext = '';
+  namestarFxZero();                       // 点击效果的新增状态全部归零（静止时与改动前同构）
+  /* D「星座连线自绘」的主角星：按笔画顺序取转折与末端（lit ≥ 0.7），太密就等间隔抽稀，
+   * 末尾那颗一定收进来；再标出「相邻两颗离得太远」的抬笔段，连线绝不跨字拉直线。
+   * 只在生成星位时算一次，每帧只是按下标取。 */
+  var raw = 0, maxJ2 = (sp * namestarFXCFG.lineJump) * (sp * namestarFXCFG.lineJump);
+  for(i = 0; i < n; i++){
+    if(list[fx.ord[i]].lit >= 0.7) fx.pidx[raw++] = fx.ord[i];
+  }
+  var stride = Math.max(1, Math.ceil(raw / namestarFXCFG.lineMax));
+  var pc = 0;
+  for(i = 0; i < raw; i += stride) fx.pidx[pc++] = fx.pidx[i];
+  if(raw > 1 && (raw - 1) % stride !== 0) fx.pidx[pc++] = fx.pidx[raw - 1];
+  for(i = 0; i + 1 < pc; i++){
+    var aa = list[fx.pidx[i]], bb = list[fx.pidx[i + 1]];
+    var ex = bb.x - aa.x, ey = bb.y - aa.y;
+    fx.pjmp[i] = (ex * ex + ey * ey > maxJ2) ? 1 : 0;
+  }
+  fx.pcnt = pc;
 }
 
 /* 每帧推进：传光波前 → 唤醒缓动 → 推开目标位移 → 弹簧回位 → 冲高/余亮衰减 → 祝福计时 */
@@ -2193,43 +2310,10 @@ function namestarStepFx(dt){
   var list = namestar.stars, i;
   var C = namestarFXCFG;
 
-  /* ③ 传光：波前 seq[0..] 按固定速率往前爬，爬到哪颗就点亮哪颗（一颗星也不挪位置） */
-  if(fx.run >= 0){
-    fx.run += dt;
-    var w = fx.run * fx.wfRate;
-    if(w > n) w = n;
-    fx.wf = w;
-    var upto = w | 0;
-    while(fx.cur <= upto && fx.cur < n){
-      var si = fx.seq[fx.cur];
-      fx.pt[si] = 0.0001;                       // 冲高计时开始走（下一帧起形状就是它自己）
-      fx.af[si] = C.af0;                        // 余亮：跑过的星留一点亮，随后慢慢褪掉
-      fx.on[si] = 1;                            // 已经传到了：不再被「还没点亮」压暗
-      if(fx.cur % fx.noteEvery === 0){          // 每 6~10 颗一个音，音高随进度逐级升高
-        var pk = ((fx.cur / fx.noteEvery) * fx.noteStep) | 0;
-        if(pk >= namestarSCALE.length) pk = namestarSCALE.length - 1;
-        playNote(namestarSCALE[pk], 0, 0.44, 0.042);
-        fx.npk = pk; fx.nplayed++;              // 探针：这段旋律已经爬到第几级、共发了几个音
-      }
-      fx.lastStar = si;
-      fx.cur++;
-    }
-    // 波前位置：在「正在传的那两颗」之间按进度插值，画光迹与探针都用它
-    if(n > 1){
-      var h0 = w | 0; if(h0 > n - 2) h0 = n - 2; if(h0 < 0) h0 = 0;
-      var hf = w - h0; if(hf > 1) hf = 1;
-      var ha = fx.seq[h0], hb = fx.seq[h0 + 1];
-      fx.hx = fx.dx[ha] + (fx.dx[hb] - fx.dx[ha]) * hf;
-      fx.hy = fx.dy[ha] + (fx.dy[hb] - fx.dy[ha]) * hf;
-    }
-    fx.srcGlow += (1 - fx.srcGlow) * dt * 9;    // 起点那颗「接住」光，稳住最亮
-    if(fx.run >= fx.runDur){
-      fx.run = -1; fx.wf = -1; fx.cur = 0;      // 传完：光迹收掉，起点交还给整片
-      fx.srcGlow = 0; fx.startStar = -1;
-      fx.glow = 1;                              // 三个字同时亮一下
-      namestarStartBless();
-    }
-  }else if(fx.glow > 0){
+  /* ③ 点击效果：一次只跑一种（随机轮换、不连续重复），推进完全交给各自的 step ——
+   * 表驱动，不在这里散落 if。原来的「沿笔画传光」就是其中的 A。 */
+  if(fx.efx >= 0) namestarEFFECTS[fx.efx].step(dt);
+  if(fx.glow > 0){
     fx.glow -= fx.glow * dt * 2.6;              // 整片提亮缓缓回落（指数，绝不硬切）
     if(fx.glow < 0.004) fx.glow = 0;            // 落到硬 0：保证最后与改动前完全同构
   }
@@ -2242,8 +2326,9 @@ function namestarStepFx(dt){
   }
 
   // 粗筛：光标在「包围盒外扩一个半径」之外，就完全不做逐星距离计算
+  // （效果跑完之前也不做唤醒/轻推：跑效果时名字是主角，不该同时被光标搅动）
   var rad = fx.rad;
-  fx.near = fx.has && fx.run < 0 &&
+  fx.near = fx.has && fx.run < 0 && fx.efx < 0 &&
             fx.px > fx.x0 - rad && fx.px < fx.x0 + fx.bw + rad &&
             fx.py > fx.y0 - rad && fx.py < fx.y0 + fx.bh + rad;
 
@@ -2322,6 +2407,376 @@ function namestarFireRun(x, y){
   fx.bless = -1; fx.bgrad = null; fx.btext = '';
 }
 
+/* ---------------- 新增：点击名字的多种效果（随机轮换，跑完都接祝福） ----------------
+ * 五种效果写在一张表里：A 沿笔画传光（原有实现）、B 流星扫过、C 涟漪扩散、
+ * D 星座连线自绘、E 群星呼吸。每次点击随机挑一种，且绝不与上一次重复。
+ * 四种新效果都只动「亮度 / 闪烁相位」：位置类位移一律为 0，星星绝不炸开、绝不被弹走。
+ * 状态全部放进 namestarFx 那套定长 TypedArray —— 每帧零对象新建、零渐变新建；
+ * 流星尾迹与涟漪波环是定长池，不播放时连一次遍历都不做；
+ * 收尾统一走 namestarFxEnd() → namestarFxZero()，把新增字段全部归成硬 0，
+ * 于是「静止且无偏移时渲染与没有这套交互时逐像素同构」这条不变量继续成立。
+ * 时长：A ≈1.6~2.3s（原有）、B ≈1.3s、C ≈1.4~1.8s、D ≈2.1s、E ≈1.9s，跑完都接祝福。 */
+
+/* 静止归零：没有在跑的效果时，这些字段必须全是 0 / -1 */
+function namestarFxZero(){
+  var fx = namestarFx, i;
+  fx.efx = -1; fx.et = 0; fx.dk = 0;
+  fx.mcnt = 0; fx.mhead = 0; fx.mFade = 0; fx.mvx = 0; fx.mvy = 0;
+  fx.rhead = 0; fx.ripNext = 0; fx.ripMax = 0;
+  fx.lineA = 0; fx.lineFade = 0; fx.bre = 0; fx.brs = 0; fx.wait = 0;
+  for(i = 0; i < namestarMTN * 3; i++) fx.mt[i] = 0;
+  for(i = 0; i < namestarRINGN * 2; i++) fx.ring[i] = 0;
+}
+
+/* 开跑前复位：逐星亮度标记 + 传光计时 + 效果状态 + 祝福计时 */
+function namestarFxReset(){
+  var fx = namestarFx, n = namestar.n, i;
+  for(i = 0; i < n; i++){ fx.pt[i] = 0; fx.af[i] = 0; fx.on[i] = 0; }
+  fx.run = -1; fx.wf = -1; fx.cur = 0; fx.glow = 0; fx.srcGlow = 0;
+  fx.startStar = -1; fx.lastStar = -1; fx.hx = 0; fx.hy = 0;
+  fx.npk = -1; fx.nplayed = 0;
+  fx.bless = -1; fx.bgrad = null; fx.btext = '';
+  namestarFxZero();
+}
+
+/* 收尾：这一轮效果用过的字段全部归零（亮度余辉交给自然衰减，最后一定落到硬 0） */
+function namestarFxEnd(){
+  var fx = namestarFx;
+  fx.wf = -1; fx.cur = 0; fx.hx = 0; fx.hy = 0;
+  namestarFxZero();
+}
+
+/* —— A 沿笔画传光：原有实现原样搬进表里（波前 + 音阶 + 光迹） —— */
+function namestarStartStroke(x, y){ namestarFireRun(x, y); }
+function namestarStrokeStep(dt){
+  var fx = namestarFx, n = namestar.n, C = namestarFXCFG;
+  if(fx.run < 0){ if(fx.glow <= 0) namestarFxEnd(); return; }
+  fx.run += dt;
+  var w = fx.run * fx.wfRate;
+  if(w > n) w = n;
+  fx.wf = w;
+  var upto = w | 0;
+  while(fx.cur <= upto && fx.cur < n){
+    var si = fx.seq[fx.cur];
+    fx.pt[si] = 0.0001;                       // 冲高计时开始走（下一帧起形状就是它自己）
+    fx.af[si] = C.af0;                        // 余亮：跑过的星留一点亮，随后慢慢褪掉
+    fx.on[si] = 1;                            // 已经传到了：不再被「还没点亮」压暗
+    if(fx.cur % fx.noteEvery === 0){          // 每 6~10 颗一个音，音高随进度逐级升高
+      var pk = ((fx.cur / fx.noteEvery) * fx.noteStep) | 0;
+      if(pk >= namestarSCALE.length) pk = namestarSCALE.length - 1;
+      playNote(namestarSCALE[pk], 0, 0.44, 0.042);
+      fx.npk = pk; fx.nplayed++;              // 探针：这段旋律已经爬到第几级、共发了几个音
+    }
+    fx.lastStar = si;
+    fx.cur++;
+  }
+  // 波前位置：在「正在传的那两颗」之间按进度插值，画光迹与探针都用它
+  if(n > 1){
+    var h0 = w | 0; if(h0 > n - 2) h0 = n - 2; if(h0 < 0) h0 = 0;
+    var hf = w - h0; if(hf > 1) hf = 1;
+    var ha = fx.seq[h0], hb = fx.seq[h0 + 1];
+    fx.hx = fx.dx[ha] + (fx.dx[hb] - fx.dx[ha]) * hf;
+    fx.hy = fx.dy[ha] + (fx.dy[hb] - fx.dy[ha]) * hf;
+  }
+  fx.srcGlow += (1 - fx.srcGlow) * dt * 9;    // 起点那颗「接住」光，稳住最亮
+  if(fx.run >= fx.runDur){
+    fx.run = -1; fx.wf = -1; fx.cur = 0;      // 传完：光迹收掉，起点交还给整片
+    fx.srcGlow = 0; fx.startStar = -1;
+    fx.glow = 1;                              // 三个字同时亮一下
+    namestarStartBless();
+  }
+}
+
+/* —— B 流星扫过：一颗带长尾的流星斜着划过名字，经过之处星星「点亮再落下」 ——
+ * 尾迹是定长池里的 20 个采样点，逐段变细变淡（不是实线，也不建渐变）。 */
+function namestarStartMeteor(x, y){
+  var fx = namestarFx, C = namestarFXCFG;
+  var left = x < fx.bcx;                       // 从离点击点近的一侧扫向另一侧
+  fx.hx = left ? fx.x0 - fx.bw * 0.30 : fx.x0 + fx.bw * 1.30;
+  fx.hy = fx.y0 - fx.bh * 0.50;                // 从名字上沿外一点起笔
+  fx.mvx = (left ? 1 : -1) * fx.bw * C.metSpan / C.metDur;
+  fx.mvy = fx.bh * (1 + C.metDrop) / C.metDur; // 斜着划：横向扫 1.66 倍宽、竖向落 1.62 倍高
+  fx.mFade = 1; fx.dk = 0;
+  for(var i = 0; i < namestarSFX.metGlide.length; i++)
+    playNote(namestarSFX.metGlide[i], i * 0.055, 0.20, 0.040);   // 一声由亮到暗的「咻」
+}
+function namestarMeteorStep(dt){
+  var fx = namestarFx, n = namestar.n, C = namestarFXCFG, list = namestar.stars;
+  fx.et += dt;
+  if(fx.et < C.metDur){
+    fx.hx += fx.mvx * dt; fx.hy += fx.mvy * dt;
+    var o3 = fx.mhead * 3;
+    fx.mt[o3] = fx.hx; fx.mt[o3 + 1] = fx.hy;
+    fx.mhead = (fx.mhead + 1) % namestarMTN;
+    if(fx.mcnt < namestarMTN) fx.mcnt++;
+    var lr = C.metLit * fx.sp, lr2 = lr * lr;
+    for(var i = 0; i < n; i++){
+      if(fx.on[i]) continue;
+      var ddx = list[i].x - fx.hx, ddy = list[i].y - fx.hy;
+      if(ddx * ddx + ddy * ddy > lr2) continue;
+      fx.on[i] = 1; fx.pt[i] = 0.0001; fx.af[i] = C.af0;   // 扫到：冲高一下再落回
+      fx.cur++;
+      if(fx.cur % C.metNote === 0)
+        playNote(namestarSFX.metPing[((fx.cur / C.metNote) | 0) % 2], 0, 0.24, 0.026);
+    }
+    fx.dk = C.metDark * Math.min(1, fx.et * 5);
+    return;
+  }
+  if(fx.et < C.metDur + C.metHold){            // 飞出去了：尾迹与压暗一起收掉
+    var k = (fx.et - C.metDur) / C.metHold;
+    fx.mFade = 1 - k; fx.dk = C.metDark * (1 - k);
+    return;
+  }
+  fx.mFade = 0; fx.mcnt = 0; fx.dk = 0;
+  if(!fx.wait){ fx.wait = 1; fx.glow = 1; namestarStartBless(); }   // 名字整体亮一下
+  if(fx.glow <= 0) namestarFxEnd();
+}
+function namestarMeteorDraw(dim){
+  var fx = namestarFx, m = fx.mcnt;
+  if(m < 2 || fx.mFade <= 0) return;
+  var st0 = fx.mhead - m; if(st0 < 0) st0 += namestarMTN;
+  var k, i0, i1, f0, a;
+  ctx.lineCap = 'round';
+  /* 尾迹画三层：外层宽而柔的光带 → 中层 → 内层细亮芯。
+   * 每段 alpha 随「离头多远」逐渐衰减（淡得慢一点才看得出是一整条带子，而不是一条线），
+   * 全程只有 stroke 线段，不建任何渐变。 */
+  for(var pass = 0; pass < 3; pass++){
+    var wK = pass === 0 ? 8.5 : (pass === 1 ? 3.2 : 1.2);
+    var aK = pass === 0 ? 0.17 : (pass === 1 ? 0.26 : 0.55);
+    ctx.strokeStyle = pass === 2 ? '#fffbee' : '#ffeec4';
+    for(k = 0; k < m - 1; k++){
+      f0 = (k + 1) / m; a = f0 * (0.34 + 0.66 * f0) * fx.mFade;
+      if(a * aK <= 0.004) continue;
+      i0 = ((st0 + k) % namestarMTN) * 3; i1 = ((st0 + k + 1) % namestarMTN) * 3;
+      ctx.globalAlpha = a * aK * dim;
+      ctx.lineWidth = 0.5 + wK * f0 * f0;
+      ctx.beginPath();
+      ctx.moveTo(fx.mt[i0], fx.mt[i0 + 1]);
+      ctx.lineTo(fx.mt[i1], fx.mt[i1 + 1]);
+      ctx.stroke();
+    }
+  }
+  if(fx.et < namestarFXCFG.metDur){            // 还在飞：头部一圈柔光 + 一个亮点
+    ctx.globalAlpha = 0.16 * fx.mFade * dim; ctx.fillStyle = '#ffe9a8';
+    ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 15.0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 0.34 * fx.mFade * dim;
+    ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 7.4, 0, TAU); ctx.fill();
+    ctx.globalAlpha = fx.mFade; ctx.fillStyle = '#fffdf2';
+    ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 3.0, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* —— C 涟漪扩散：以点击点为波心一圈圈往外扩，按「到点击点的距离」依次点亮 ——
+ * 与 A 的区别：A 按笔画顺序，C 按半径；波环本身画得很淡，主要靠星的依次亮起体现波。 */
+function namestarStartRipple(x, y){
+  var fx = namestarFx, n = namestar.n, C = namestarFXCFG;
+  fx.hx = x; fx.hy = y;                        // 波心 = 点击点
+  var dx0 = x - fx.bcx, dy0 = y - fx.bcy;
+  var half = Math.sqrt(fx.bw * fx.bw + fx.bh * fx.bh) * 0.5;
+  fx.ripMax = Math.sqrt(dx0 * dx0 + dy0 * dy0) + half * C.ripK + fx.sp;
+  fx.ripNext = C.ripGap; fx.rhead = 0; fx.dk = 0;
+  fx.noteEvery = clamp(Math.round(n / C.ripNote), 4, 16);
+  var cnt = Math.ceil(n / fx.noteEvery);
+  fx.notes = cnt;
+  fx.noteStep = (namestarSCALE.length - 1) / (cnt > 1 ? cnt - 1 : 1);
+  playNote(namestarSFX.ripRoot, 0, 1.15, 0.055);              // 起波那一声低响
+  playNote(namestarSFX.ripRoot * 2, 0.10, 0.95, 0.030);
+}
+function namestarRippleStep(dt){
+  var fx = namestarFx, n = namestar.n, C = namestarFXCFG, list = namestar.stars, k;
+  fx.et += dt;
+  for(k = 0; k < namestarRINGN; k++){          // 波环各自往外扩、各自淡出
+    var al = fx.ring[k * 2 + 1];
+    if(al > 0){
+      al -= dt / C.ripRingLife;
+      fx.ring[k * 2 + 1] = al > 0 ? al : 0;
+      fx.ring[k * 2] += C.ripSpeed * dt;
+    }
+  }
+  var r = fx.et * C.ripSpeed;
+  if(r < fx.ripMax){
+    if(r >= fx.ripNext){                       // 每推进 ripGap 个像素发一圈新波
+      var o2 = fx.rhead * 2;
+      fx.ring[o2] = fx.ripNext; fx.ring[o2 + 1] = 1;
+      fx.rhead = (fx.rhead + 1) % namestarRINGN;
+      fx.ripNext += C.ripGap;
+    }
+    var r2 = r * r;
+    for(var i = 0; i < n; i++){
+      if(fx.on[i]) continue;
+      var ddx = list[i].x - fx.hx, ddy = list[i].y - fx.hy;
+      if(ddx * ddx + ddy * ddy > r2) continue;
+      fx.on[i] = 1; fx.pt[i] = 0.0001; fx.af[i] = C.af0;
+      fx.cur++;
+      if(fx.cur % fx.noteEvery === 0){         // 音高随半径递增的琶音
+        var pk = ((fx.cur / fx.noteEvery) * fx.noteStep) | 0;
+        if(pk >= namestarSCALE.length) pk = namestarSCALE.length - 1;
+        playNote(namestarSCALE[pk], 0, 0.72, 0.048);
+        fx.npk = pk; fx.nplayed++;
+      }
+    }
+    fx.dk = C.ripDark * Math.min(1, fx.et * 4);
+    return;
+  }
+  fx.dk = 0;
+  if(!fx.wait){ fx.wait = 1; fx.glow = 1; namestarStartBless(); }
+  var alive = 0;
+  for(k = 0; k < namestarRINGN; k++) if(fx.ring[k * 2 + 1] > 0) alive = 1;
+  if(!alive && fx.glow <= 0) namestarFxEnd();
+}
+function namestarRippleDraw(dim){
+  var fx = namestarFx, k;
+  /* 两遍：外面一圈更宽的柔光（几乎看不出的底），里面一道细亮线。
+   * 环本身仍然很淡 —— 波主要靠「星按半径一圈圈亮起来」体现。 */
+  ctx.strokeStyle = '#cfe9ff';
+  for(k = 0; k < namestarRINGN; k++){
+    var al = fx.ring[k * 2 + 1];
+    if(al <= 0.004) continue;
+    var rr = fx.ring[k * 2];
+    ctx.globalAlpha = al * al * 0.10 * dim;
+    ctx.lineWidth = 5.2;
+    ctx.beginPath(); ctx.arc(fx.hx, fx.hy, rr, 0, TAU); ctx.stroke();
+    ctx.globalAlpha = al * al * 0.30 * dim;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(fx.hx, fx.hy, rr, 0, TAU); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* —— D 星座连线自绘：淡金细线沿笔画顺序把主角星一颗颗连起来，线画到哪儿哪儿亮 ——
+ * 与 A 的区别：A 点亮「所有星」，D 只点亮「骨架 + 连线」，读起来像有人在天上连线认星座。 */
+function namestarStartLines(x, y){
+  var fx = namestarFx, C = namestarFXCFG;
+  fx.wf = 0; fx.cur = 0; fx.lineA = 1; fx.lineFade = 0; fx.dk = 0;
+  fx.noteEvery = Math.max(1, Math.round(fx.pcnt / C.lineNote));
+  var ia = fx.pidx[0];
+  fx.hx = fx.dx[ia]; fx.hy = fx.dy[ia];
+  playNote(namestarSFX.lineDing[0], 0, 0.32, 0.030);          // 起笔一声
+}
+function namestarLinesStep(dt){
+  var fx = namestarFx, C = namestarFXCFG, pc = fx.pcnt;
+  fx.et += dt;
+  if(!fx.lineFade){
+    fx.wf += dt * (pc - 1) / C.lineDur;
+    var upto = fx.wf | 0; if(upto > pc - 1) upto = pc - 1;
+    while(fx.cur <= upto && fx.cur < pc){
+      var si = fx.pidx[fx.cur];
+      fx.pt[si] = 0.0001; fx.af[si] = C.lineAf; fx.on[si] = 1;
+      if(fx.cur % fx.noteEvery === 0)                          // 每连上一颗「叮」一声
+        playNote(namestarSFX.lineDing[((fx.cur / fx.noteEvery) | 0) % namestarSFX.lineDing.length],
+                 0, 0.30, 0.034);
+      fx.cur++;
+    }
+    var gi = fx.wf | 0; if(gi > pc - 2) gi = pc - 2; if(gi < 0) gi = 0;
+    var gf = fx.wf - gi; if(gf > 1) gf = 1; if(gf < 0) gf = 0;
+    var ia = fx.pidx[gi], ib = fx.pidx[gi + 1];
+    fx.hx = fx.dx[ia] + (fx.dx[ib] - fx.dx[ia]) * gf;
+    fx.hy = fx.dy[ia] + (fx.dy[ib] - fx.dy[ia]) * gf;
+    fx.dk = C.lineDark * Math.min(1, fx.et * 3.2);
+    if(fx.wf >= pc - 1){
+      fx.wf = pc - 1; fx.lineFade = 1; fx.glow = 1; fx.wait = 1;
+      namestarStartBless();                                    // 连完闪一下，线与亮度一起退
+    }
+    return;
+  }
+  fx.lineA -= dt / C.lineFade;
+  fx.dk = fx.lineA > 0 ? C.lineDark * fx.lineA : 0;
+  if(fx.lineA <= 0){ fx.lineA = 0; fx.dk = 0; if(fx.glow <= 0) namestarFxEnd(); }
+}
+function namestarLinesDraw(dim){
+  var fx = namestarFx, pc = fx.pcnt;
+  if(pc < 2 || fx.lineA <= 0) return;
+  var a = fx.lineA > 1 ? 1 : fx.lineA, k;
+  var lim = fx.wf | 0; if(lim > pc - 1) lim = pc - 1;
+  ctx.lineCap = 'round';
+  /* 两遍：宽而淡的暖底 + 细而亮的线芯，「线自己画出来」才读得出来。
+   * 抬笔段（跨字/跨笔）只 moveTo，绝不拉一条穿过半个名字的直线。 */
+  for(var pass = 0; pass < 2; pass++){
+    ctx.strokeStyle = pass === 0 ? '#ffd98a' : '#fff2c8';
+    ctx.lineWidth = pass === 0 ? 4.2 : 1.35;
+    ctx.globalAlpha = (pass === 0 ? 0.26 : 0.74) * a * dim;
+    ctx.beginPath();
+    var p0 = fx.pidx[0];
+    ctx.moveTo(fx.dx[p0], fx.dy[p0]);
+    for(k = 1; k <= lim; k++){
+      var id = fx.pidx[k];
+      if(fx.pjmp[k - 1]) ctx.moveTo(fx.dx[id], fx.dy[id]);
+      else ctx.lineTo(fx.dx[id], fx.dy[id]);
+    }
+    if(lim < pc - 1 && !fx.pjmp[lim]){                 // 正在画的那一段只到笔尖
+      var f = fx.wf - lim; if(f > 1) f = 1; if(f < 0) f = 0;
+      var ia = fx.pidx[lim], ib = fx.pidx[lim + 1];
+      ctx.lineTo(fx.dx[ia] + (fx.dx[ib] - fx.dx[ia]) * f, fx.dy[ia] + (fx.dy[ib] - fx.dy[ia]) * f);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 0.14 * a * dim; ctx.fillStyle = '#ffe9a8';  // 笔尖柔光
+  ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 9.0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.30 * a * dim;
+  ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 4.6, 0, TAU); ctx.fill();
+  ctx.globalAlpha = a; ctx.fillStyle = '#fffbe8';
+  ctx.beginPath(); ctx.arc(fx.hx, fx.hy, 2.2, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/* —— E 群星呼吸：整片名字缓慢一起亮起来再暗下去，相位略微散开再收回，结束时轻闪 —— */
+function namestarStartBreath(x, y){
+  for(var i = 0; i < namestarSFX.breath.length; i++)
+    playNote(namestarSFX.breath[i], i * 0.42, 2.05, 0.036);    // 错开起音，叠成一个长音的渐强渐弱
+}
+function namestarBreathStep(dt){
+  var fx = namestarFx, C = namestarFXCFG;
+  fx.et += dt;
+  var p = fx.et / C.breDur;
+  if(p < 1){
+    var tri = p < 0.42 ? p / 0.42 : (1 - p) / 0.58;            // 吸 0.79s、呼 1.09s
+    if(tri > 1) tri = 1;
+    fx.bre = tri * tri * (3 - 2 * tri);
+    fx.brs = fx.bre;                                           // 相位散开的幅度跟着呼吸走
+    return;
+  }
+  fx.bre = 0; fx.brs = 0;
+  if(!fx.wait){ fx.wait = 1; fx.glow = 0.62; namestarStartBless(); }   // 结束时轻轻一闪
+  if(fx.glow <= 0) namestarFxEnd();
+}
+
+var namestarEFFECTS = [
+  { key: 'A', label: '沿笔画传光',   start: namestarStartStroke, step: namestarStrokeStep, draw: null },
+  { key: 'B', label: '流星扫过',     start: namestarStartMeteor, step: namestarMeteorStep, draw: namestarMeteorDraw },
+  { key: 'C', label: '涟漪扩散',     start: namestarStartRipple, step: namestarRippleStep, draw: namestarRippleDraw },
+  { key: 'D', label: '星座连线自绘', start: namestarStartLines,  step: namestarLinesStep,  draw: namestarLinesDraw },
+  { key: 'E', label: '群星呼吸',     start: namestarStartBreath, step: namestarBreathStep, draw: null }
+];
+var namestarLastFx = -1;
+var namestarForceNext = -1;      // 测试钩子：>=0 时下一次点击强制用这一种（页面自身从不设置）
+
+/* 随机但不连续重复：先随机；万一撞上上一次，就在「其余几种」里再随机一次 */
+function namestarPickFx(){
+  var m = namestarEFFECTS.length, k;
+  if(namestarForceNext >= 0){
+    k = namestarForceNext % m; if(k < 0) k += m;
+    namestarForceNext = -1;
+  } else {
+    k = (Math.random() * m) | 0;
+    if(k === namestarLastFx) k = (k + 1 + ((Math.random() * (m - 1)) | 0)) % m;
+  }
+  namestarLastFx = k;
+  return k;
+}
+
+/* 点击名字 → 挑一种效果开跑。复位只做一次，之后完全由表里的 start/step/draw 驱动。 */
+function namestarFireFx(x, y){
+  var fx = namestarFx;
+  var k = namestarPickFx();
+  if(k === 3 && (!fx.pidx || fx.pcnt < 2)) k = 0;   // 主角星太少（桩环境/极端字形）→ 退回传光
+  namestarLastFx = k;
+  namestarFxReset();
+  fx.efx = k;
+  namestarEFFECTS[k].start(x, y);
+  return k;
+}
+
 /* 传光跑完在名字下方浮现一句祝福：文案取自页面已有的 ENGENE / 上岸 愿望池 */
 function namestarStartBless(){
   var fx = namestarFx;
@@ -2393,7 +2848,7 @@ window.addEventListener('blur', namestarPtrOff);
 canvas.addEventListener('pointerdown', function(ev){
   if(ev.button != null && ev.button !== 0) return;
   var fx = namestarFx;
-  if(!namestar.n || fx.run >= 0) return;
+  if(!namestar.n || fx.run >= 0 || fx.efx >= 0) return;
   var x = ev.clientX, y = ev.clientY;
   var pad = Math.max(10, fx.rad * 0.18);
   if(x < fx.x0 - pad || x > fx.x0 + fx.bw + pad ||
@@ -2401,7 +2856,7 @@ canvas.addEventListener('pointerdown', function(ev){
   fx.has = true; fx.px = x; fx.py = y;
   ensureAudio();                              // 首次用户手势才出声（复用既有音频）
   tapGuardUntil = glitterNow() + 0.6;         // 守卫期：跳过摇球与点选物件
-  namestarFireRun(x, y);                      // 声音交给传光本身：每传几颗一个上行音，不在这里敲
+  namestarFireFx(x, y);                       // 随机挑一种效果；声音交给效果本身，不在这里敲
 });
 
 /* 只读探针：给交互自测脚本用（写进 document.title 回读），不参与渲染。
@@ -2425,6 +2880,13 @@ window.namestarDebug = function(stepDt){
     var e2 = Math.abs(fx.dx[i] - list[i].x) + Math.abs(fx.dy[i] - list[i].y);
     if(e2 > pe) pe = e2;
   }
+  // 新增效果状态的残余量：静止时必须正好是 0（逐像素同构那条不变量的判据）
+  var resid = Math.abs(fx.et) + Math.abs(fx.dk) + Math.abs(fx.lineA) + Math.abs(fx.bre) +
+              Math.abs(fx.brs) + Math.abs(fx.wait) + Math.abs(fx.mvx) + Math.abs(fx.mvy) +
+              Math.abs(fx.mFade) + Math.abs(fx.ripNext) + Math.abs(fx.ripMax) +
+              Math.abs(fx.lineFade) + fx.mcnt + fx.mhead + fx.rhead;
+  for(i = 0; i < namestarMTN * 3; i++) resid += Math.abs(fx.mt[i]);
+  for(i = 0; i < namestarRINGN * 2; i++) resid += Math.abs(fx.ring[i]);
   return {
     n: n, awakeAvg: n ? s / n : 0, awakeMax: mx, offMax: Math.sqrt(om), posErr: pe,
     run: fx.run, wf: fx.wf, cur: fx.cur, lit: lc, onCount: oc, lightMax: lm, apSum: aps,
@@ -2436,10 +2898,19 @@ window.namestarDebug = function(stepDt){
     has: fx.has, near: fx.near, rad: fx.rad, maxOff: fx.maxOff, sp: fx.sp,
     useFx: !!(fx.dx && fx.dy && fx.awake && fx.pt && fx.on && n <= fx.cap), cap: fx.cap,
     box: [fx.x0, fx.y0, fx.bw, fx.bh],
+    efx: fx.efx, efxKey: fx.efx >= 0 ? namestarEFFECTS[fx.efx].key : '',
+    efxLabel: fx.efx >= 0 ? namestarEFFECTS[fx.efx].label : '',
+    lastFx: namestarLastFx, pcnt: fx.pcnt, fxResid: resid,
+    et: fx.et, dk: fx.dk, lineA: fx.lineA, bre: fx.bre, brs: fx.brs,
+    mFade: fx.mFade, mcnt: fx.mcnt, ripNext: fx.ripNext,
     globeSpeed: Math.sqrt(globe.oxv * globe.oxv + globe.oyv * globe.oyv) +
                 Math.abs(globe.ox) + Math.abs(globe.oy)
   };
 };
+
+/* 只读探针：让回归脚本指定「下一次点击用哪一种效果」（-1 = 取消指定，回到随机）。
+ * 页面自身从不调用它，随机轮换的线上行为完全不受影响。 */
+window.namestarForceFx = function(k){ namestarForceNext = (typeof k === 'number') ? (k | 0) : -1; };
 
 /* 只读探针：把缓存下来的笔画传播顺序交给测试脚本，用来验证「沿笔画跑」而不是随机乱亮。
  * 返回星位坐标 + ord（笔画顺序）+ seq（本次点击旋转后的实际传播顺序）。 */
@@ -3587,8 +4058,14 @@ function drawGlass(){
   ctx.lineWidth = Math.max(1, R * 0.012);
   ctx.beginPath(); ctx.arc(0, 0, R * 0.955, 0, TAU); ctx.stroke();
 
-  // 主高光：跟随指针位置
-  var hx = hover.u * R, hy = hover.v * R;
+  // 主高光 + 弧形反光条：都跟随指针，所以把「指针驱动的那点偏移」夹在球壁以内。
+  // 不夹的话，手指拖到球外时 hover 顶在 0.72R，0.42R 的椭圆高光外沿会拖到 1.14R、
+  // 反光弧（0.86R + 0.25 倍偏移）会拖到 1.04R —— 光斑就被拖到罩子外面的夜空里。
+  // 夹到 0.48R 之后：高光最远 0.48+0.42=0.90R，反光弧最远 0.12+0.86+0.014=0.994R。
+  // 静止时 hover 长度只有 0.40 < 0.48，这一夹一笔都不改（整帧逐像素同构）。
+  var hvl = Math.sqrt(hover.u * hover.u + hover.v * hover.v);
+  var hkl = hvl > 0.48 ? 0.48 / hvl : 1;
+  var hx = hover.u * R * hkl, hy = hover.v * R * hkl;
   var hg = ctx.createRadialGradient(hx, hy, 1, hx, hy, R * 0.42);
   hg.addColorStop(0, 'rgba(255,255,255,.34)');
   hg.addColorStop(0.5, 'rgba(255,255,255,.10)');
