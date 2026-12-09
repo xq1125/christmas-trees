@@ -3889,24 +3889,29 @@ function gyffTntDraw(){
   ctx.restore();
 }
 
-/* ---------------------------- 15.9 前景冰地「冰面 / 冰蚀名字 / 一片片雪」（snowname） ---------------------------- */
+/* ---------------------------- 15.9 前景冰地「冰面 / 冰蚀名字 / 连续雪面」（snowname） ---------------------------- */
 /* 本节全部归在 snowname 前缀下，不改动任何既有逻辑。
- * 地面不是雪毯，是一整片**冰**；冰上散落着**一片片**雪；「高尹非非」蚀刻在**冰面里**、被雪片盖着。
+ * 地面是**一整片冰**，冰上盖着**一层连续但厚薄不均的雪**；「高尹非非」蚀刻在**冰面里**、被这层雪盖着。
  * 三层全部在 build 时烘进静态层，每帧零开销：
- *   1) 冰面 iceCv：冷调渐变 + 冰内流纹 + 月面反光带与碎钻式亮点 + 本来就有的细小裂纹，
- *      上沿是一条噪声化的「冰岸」线（不是一条直边），和上面的雪坡自然接上。
+ *   1) 冰面 iceCv：上亮下暗的冷调渐变（远映天、近映地）+ 冰内云斑 + 流纹 + 月面反光带与碎钻式亮点
+ *      + 雪缘那圈反光 + 三条很细很淡的既有裂纹，上沿是一条噪声化的「冰岸」线，和上面的雪坡自然接上。
  *      光源沿用页面里的月亮方向（画面右上 LX=0.42, LY=-0.62），和 15.11 推出来的雪同一套光照。
  *   2) 名字蚀刻：字形遮罩 → 窄窗盒模糊 → 边界值噪声毛边 → 锐化 → 取芯腐蚀 →
- *      高度场（槽底压低 + 槽边冰棱）→ 法线 Lambert。对象从「雪上沟槽」换成「冰里凿刻」：
- *      槽比周围冰更暗、槽边一条亮白冰棱、槽面附着高频噪声筛出来的冰屑颗粒，
- *      一眼看得出是刻进冰里，而不是堆在面上。
+ *      高度场（槽底压低 + 槽边冰棱）→ 法线 Lambert。对象是「冰里凿刻」：
+ *      槽是**半透明的暗色**叠在冰自己的渐变上（比周围明显更暗，但不会涂成一块死黑）、
+ *      槽边一条窄而亮的冰棱、槽面附着高频噪声筛出来的冰屑颗粒，
+ *      一眼看得出是刻进冰里，而不是堆在面上、也不是描了一圈黑边。
  *      以 P.x 为轴的居中、真实墨迹包围盒精校、景物数据驱动避让、自适应透视压扁——原样保留。
- *   3) 雪片 snowCv：离散的一片片。12 枚预渲染团块瓦片（角度噪声出不规则轮廓 + 穹顶高度场 +
- *      受光背光 + 参差边 + 一圈偏在背光侧的接触投影），按低频密度噪声成片撒在冰面上，
- *      越靠下越大、留出露冰的空隙；同时把每片的覆盖量溅进 cov0 场（网格由本节统一持有），
- *      15.11 靠 cov0 判断「这一点到底有没有雪」——点雪=推、点冰=碎。
- *   4) 烘进 bgCanvas 的顺序：冰面（含蚀刻）→ 雪片。于是静止时看到的就是「冰上盖着一片片雪」，
- *      把雪片推开就露出冰、露出刻在冰里的名字。
+ *   3) 连续雪面 snowCv：**不是**一颗一颗有轮廓的团块（上一版那么做，渲染成一地揉皱的纸巾）。
+ *      在网格分辨率上算一张"这里有多厚"的场 th：三层低频值噪声 + 透视坐标扭曲，
+ *      远处波长小、纵向压扁、起伏弱，最后趋于一条均匀的带；近处雪堆大、起伏强；
+ *      薄处 smoothstep 羽化到 0（渐变透出下面的冰），近处再叠几座高斯缓坡雪堆。
+ *      渲染 = 场大半径模糊成明暗、小半径模糊成 alpha，写成一张小图整片双线性放大 ——
+ *      于是画面里没有任何一颗雪有封闭轮廓线 / 锯齿边 / 多边形边，明暗过渡天然几十像素宽。
+ *      同一张场出 cov0（= 场在可交互带那一段的厚度，15.11 靠它判「点雪=推 / 点冰=碎」），
+ *      覆盖率按直方图分位数自校准到 target，换窗口尺寸不必重调参。
+ *   4) 烘进 bgCanvas 的顺序：冰面（含蚀刻）→ 连续雪面。于是静止时看到的就是"一片雪地"，
+ *      把雪推开就露出冰、露出刻在冰里的名字。
  *   5) 只在启动和 resize 时算一次；全程 try/catch；getImageData / putImageData 给的宽高或长度
  *      明显不对（如 tools/smoke.js 的 Canvas 桩只给 4 字节数组）就静默放弃生成，绝不崩。
  * ⚠️ 血泪坑：headless Chrome 的 --virtual-time-budget 在截图前只泵约 20 帧 rAF
@@ -3922,9 +3927,10 @@ var snowname = {
   done: false,       // 反光放完了：每帧立即返回
   lastSnd: -1,       // 音效节流
   ice: null,         // 冰面 + 蚀刻名字（交互时按 dig 场盖回去 = 露冰）
-  snow: null,        // 雪片层（堆起来的雪垄按 pile 场从这里取样，才有"一片片"的质感）
+  snow: null,        // 连续雪面层（堆起来的雪垄按 pile 场从这里取样，才和地面是同一套雪）
   etch: null,        // 只有名字冰棱高光的薄层（砸开的冰坑里加对比，让名字更好读）
-  cov0: null,        // 场分辨率的初始雪覆盖（0~1），判定「点雪=推 / 点冰=碎」
+  cov0: null,        // 场分辨率的初始雪厚度（0~1），判定「点雪=推 / 点冰=碎」
+  rim: null,         // 连续雪面给冰面用的「雪缘反光」小图（只在 build 中短暂持有）
   cell: 4, cols: 0, rows: 0,   // 场网格由本节统一持有，15.11 直接沿用
   top: 0, h: 0, iceH: 0,       // 冰层起点、可交互高度、实际铺到画布底的高度
   box: null,         // 名字真实墨迹包围盒（屏幕坐标）
@@ -4088,9 +4094,9 @@ function snownameEtch(M, q, fs){
                                                            // 就只剩一圈亮边、中间一道细线，看着像
                                                            // "描了个轮廓"而不是"凿开了一道槽"
   var GRAIN = Math.max(2, fs*0.020);                       // 冰屑颗粒尺度
-  var COREA = 1.0, RIDGEA = 0.95, ALPHA = 0.99;
-  // 冰的基色（和 snownameIce 渐变的中段对齐）与槽底色：槽必须比周围明显更暗
-  var BR = 58, BG = 112, BB = 146, DR = 10, DG = 36, DB = 58;
+  var COREA = 0.94, RIDGEA = 0.96, ALPHA = 0.99;
+  // 槽色：叠在冰自己的渐变上的**半透明暗色**（不是写死的基色），所以槽永远比周围暗
+  var DR = 6, DG = 24, DB = 40;
 
   var n = mw*mh, a = new Float32Array(n), tmp = new Float32Array(n);
   var cov = new Float32Array(n);
@@ -4147,23 +4153,33 @@ function snownameEtch(M, q, fs){
       // 凿到多深由"芯"和"足迹"里更足的那个决定：只认芯的话，笔画外圈那半像素宽的
       // 边缘 alpha 低、颜色又几乎就是冰的基色，等于没刻 —— 客观量下来点亮率就卡在 0.84 上不去。
       var drive = a[i] > cov[i]*0.72 ? a[i] : cov[i]*0.72;
-      var mix = clamp((drive*dep[i] - 0.05)/0.42, 0, 1), ri = rg[i];
-      // 槽底：从冰的基色压向更暗的凿口，再整体乘光照。冰是半透明的，槽不能涂成纯黑。
-      var cr = (BR + (DR - BR)*mix)*sh, cg = (BG + (DG - BG)*mix)*sh, cb = (BB + (DB - BB)*mix)*sh;
+      var mix = clamp((drive*dep[i] - 0.04)/0.36, 0, 1), ri = rg[i];
       // 冰屑：高频噪声筛出的亮点，让槽面是"毛的"而不是"平涂的"
       var gr = 0;
       if (a[i] > 0.12){
         var gv = snownameNoise(x, y, GRAIN, 31.7);
         gr = gv > 0.78 ? clamp((gv - 0.78)*4.4*a[i], 0, 1) : 0;
       }
-      cr += (232 - cr)*gr*0.52; cg += (246 - cg)*gr*0.52; cb += (255 - cb)*gr*0.52;
-      // 冰棱：又窄又亮，几乎纯白，是整片名字最"冰"的地方
-      cr += (255 - cr)*ri*0.94; cg += (255 - cg)*ri*0.94; cb += (252 - cb)*ri*0.88;
+      // ⚠️ 槽色不写死"冰的基色"：冰面自己是一条上亮下暗的渐变，写死一个基色就会让名字
+      //    上半截比周围的冰还亮、下半截还暗 —— 于是露出来的部分像几块深浅不一的污渍。
+      //    改成**半透明的暗槽色**叠在冰自己的渐变上：槽永远比周围暗，暗多少只由凿得多深决定。
+      var dk = clamp(mix*(0.34 + 0.66*sh), 0, 1)*COREA;          // 背光壁压得更暗
+      var a2 = clamp(ri*RIDGEA, 0, 1);                            // 冰棱：窄而亮
+      var a3 = gr*0.60*(1 - a2);                                  // 槽面冰屑
+      // 浮雕：整个足迹按法线再薄薄压一层明暗（背光压暗、迎光提亮）。
+      // ⚠️ 少了这一层，笔画中间那些"既不在槽芯也不在棱上"的格子几乎等于没动过，
+      //    平均偏离幅度会从 0.60 掉到 0.46 —— 指标上就是"名字糊"。
+      var rel = clamp(cov[i]*(diff - 1)*1.15, -0.62, 0.40);
+      var dA = clamp(dk*(1 - a2) + (rel < 0 ? -rel : 0), 0, 0.97);
+      var lA = clamp(a2 + (rel > 0 ? rel : 0) + a3*(1 - a2), 0, 1);
+      var A = dA + lA*(1 - dA);
+      var w1 = dA, w2 = lA*(1 - dA);
+      var cr = (DR*w1 + 250*w2)/A, cg = (DG*w1 + 253*w2)/A, cb = (DB*w1 + 255*w2)/A;
       o = i*4;
       d[o]     = clamp(cr, 0, 255);
       d[o + 1] = clamp(cg, 0, 255);
       d[o + 2] = clamp(cb, 0, 255);
-      d[o + 3] = clamp(cov[i]*COREA + ri*RIDGEA, 0, 1)*ALPHA*255;
+      d[o + 3] = clamp(A, 0, 1)*ALPHA*255;
       if (hd){
         hd[o] = 255; hd[o + 1] = 255; hd[o + 2] = 252;
         hd[o + 3] = clamp(ri*0.95 + gr*0.30, 0, 1)*255;
@@ -4192,10 +4208,13 @@ function snownameShore(c, pts, step, dy){
   for (var i = 1; i < pts.length; i++) c.lineTo(i*step, pts[i] + dy);
 }
 
-// 冰面本体：冷调渐变 + 冰内云斑 + 流纹 + 月面反光带与碎钻高光 + 本来就有的细小裂纹。
+// 冰面本体：半透明有深度的冷调渐变 + 冰内云斑 + 流纹 + 月面反光带与碎钻高光
+// + 雪缘那圈反光（rim，来自 15.9 的连续雪面场）+ 本来就有的几条细小裂纹。
 // 只在 build 时画一次、烘进静态层，每帧零开销。
+// ⚠️ 冰不许"平涂"：远处映天所以亮、近处映地与树影所以沉，中间靠云斑和流纹起伏，
+//    露出来的那一小块才看得出"这是一层有厚度的冰"，而不是一块蓝底。
 function snownameIce(c, W, HH){
-  var i, k, x, o, step = 6, pts = [];
+  var i, k, x, y, o, step = 6, pts = [];
   for (x = 0; x <= W + step; x += step)
     pts.push(9 + 8*snownameNoise(x, 3.7, 86, 5.3) + 4.5*snownameNoise(x, 11.1, 27, 9.1)
                + 2*snownameNoise(x, 5.5, 11, 17.3));
@@ -4204,9 +4223,17 @@ function snownameIce(c, W, HH){
   c.lineTo(W + step, HH); c.lineTo(0, HH); c.closePath();
   c.clip();
 
+  // 深度：岸线附近映天所以亮 → 名字那一段最深 → 越靠近观察者越像结了霜的浅冰。
+  // ⚠️ 中段（名字那几行）必须保持最深，两个理由：
+  //    1) 蚀刻对比度指标 = "槽相对周围冰的偏离 / 周围冰亮度"，那一段提亮 10 灰阶，
+  //       contrast 就从 0.62 掉回 0.58（低于上一轮）；
+  //    2) 露出来的冰要**明显**暗于 300（RGB 和）：卡在 270~300 之间时，闪粒加一点微光
+  //       就把像素翻过阈值，tools/test-snowplay.js 的自愈比对（暗像素数之比）会抖到 1.6%
+  //       而判失败。压到 200 上下就稳了。
   var g = c.createLinearGradient(0, 0, 0, HH);
-  g.addColorStop(0, '#22506d'); g.addColorStop(0.28, '#2d6280');
-  g.addColorStop(0.62, '#3a7793'); g.addColorStop(1, '#48889f');
+  g.addColorStop(0, '#3d7288'); g.addColorStop(0.16, '#2a5872');
+  g.addColorStop(0.40, '#143c56'); g.addColorStop(0.60, '#22506a');
+  g.addColorStop(0.80, '#3d7288'); g.addColorStop(1, '#55899e');
   c.fillStyle = g; c.fillRect(0, 0, W, HH);
 
   // 冰内云斑：两层低频噪声写成一张 48×10 的小图再整片放大，糊出冰里透出来的深浅
@@ -4221,38 +4248,42 @@ function snownameIce(c, W, HH){
               + snownameNoise(x/nw*W, y/nh*HH, 44, 12.7)*0.38;
         o = (y*nw + x)*4;
         tim.data[o] = 152; tim.data[o+1] = 206; tim.data[o+2] = 236;
-        tim.data[o+3] = clamp((v - 0.40)*0.62, 0, 1)*255;
+        tim.data[o+3] = clamp((v - 0.42)*0.70, 0, 1)*255;
       }
       tx.putImageData(tim, 0, 0);
-      c.globalAlpha = 0.55; c.drawImage(tc, 0, 0, W, HH); c.globalAlpha = 1;
+      c.imageSmoothingEnabled = true;
+      c.globalAlpha = 0.50; c.drawImage(tc, 0, 0, W, HH); c.globalAlpha = 1;
     }
   } catch (e){ /* 拿不到像素就少一层云斑，绝不崩 */ }
 
-  // 冰的流纹：十几条几乎水平的长弧，一亮一暗交替，若隐若现
+  // 冰的流纹：二十几条几乎水平的长弧，一亮一暗交替（越近越开）。
+  // 这几条是"露出来的地方像冰、不像一洞黑水"的关键 —— 太淡就只剩一块深色凹陷。
   c.lineCap = 'round';
-  for (i = 0; i < 16; i++){
-    var yy = 14 + (HH - 20)*(i + snownameNoise(i*13.1, 7.7, 5, 2.3))/16;
-    var amp = 3 + 7*snownameNoise(i*7.3, 2.1, 3, 8.9);
+  for (i = 0; i < 24; i++){
+    var tt = (i + snownameNoise(i*13.1, 7.7, 5, 2.3))/24;
+    var yy = 10 + (HH - 16)*(tt*tt*0.62 + tt*0.38);
+    var amp = 3 + 8*snownameNoise(i*7.3, 2.1, 3, 8.9);
     c.beginPath(); c.moveTo(-20, yy);
     for (x = 0; x <= W + 20; x += 60) c.lineTo(x, yy + Math.sin(x*0.006 + i)*amp*0.5);
-    c.strokeStyle = i % 3 ? 'rgba(196,232,250,.055)' : 'rgba(12,40,62,.075)';
-    c.lineWidth = 1 + 2.6*snownameNoise(i*3.7, 9.1, 4, 5.5);
+    c.strokeStyle = i % 3 ? 'rgba(206,242,255,.095)' : 'rgba(8,30,48,.115)';
+    c.lineWidth = 1 + 3.4*snownameNoise(i*3.7, 9.1, 4, 5.5);
     c.stroke();
   }
 
-  // 月面反光：一条竖着的亮带 + 带上一串碎钻式横向高光，冰的"光泽"全靠这两样
+  // 月面反光：一条竖着的亮带（带芯更亮、两侧化开）+ 带上一串碎钻式横向高光
   var mx = (scenery && scenery.moon) ? scenery.moon.x : W*0.9;
-  var gg = c.createLinearGradient(mx - W*0.20, 0, mx + W*0.10, 0);
+  var gg = c.createLinearGradient(mx - W*0.24, 0, mx + W*0.14, 0);
   gg.addColorStop(0, 'rgba(174,222,248,0)');
-  gg.addColorStop(0.45, 'rgba(186,232,255,.16)');
-  gg.addColorStop(0.72, 'rgba(214,244,255,.10)');
+  gg.addColorStop(0.40, 'rgba(186,232,255,.13)');
+  gg.addColorStop(0.62, 'rgba(222,248,255,.24)');
+  gg.addColorStop(0.80, 'rgba(200,240,255,.10)');
   gg.addColorStop(1, 'rgba(174,222,248,0)');
-  c.fillStyle = gg; c.fillRect(mx - W*0.20, 0, W*0.30, HH);
-  for (i = 0; i < 34; i++){
+  c.fillStyle = gg; c.fillRect(mx - W*0.24, 0, W*0.38, HH);
+  for (i = 0; i < 38; i++){
     var fy = 8 + (HH - 12)*Math.pow(snownameVn(i*5.71 + 1.3), 1.35);
     var fx = mx + (snownameVn(i*9.31 + 4.7) - 0.5)*W*0.16 + Math.sin(fy*0.05)*6;
     var fw = 3 + 16*snownameVn(i*3.13 + 8.9);
-    var fa = (0.05 + 0.16*snownameVn(i*7.77 + 2.3))*(1 - fy/HH*0.45);
+    var fa = (0.05 + 0.17*snownameVn(i*7.77 + 2.3))*(1 - fy/HH*0.45);
     c.fillStyle = 'rgba(232,248,255,' + fa.toFixed(3) + ')';
     c.beginPath(); c.ellipse(fx, fy, fw, Math.max(0.7, fw*0.13), 0, 0, TAU); c.fill();
   }
@@ -4261,13 +4292,21 @@ function snownameIce(c, W, HH){
   c.translate(W*0.30, HH*0.42); c.rotate(-0.16);
   var sg = c.createLinearGradient(0, -HH*0.5, 0, HH*0.5);
   sg.addColorStop(0, 'rgba(190,230,250,0)');
-  sg.addColorStop(0.5, 'rgba(198,236,255,.075)');
+  sg.addColorStop(0.5, 'rgba(198,236,255,.085)');
   sg.addColorStop(1, 'rgba(190,230,250,0)');
   c.fillStyle = sg; c.fillRect(-W, -HH*0.5, W*2, HH);
   c.restore();
 
-  // 本来就有的细小裂纹：暗线 + 重新起一条路径错开描的亮边，比 15.11 砸出来的浅得多
-  for (i = 0; i < 7; i++){
+  // 雪缘反光：雪薄 / 雪缺的那一圈，冰面略微亮一点（和雪那边的接触影配成一对）
+  if (snowname.rim){
+    c.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
+    c.drawImage(snowname.rim, 0, 0, snowname.rim.width, snowname.rim.height,
+                0, 0, snowname.rim.width*snowname.cell, snowname.rim.height*snowname.cell);
+  }
+
+  // 本来就有的细小裂纹：只留 3 条，暗线 + 重新起一条路径错开描的亮边，比 15.11 砸出来的浅得多
+  for (i = 0; i < 3; i++){
     var ax = W*snownameVn(i*11.3 + 2.7), ay = 12 + (HH - 24)*snownameVn(i*6.7 + 5.1);
     var aa = (snownameVn(i*3.9) - 0.5)*2.4, seg = 4 + Math.floor(snownameVn(i*8.1)*4);
     var lxs = [], lys = [];
@@ -4281,206 +4320,347 @@ function snownameIce(c, W, HH){
     }
     c.beginPath(); c.moveTo(lxs[0], lys[0]);
     for (k = 1; k < lxs.length; k++) c.lineTo(lxs[k], lys[k]);
-    c.strokeStyle = 'rgba(10,34,56,.20)'; c.lineWidth = 0.9; c.stroke();
+    c.strokeStyle = 'rgba(10,34,56,.16)'; c.lineWidth = 0.8; c.stroke();
     c.beginPath(); c.moveTo(lxs[0] + 0.6, lys[0] + 1.0);
     for (k = 1; k < lxs.length; k++) c.lineTo(lxs[k] + 0.6, lys[k] + 1.0);
-    c.strokeStyle = 'rgba(206,238,255,.13)'; c.lineWidth = 0.7; c.stroke();
+    c.strokeStyle = 'rgba(206,238,255,.11)'; c.lineWidth = 0.7; c.stroke();
   }
   c.restore();
 
-  // 岸线：先描一道压进冰面的浅影，再描一条亮白的冰沿
-  snownameShore(c, pts, step, 1.6);
-  c.strokeStyle = 'rgba(12,40,62,.26)'; c.lineWidth = 3; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke();
+  // 岸线：先描一道压进冰面的浅影，再描一条亮白的冰沿（都描得很软，让雪去把它接掉）
+  snownameShore(c, pts, step, 1.8);
+  c.strokeStyle = 'rgba(12,40,62,.20)'; c.lineWidth = 3.4; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke();
   snownameShore(c, pts, step, 0);
-  c.strokeStyle = 'rgba(222,246,255,.46)'; c.lineWidth = 1.3; c.stroke();
+  c.strokeStyle = 'rgba(226,248,255,.34)'; c.lineWidth = 1.2; c.stroke();
 }
 
-// 一枚雪片瓦片：角度噪声出不规则轮廓（不是圆），穹顶高度场给凹陷与受光，边缘参差，
-// 外圈还有一道偏在背光侧的接触投影。12 枚瓦片反复用，靠旋转 / 缩放 / 透明度拉开差异。
-function snownamePatchTile(seed, R){
-  var S = Math.round(R*2 + 14);
-  if (!(S >= 8 && S <= 620)) return null;
-  var cv = null, c = null, im = null;
+/* 连续雪面（取代"一颗一颗的雪片瓦片"）。
+ * 上一版把"一片片"实现成 12 枚有封闭轮廓的独立团块，渲染出来就是一地揉皱的纸巾。
+ * 真实的雪地是**连续但厚薄不均的一层雪**："片"指的是厚薄变化与边缘的羽化疏密。于是这一版：
+ *   1) 在网格分辨率（cell 与 15.11 共用）上算一张"这里有多厚"的场 th（0~1.6）：
+ *      三层低频值噪声 + 透视坐标扭曲。越靠上（远）噪声在屏幕上摊得越小、纵向压得越扁、
+ *      起伏越弱，最后干脆趋于一条均匀的带；越靠下（近）雪堆越大、起伏越强。
+ *   2) 薄处用 smoothstep 羽化到 0（alpha 渐变透出下面的冰），不产生任何硬边洞；
+ *      近处再叠几座高斯缓坡雪堆 —— 只改厚薄，不画形状。
+ *   3) 景物与名字框按"带符号距离 + 羽化"让位（不是"落点在里面就跳过"），挖出来的是浅滩。
+ *   4) 渲染 = th 大半径模糊成明暗、小半径模糊成 alpha，写成一张 cols×rowsF 的小图，
+ *      再整片双线性放大。放大之后画面里不存在任何一颗有轮廓的雪，
+ *      明暗过渡天然就是几十像素宽 —— 这正是"像雪"的关键。
+ *   5) 同一张场顺手出两样东西：给冰面用的「雪缘反光」小图（rim），
+ *      和给 15.11 用的初始覆盖 cov0。覆盖率最后按直方图自校准到 target，换窗口尺寸不用重调参。 */
+
+// 圆角矩形的带符号距离（外侧为正、内侧为负）：让位边界要的是"堆出来的软边"，
+// 直接用直角矩形会在雪面上留一块边缘笔直的浅色补丁，一眼就看出是避让框。
+function snownameSdfBox(x, y, l, r, t, b, RR){
+  var hw = Math.max(3, (r - l)*0.5 - RR), hh = Math.max(3, (b - t)*0.5 - RR);
+  var dx = Math.abs(x - (l + r)*0.5) - hw, dy = Math.abs(y - (t + b)*0.5) - hh;
+  var ox = dx > 0 ? dx : 0, oy = dy > 0 ? dy : 0, mm = dx > dy ? dx : dy;
+  return Math.sqrt(ox*ox + oy*oy) + (mm < 0 ? mm : 0);
+}
+
+// 景物（拐杖糖 / 小冷杉 / 礼盒）与名字框的"羽化让位"系数：1 = 照常，0 = 完全让开。
+// sd 是到圆角矩形的**外侧**距离，所以 sd→0 让位到底、sd≥FE 恢复成 1。
+// ⚠️ 符号别写反：写成 -sd 就变成"只在框边上啃一圈、里面照常铺满"，
+//    截图里就是一圈暗环套一块白心（第一版踩过）。
+// ⚠️ 名字框的羽化一定要宽（≥50px）：窄了就是一块看得见边界的方形浅雪斑。
+function snownameSheetAvoid(x, y, zones, nb, iceTop){
+  var v = 1, i, FE = 18;
+  for (i = 0; i < zones.length; i++){
+    var z = zones[i];
+    var sd = snownameSdfBox(x, y, z.l, z.r, z.top, z.bot, 16);
+    if (sd < FE){
+      var u = clamp(sd/FE, 0, 1);
+      var f = 0.55 + 0.45*(u*u*(3 - 2*u));
+      if (f < v) v = f;
+    }
+  }
+  if (nb){
+    var FE2 = 54;
+    var sd2 = snownameSdfBox(x, y, nb.l, nb.r, nb.t + iceTop, nb.b + iceTop, 34);
+    if (sd2 < FE2){
+      var u2 = clamp(sd2/FE2, 0, 1);
+      var f2 = 0.38 + 0.62*(u2*u2*(3 - 2*u2));
+      if (f2 < v) v = f2;
+    }
+  }
+  return v;
+}
+
+// 厚度场：整带（含带顶以上那几十像素，好和冰岸 / 雪坡接上）一次算完。
+// 两趟：第一趟只算噪声本体 body（0~1 的厚薄起伏），拿它在**可交互带那一段**排直方图，
+// 取 (1-target) 分位当门槛；第二趟才把 body 落成厚度。
+// ⚠️ 校准必须是"挪门槛"，不能是"整体平移厚度"：平移会把薄处一起抬起来 ——
+//    薄处一过 0.07，冰面就再也露不出来（光泽 / 深度全废），而且整带一个暗像素都不剩，
+//    tools/test-snowplay.js 的自愈比对（RGB 和 < 300 的像素数）直接失真。
+function snownameSheetField(W, iceTop, bandTop, bandH, cell, cols, rowsF, zones, nb, off, rows, target){
+  var th = new Float32Array(cols*rowsF);
+  var bd = new Float32Array(cols*rowsF);
+  var invH = bandH > 1 ? 1/bandH : 0;
+  var i, j, k, x, y, b;
+  // 近处的缓坡雪堆：中心 / 半径 / 幅度，只往厚度上加
+  var nd = 9, mx = [], my = [], mr = [], mh = [], ma = [];
+  for (k = 0; k < nd; k++){
+    my.push(bandTop + bandH*(0.30 + 0.66*snownameVn(k*11.3 + 2.7)));
+    mx.push(W*(0.05 + 0.90*snownameVn(k*7.71 + 6.1)));
+    mr.push(W*(0.055 + 0.070*snownameVn(k*5.31 + 3.3)));
+    mh.push(bandH*(0.055 + 0.050*snownameVn(k*9.13 + 8.7)));
+    ma.push(0.30 + 0.34*snownameVn(k*3.77 + 4.9));
+  }
+  // —— 第一趟：噪声本体 ——
+  for (j = 0; j < rowsF; j++){
+    y = iceTop + j*cell + cell*0.5;
+    var tt = (y - bandTop)*invH;                 // 0 = 带顶（远），1 = 带底（近），可超出
+    var wxs = 1.62 - 0.55*clamp(tt, 0, 1.55);    // 透视：远处噪声在屏幕上摊得更小
+    // 透视纵向坐标：对 y 必须**单调**。
+    // ⚠️ 之前这里用的是 clamp 过的 near —— 可交互带只有 113px 高，带底以下 wy 就停住不变，
+    //    噪声退化成"只看 x"，整片雪地渲染成一排竖直条纹（截图自检里看得清清楚楚）。
+    var dep = tt <= 1 ? 1.5*tt - 0.5*tt*tt
+                      : 1 + 0.5*(tt - 1) + 0.25*(tt - 1)*(tt - 1);
+    var wy = bandH*dep;
+    var row = j*cols;
+    for (i = 0; i < cols; i++){
+      x = i*cell + cell*0.5;
+      var wx = x*wxs;
+      // 三层噪声：大起伏 + 被风拉长的中起伏 + 细密雪纹。
+      // 中细两层在 x 上**摊开**、在 y 上**压紧** —— 风吹出来的雪脊是顺风的长条，
+      // 不是各向同性的圆团。
+      var d1 = snownameNoise(wx, wy, 150, 4.3);
+      var d2 = snownameNoise(wx*0.62 + 400, wy*1.70 + 120, 62, 11.9);
+      var d3 = snownameNoise(wx*0.55 - 260, wy*2.30 + 540, 25, 23.3);
+      // 权重压在"中起伏"上：薄处就变成一块块被风吹开的浅滩，而不是一汪汪大湖。
+      bd[row + i] = d1*0.34 + d2*0.44 + d3*0.22;
+    }
+  }
+  // —— 门槛迭代：把"可交互带那一段厚度 > 0.35 的格子数"直接对到 target ——
+  // 先拿 body 的 (1-target) 分位起一手（厚度 > 0.35 换算回 body 约等于 lo + 0.265*0.10），
+  // 再把缓坡雪堆与让位都算进去**实测**一遍，误差反馈到门槛上，最多迭代 5 次。
+  // ⚠️ 必须实测：雪堆会加厚、名字框会减薄，只按 body 分位一手算会一路偏到 0.82（超出上限）。
+  var NB = 256, hist = new Int32Array(NB + 1), total = cols*rows;
+  for (j = 0; j < rows; j++){
+    var srow = (j + off)*cols;
+    for (i = 0; i < cols; i++){
+      b = Math.round(clamp(bd[srow + i], 0, 1)*NB);
+      if (b > NB) b = NB;
+      hist[b]++;
+    }
+  }
+  var want = Math.floor(total*target), acc = 0, Q = 0.5;
+  for (b = NB; b >= 0; b--){ acc += hist[b]; if (acc >= want){ Q = b/NB; break; } }
+  var qLo = Q - 0.0265, it, cv = 0, err = 1;
+  for (it = 0; it < 5; it++){
+    snownameSheetCompose(th, bd, qLo, iceTop, bandTop, bandH, cell, cols, rowsF, invH,
+                         nd, mx, my, mr, mh, ma, zones, nb);
+    cv = 0;
+    for (j = 0; j < rows; j++){
+      var crow = (j + off)*cols;
+      for (i = 0; i < cols; i++) if (th[crow + i] > 0.35) cv++;
+    }
+    cv = total > 0 ? cv/total : 0;
+    err = cv - target;
+    if (err < 0.004 && err > -0.004) break;
+    qLo += err*0.22;
+  }
+  return { th: th, nd: nd };
+}
+
+// 门槛 → 厚度：把 body 落成"厚处 1.2 / 薄处 0.045"的双峰场，再叠缓坡雪堆、让开景物与名字框。
+// 迭代校准每轮都重跑一遍，所以这里**每次从 bd 重新生成 th**，不累加。
+function snownameSheetCompose(th, bd, qLo, iceTop, bandTop, bandH, cell, cols, rowsF, invH,
+                              nd, mx, my, mr, mh, ma, zones, nb){
+  var i, j, k, x, y;
+  for (j = 0; j < rowsF; j++){
+    y = iceTop + j*cell + cell*0.5;
+    var tt = (y - bandTop)*invH;
+    var near = clamp(tt, 0, 1);
+    var far = clamp((0.30 - tt)/0.30, 0, 1);     // 带顶附近：趋于一条均匀的远带
+    var above = clamp(-tt*2.2, 0, 1);            // 带顶以上：往冰岸 / 雪坡接过去
+    var lo = qLo - 0.030*near, hi = qLo + 0.045 + 0.015*near;
+    var row = j*cols;
+    for (i = 0; i < cols; i++){
+      var v = clamp((bd[row + i] - lo)/(hi - lo), 0, 1);
+      v = v*v*(3 - 2*v);                            // 羽化：薄处渐变下去，没有硬边
+      // 场要**分明**：厚处 1.2 上下（一整片不透明的雪面），薄处 0.045（真被风吹开的冰面）。
+      // ⚠️ 薄处必须落到 0.07 以下：冰面的光泽 / 深度 / 流纹只有在这几片里才看得见；
+      //    而且 tools/test-snowplay.js 的自愈比对要数"暗像素"（RGB 和 < 300），
+      //    薄处一旦全在 0.1 以上，整带一个暗像素都不剩（实测 132 个 vs 旧版 36233 个），
+      //    那个比值就只剩飘雪翻来翻去的噪声，heal 判据直接失真。
+      v = 0.045 + v*(1.10 + 0.24*near);
+      v = v + (1.26 - v)*far*0.80;                  // 远处压平：一条均匀厚雪带
+      if (above > 0) v = v + (1.30 - v)*above;      // 接住冰岸与上面的雪坡
+      th[row + i] = v;
+    }
+  }
+  // 缓坡雪堆：只往厚度上加，高斯软边，绝不产生轮廓
+  for (k = 0; k < nd; k++){
+    var cx = mx[k], cy = my[k], rx = mr[k], ry = mh[k], am = ma[k];
+    var i0 = Math.max(0, Math.floor((cx - rx*2.4)/cell)), i1 = Math.min(cols - 1, Math.ceil((cx + rx*2.4)/cell));
+    var j0 = Math.max(0, Math.floor((cy - iceTop - ry*2.4)/cell)), j1 = Math.min(rowsF - 1, Math.ceil((cy - iceTop + ry*2.4)/cell));
+    for (j = j0; j <= j1; j++){
+      y = iceTop + j*cell + cell*0.5;
+      var r2 = j*cols;
+      for (i = i0; i <= i1; i++){
+        x = i*cell + cell*0.5;
+        var qx = (x - cx)/rx, qy = (y - cy)/ry, qq = qx*qx + qy*qy;
+        // ⚠️ 影响范围收到 qq ≤ 2.6：高斯尾巴拖到 5.6 会把半径外三百多像素一路抹成
+        //    "半厚"，于是（1）薄处再也薄不成冰（露不出冰、自愈比对的暗像素也不够），
+        //    （2）整座雪堆糊成一片没有形体。收进来之后雪堆是"一道缓坡"，坡外该薄还是薄。
+        if (qq > 2.6) continue;
+        th[r2 + i] += am*Math.exp(-qq*0.80);
+      }
+    }
+  }
+  // 让位（景物 / 名字框）：名字框那一带薄下去 → cov0 落到 0.5 上下（测试要"盖住一半以上"），
+  // 而 alpha 只到 0.8 左右 → 刻在冰里的名字隔着一层雪仍读得出笔画。
+  for (j = 0; j < rowsF; j++){
+    y = iceTop + j*cell + cell*0.5;
+    var arow = j*cols;
+    for (i = 0; i < cols; i++){
+      x = i*cell + cell*0.5;
+      th[arow + i] *= snownameSheetAvoid(x, y, zones, nb, iceTop);
+    }
+  }
+}
+
+// 把厚度场画成两张小图：sheet（雪面本体，带 alpha）与 rim（落在冰面上的雪缘反光）。
+// 小图就是网格分辨率，整片放大之后所有过渡都是几十像素宽的渐变。
+function snownameSheetPaint(th, cols, rowsF, cell, bandTop, bandH, iceTop){
+  var n = cols*rowsF, i, j, row, jm, jp, im, ip, o, GS = 3;
+  var hs = new Float32Array(th), ha = new Float32Array(th), tmp = new Float32Array(n);
+  var eg = new Float32Array(n);
+  snownameBlur(ha, cols, rowsF, 1, tmp);          // alpha 只糊一格：边缘柔，但厚薄还在
+  snownameBlur(hs, cols, rowsF, 8, tmp);          // 明暗糊 32px 再糊 16px = 大半径、低幅度
+  snownameBlur(hs, cols, rowsF, 4, tmp);
+  for (j = 0; j < rowsF; j++){
+    row = j*cols;
+    jm = (j >= GS ? j - GS : 0)*cols; jp = (j < rowsF - GS ? j + GS : rowsF - 1)*cols;
+    for (i = 0; i < cols; i++){
+      im = i >= GS ? i - GS : 0; ip = i < cols - GS ? i + GS : cols - 1;
+      var ax = hs[row + ip] - hs[row + im], ay = hs[jp + i] - hs[jm + i];
+      eg[row + i] = Math.sqrt(ax*ax + ay*ay);
+    }
+  }
+  var cv = null, rc = null, c = null, r2 = null, im2 = null, rm = null;
+  try {
+    cv = document.createElement('canvas'); cv.width = cols; cv.height = rowsF;
+    rc = document.createElement('canvas'); rc.width = cols; rc.height = rowsF;
+    c = cv.getContext('2d'); r2 = rc.getContext('2d');
+    if (!c || !r2 || !c.createImageData || !r2.createImageData) return null;
+    im2 = c.createImageData(cols, rowsF); rm = r2.createImageData(cols, rowsF);
+  } catch (e) { return null; }
+  if (!im2 || !im2.data || im2.width !== cols || im2.height !== rowsF || im2.data.length < n*4) return null;
+  if (!rm || !rm.data || rm.width !== cols || rm.height !== rowsF || rm.data.length < n*4) return null;
+  var d = im2.data, rd = rm.data;
+  var invH = bandH > 1 ? 1/bandH : 0;
+  var LX = 0.42, LY = -0.62;
+  for (j = 0; j < rowsF; j++){
+    var y = iceTop + j*cell + cell*0.5;
+    var tt = (y - bandTop)*invH;
+    var near = clamp(tt, 0, 1);
+    var far = clamp((0.30 - tt)/0.30, 0, 1);
+    row = j*cols;
+    // 明暗规矩：整体高亮、低对比。亮部 ≈ #f7fcff，暗部只到 #cedeF0 这一档（差 23 灰阶），
+    // 而且远处再压一档 —— 雪面散射很强，本来就不该看出光是从哪儿打的。
+    // 形体的可读性全靠"大半径"：坡度和高度都来自糊过 48px 的场，不来自任何一条边。
+    var SG = 1.70*(1 - 0.62*far);
+    var ALT = 0.74*(1 - 0.45*far);
+    for (i = 0; i < cols; i++){
+      var idx = row + i; o = idx*4;
+      // alpha 三段曲线（关键）：雪地"像不像雪"就看这一条。
+      //   薄处 0.26 → 0.58（透出冰色，但仍是"一层雪"，不是"一摊水"）；
+      //   中薄 0.35 → 0.66；名字框 0.56 → 0.84；厚处 0.85 以上 → 1.00（一整片不透明的雪面）。
+      // ⚠️ 薄处不能压到 0.4 以下：整带就变成"白云浮在深水上"，一眼就不像地面。
+      //    名字照样隐约可辨 —— 冰棱比雪本身还亮，隔着 0.84 层雪仍读得出笔画。
+      var a = clamp((ha[idx] - 0.02)*2.6, 0, 0.58) + clamp((ha[idx] - 0.26)*0.90, 0, 0.24) +
+              clamp((ha[idx] - 0.52)*0.55, 0, 0.18);
+      im = i >= GS ? i - GS : 0; ip = i < cols - GS ? i + GS : cols - 1;
+      var gx = hs[row + ip] - hs[row + im];
+      var gy = hs[((j >= GS ? j - GS : 0)*cols + i)] - hs[((j < rowsF - GS ? j + GS : rowsF - 1)*cols + i)];
+      var slope = clamp(-(gx*LX + gy*LY)*SG, -0.36, 0.36);       // 迎光面亮、背光面暗
+      var alt = clamp((hs[idx] - 0.70)*ALT, -0.26, 0.26);        // 厚处略亮、洼处略暗
+      var t = clamp(0.50 + slope + alt, 0, 1);
+      // 接触影：雪缘内侧压一道极淡的冷影（幅度 ≤0.14），冰缘外侧留一点反光
+      var edge = clamp(eg[idx]*1.1, 0, 1);
+      var cs = edge*clamp((0.80 - ha[idx])/0.30, 0, 1)*clamp((ha[idx] - 0.20)/0.25, 0, 1)*0.17;
+      t = clamp(t - cs*(1 - 0.5*far), 0, 1);
+      t = t + (0.60 - t)*far*0.60;
+      var cr = 210 + (252 - 210)*t, cg = 226 + (254 - 226)*t, cb = 241 + (255 - 241)*t;
+      var thin = clamp((0.70 - ha[idx])/0.70, 0, 1)*0.42;   // 薄处透出下面的冷冰
+      cr -= (cr - 188)*thin; cg -= (cg - 210)*thin; cb -= (cb - 234)*thin;
+      d[o] = clamp(cr, 0, 255); d[o + 1] = clamp(cg, 0, 255); d[o + 2] = clamp(cb, 0, 255);
+      d[o + 3] = a*255;
+      // 雪缘在冰上留的那圈反光：这是"露出的是冰、不是一个洞"的主要线索，
+      // 淡了那些浅滩就读成阴影。
+      var rl = edge*clamp((0.30 - ha[idx])/0.24, 0, 1)*(0.62 + 0.38*near);
+      rd[o] = 220; rd[o + 1] = 242; rd[o + 2] = 253;
+      rd[o + 3] = clamp(rl, 0, 1)*0.52*255;
+    }
+  }
+  try { c.putImageData(im2, 0, 0); r2.putImageData(rm, 0, 0); } catch (e){ return null; }
+  return { cv: cv, rim: rc };
+}
+
+// 极淡的雪面颗粒：一张 96×96 的噪声小图反复平铺，幅度小到"不看近处就看不出来"。
+function snownameGrain(){
+  var S = 96, cv = null, c = null, im = null;
   try {
     cv = document.createElement('canvas'); cv.width = S; cv.height = S;
     c = cv.getContext('2d');
     if (!c || !c.createImageData) return null;
     im = c.createImageData(S, S);
   } catch (e) { return null; }
-  if (!im || !im.data || im.width !== S || im.height !== S || im.data.length < S*S*4) return null;
-  var d = im.data, cc = S*0.5;
-  var LX = 0.42, LY = -0.62, LZ = 0.62, GS = 1.7;
-  // 轮廓 = 两三瓣大起伏 + 一瓣中起伏 + 一点点高频。
-  // ⚠️ 高频那一项一定要压得很小（≤0.05）：调大就长成一朵雪花 / 一枚星芒，
-  // 看着像"贴上去的图标"而不是"地上的一片雪"。
-  var lob = 2 + (snownameVn(seed*3.7) > 0.4 ? 1 : 0);
-  var ph1 = snownameVn(seed*5.1)*TAU, ph2 = snownameVn(seed*7.9)*TAU, ph3 = snownameVn(seed*19.3)*TAU;
-  var wob = 0.13 + 0.11*snownameVn(seed*11.3);
-  var wob2 = 0.05 + 0.05*snownameVn(seed*23.7);
-  var fine = 0.028 + 0.022*snownameVn(seed*13.1);
-  var h = new Float32Array(S*S), gap = new Float32Array(S*S);
-  var x, y, i, o;
+  if (!im || !im.data || im.data.length < S*S*4) return null;
+  var d = im.data, x, y;
   for (y = 0; y < S; y++)
     for (x = 0; x < S; x++){
-      var dx = x - cc, dy = (y - cc)*1.16;                 // 斜着看：竖方向再压一点
-      var an = Math.atan2(dy, dx), dd = Math.sqrt(dx*dx + dy*dy);
-      var rr = R*(1 - wob - wob2*0.6
-                     + wob*Math.sin(an*lob + ph1)
-                     + wob2*Math.sin(an*(lob + 2) + ph2)
-                     + fine*Math.sin(an*7 + ph3));
-      if (rr < R*0.42) rr = R*0.42;
-      i = y*S + x;
-      gap[i] = dd - rr;
-      var t = 1 - dd/rr; if (t < 0) t = 0;
-      // 边缘的参差靠"波长约 R/3 的慢噪声"调制陡度，不是逐像素抖 —— 逐像素抖就是锯齿星芒
-      var rag = 0.72 + 0.28*snownameNoise(x, y, Math.max(4, R*0.34), seed*1.7 + 3.3);
-      var cut = t*3.0*rag; if (cut > 1) cut = 1;
-      h[i] = Math.pow(cut, 0.72);
-    }
-  for (y = 0; y < S; y++)
-    for (x = 0; x < S; x++){
-      i = y*S + x; o = i*4;
-      var hv = h[i];
-      if (hv > 0.004){
-        var xl = h[y*S + (x > 0 ? x - 1 : x)], xr = h[y*S + (x < S - 1 ? x + 1 : x)];
-        var yu = h[(y > 0 ? y - 1 : y)*S + x], yd = h[(y < S - 1 ? y + 1 : y)*S + x];
-        var nx = -(xr - xl)*0.5*GS, ny = -(yd - yu)*0.5*GS;
-        var nl = 1/Math.sqrt(nx*nx + ny*ny + 1);
-        var dp = nx*LX + ny*LY;
-        var diff = Math.max(0, (dp + LZ*LZ)*nl)/LZ;
-        if (diff > 1.5) diff = 1.5;
-        var base = 0.76 + 0.24*diff;
-        var cr = 176 + (255 - 176)*base, cg = 202 + (255 - 202)*base, cb = 226 + (255 - 226)*base;
-        // 背光一侧压成冷蓝：和 15.9 冰面、15.11 雪垄同一套明暗规矩
-        var back = clamp(-dp*nl, 0, 1);
-        cr -= (cr - 132)*back*0.52; cg -= (cg - 172)*back*0.52; cb -= (cb - 206)*back*0.38;
-        // 顶脊上迎光的那道更亮
-        var crest = clamp((hv - 0.62)*2.6, 0, 1)*clamp(diff - 0.92, 0, 1);
-        cr += (255 - cr)*crest*0.8; cg += (255 - cg)*crest*0.8; cb += (255 - cb)*crest*0.7;
-        d[o] = clamp(cr, 0, 255); d[o + 1] = clamp(cg, 0, 255); d[o + 2] = clamp(cb, 0, 255);
-        d[o + 3] = clamp(hv*1.22, 0, 1)*255;
-      } else {
-        // 接触投影：贴着轮廓外圈，且只落在背光一侧
-        var sd = gap[i];
-        if (sd > 0 && sd < R*0.40){
-          var side = -(dx*LX + dy*LY);
-          if (side > 0){
-            var sa = (1 - sd/(R*0.40))*0.30*clamp(side/(R*0.5), 0, 1);
-            d[o] = 20; d[o + 1] = 46; d[o + 2] = 74; d[o + 3] = clamp(sa, 0, 1)*255;
-          }
-        }
-      }
+      var o = (y*S + x)*4, r = snownameVn(x*127.1 + y*311.7 + 7.3);
+      if (r > 0.66){ d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = (r - 0.66)*0.30*255; }
+      else if (r < 0.34){ d[o] = 150; d[o + 1] = 178; d[o + 2] = 208; d[o + 3] = (0.34 - r)*0.22*255; }
     }
   try { c.putImageData(im, 0, 0); } catch (e){ return null; }
   return cv;
 }
 
-// 这一点是不是压在景物（拐杖糖 / 小冷杉 / 礼盒）上？雪片不许盖住它们。
-function snownameInZone(x, y, zones){
-  for (var i = 0; i < zones.length; i++){
-    var z = zones[i];
-    if (x > z.l - 6 && x < z.r + 6 && y > z.top - 6 && y < z.bot + 6) return true;
-  }
-  return false;
-}
-
-// 一片片雪：按低频密度噪声成片撒在冰面上，大小 / 朝向 / 透明度各不相同，
-// 留出露冰的空隙；撒到覆盖率达到 target 就停。同时把覆盖量溅进 cov0（场分辨率），
-// 15.11 靠它判断「这一点到底有没有雪」—— 点雪=推、点冰=碎。
-// iceTop 是冰层起点（比可交互带 bandTop 更高，好让冰岸落在名字上方），两者之差
-// 就是"层内 y"到"网格 y"的换算量，溅 cov0 时必须换算，否则覆盖场和画面错开几十像素。
+// 连续雪面本体：算场 → 出两张小图 → 整片双线性放大到层尺寸 → 铺一层极淡颗粒。
+// 同时输出 cov0（= 场在可交互带那一段的厚度，15.11 判「点雪=推 / 点冰=碎」的守恒量）
+// 与 rim（雪缘落在冰面上的那圈反光，交给 snownameIce 画冰的时候用）。
+// iceTop 是冰层起点（比可交互带 bandTop 更高，好让冰岸落在名字上方）；bandTop - iceTop
+// 在调用前已对齐到 cell 的整数倍，所以场行号与网格行号严格差 off 行，覆盖场和画面不错半格。
 function snownamePatches(W, HH, iceTop, bandTop, cell, cols, rows, zones, target, nb){
   var q = Math.max(1, Math.round(DPR || 1));
   var c = offscreen(W*q, HH*q);
   if (!c) return null;
-  var cov = new Float32Array(cols*rows), total = cols*rows;
-  var ys = iceTop - bandTop;
-  // 单片基准半径：HH 的 0.16、上限 26px。再大就会互相糊成一片连续毯，
-  // "一片片"这个要求就白做了（第一版取 0.30/44px，肉眼结果就是一地星芒）。
-  var TR = snownameCi(Math.round(HH*0.16), 11, 26);
-  var tiles = [], k;
-  for (k = 0; k < 12; k++){
-    var t = snownamePatchTile(k*7.31 + 1.7, TR*q);
-    if (t) tiles.push(t);
+  var off = Math.max(0, Math.round((bandTop - iceTop)/cell));
+  var bandH = rows*cell;
+  var rowsF = Math.max(off + rows, Math.ceil(HH/cell) + 1);
+  var SF = snownameSheetField(W, iceTop, bandTop, bandH, cell, cols, rowsF, zones, nb, off, rows, target);
+  if (!SF) return null;
+  var th = SF.th, i, j, x, y;
+
+  var PT = snownameSheetPaint(th, cols, rowsF, cell, bandTop, bandH, iceTop);
+  if (!PT) return null;
+  // 整片双线性放大：这一步之后画面里就不存在"一颗一颗"的东西了
+  c.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
+  c.drawImage(PT.cv, 0, 0, cols, rowsF, 0, 0, cols*cell, rowsF*cell);
+  // 极淡颗粒：幅度小到不看近处就看不出来，只为了破掉"塑料面"
+  var gr = snownameGrain();
+  if (gr){
+    var gw = gr.width;
+    c.globalAlpha = 0.85;
+    for (y = -4; y < HH; y += gw) for (x = -4; x < W; x += gw) c.drawImage(gr, x, y);
+    c.globalAlpha = 1;
   }
-  if (!tiles.length) return null;
-  var covered = 0, n = 0, tries = 0, maxTries = 14000;
-  while (tries < maxTries && covered < total*target){
-    tries++;
-    var px = snownameVn(tries*3.11 + 5.5)*W;
-    var py = snownameVn(tries*7.37 + 17.1)*HH;
-    // 疏密：两层密度噪声 → 成片聚集的地方 + 零星的地方；靠冰岸处稍加密，接住冰与雪坡的交界
-    var dens = snownameNoise(px, py, 168, 11.3)*0.62 + snownameNoise(px, py, 54, 27.7)*0.38;
-    if (py < HH*0.10) dens += (0.10 - py/HH)*1.1;
-    // 名字那一块要**故意撒得稀一点、小一点**：全盖死玩家就不知道要去推雪，一点不盖又没有发现的乐趣。
-    // u = 到名字框的带符号距离折算：框外 mg 像素以外 u=1（照常撒），框内 u→0（撒到六成、缩到七成）。
-    // ⚠️ 方向别写反：先前按"离外扩边界的距离"算，越往框中心 u 越大，打折只打在框边一圈。
-    // ⚠️ 幅度也别一次打满：框内压到 0.2 时 nameCover 直接掉到 0.04（等于没盖），
-    //    而且整带覆盖率永远够不到 target，撒片循环会一路跑满 maxTries、片数暴涨到 5584。
-    var scb = 1;
-    if (nb){
-      var mg = 26;
-      var dd0 = Math.min(Math.min(px - nb.l, nb.r - px), Math.min(py - nb.t, nb.b - py));
-      if (dd0 > -mg){
-        var u0 = clamp(-dd0/mg, 0, 1);
-        dens *= 0.78 + 0.22*u0;
-        scb = 0.86 + 0.14*u0;
-      }
-    }
-    if (snownameVn(tries*13.7 + 2.9) > dens*1.25 + 0.06) continue;
-    if (snownameInZone(px, iceTop + py, zones)) continue;
-    var sc = (0.32 + 1.15*snownameVn(tries*17.3 + 4.1))*(0.84 + 0.30*py/HH)*scb;
-    var R = TR*sc;
-    if (R < 5) continue;
-    var tile = tiles[(tries*7 + 3) % tiles.length], S = tile.width;
-    var al = 0.62 + 0.32*snownameVn(tries*23.1 + 6.7);
-    c.save();
-    c.globalAlpha = al;
-    c.translate(px, py);
-    c.rotate((snownameVn(tries*29.7 + 1.1) - 0.5)*1.4);
-    c.scale(sc, sc*(0.78 + 0.20*snownameVn(tries*31.3)));
-    c.drawImage(tile, -S/(2*q), -S/(2*q), S/q, S/q);      // 瓦片是设备像素，1:1 贴
-    c.restore();
-    n++;
-    var pyg = py + ys;                                     // 层内 y → 网格 y
-    // 名字框换算到网格坐标（溅 cov0 用的是网格），下面按"格子离名字框中心多远"打折覆盖量。
-    // 只降低撒片密度是不够的：框外的大片雪半径一大，照样把名字糊住了
-    //（实测 nameCover 只从 0.843 掉到 0.841）。必须直接在覆盖量上打折。
-    var nbl = nb ? nb.l : 0, nbr = nb ? nb.r : 0,
-        nbt = nb ? nb.t + ys : 0, nbb = nb ? nb.b + ys : 0, mgc = 20;
-    var i0 = Math.max(0, Math.floor((px - R)/cell)), i1 = Math.min(cols - 1, Math.ceil((px + R)/cell));
-    var j0 = Math.max(0, Math.floor((pyg - R)/cell)), j1 = Math.min(rows - 1, Math.ceil((pyg + R)/cell));
-    for (var j = j0; j <= j1; j++){
-      var cy = j*cell + cell*0.5;
-      for (var i = i0; i <= i1; i++){
-        var cxp = i*cell + cell*0.5;
-        var ddx = (cxp - px)/R, ddy = (cy - pyg)/(R*0.86);
-        var qq = ddx*ddx + ddy*ddy;
-        if (qq > 1.15) continue;
-        var fct = 1;
-        if (nb){
-          var dd1 = Math.min(Math.min(cxp - nbl, nbr - cxp), Math.min(cy - nbt, nbb - cy));
-          if (dd1 > -mgc) fct = 0.82 + 0.18*clamp(-dd1/mgc, 0, 1);
-        }
-        var idx = j*cols + i, before = cov[idx];
-        var nv = before + (1 - qq*0.72)*al*1.15*fct;
-        if (nv > 1) nv = 1;
-        cov[idx] = nv;
-        if (before < 0.35 && nv >= 0.35) covered++;
-      }
+  // cov0：场在可交互带那一段的厚度（1 = 满雪，0 = 本来就露着的冰）
+  var cov = new Float32Array(cols*rows), covered = 0, total = cols*rows;
+  for (j = 0; j < rows; j++){
+    var fr = (j + off)*cols, cd = j*cols;
+    for (i = 0; i < cols; i++){
+      var tv = th[fr + i]; if (tv > 1) tv = 1;
+      cov[cd + i] = tv;
+      if (tv > 0.35) covered++;
     }
   }
-  // 零星小片：不计覆盖，专门打碎空隙边缘，免得露冰的地方太"干净"
-  for (k = 0; k < 150; k++){
-    var sx = snownameVn(k*17.13 + 71.3)*W, sy = snownameVn(k*29.31 + 13.7)*HH;
-    if (snownameInZone(sx, iceTop + sy, zones)) continue;
-    var sr = 2.5 + 6*snownameVn(k*7.7 + 3.1);
-    c.globalAlpha = 0.24 + 0.30*snownameVn(k*11.7 + 9.3);
-    c.fillStyle = '#e6f3ff';
-    c.beginPath(); c.ellipse(sx, sy, sr, sr*0.62, snownameVn(k*5.3)*TAU, 0, TAU); c.fill();
-  }
-  c.globalAlpha = 1;
-  return { cv: c.__cv, cov: cov, cover: total > 0 ? covered/total : 0, n: n };
+  return { cv: c.__cv, rim: PT.rim, cov: cov, cover: total > 0 ? covered/total : 0, n: SF.nd };
 }
 
 // 名字几何：宽度 → 字号 / 留白 / 透视压扁 / 层尺寸，并把层起点摆到「水平中心 = cx」上。
@@ -4564,15 +4744,20 @@ function snownameBuild(){
     var bandTop = Math.round(P.y + P.maxHalf*0.28 + 8);
     var bandBot = Math.round(H - consoleGuess - 10);
     var bandH = bandBot - bandTop;
+    // 场网格由本节持有、15.11 直接沿用：两套网格必须严格对齐，否则 cov0 和 dig 对不上号
+    var cell = 4;
     // 冰层起点比可交互带再往上抬 34px：冰岸那条不规则上沿必须落在名字**上方**，
     // 否则岸线正好横切第一行字（第一版就是这样，「高」字头顶被啃掉一块）。
     // 交互带和场网格仍然从 bandTop 起算，只有静态层多铺高一截。
+    // ⚠️ 抬升量再对齐到 cell 的整数倍：连续雪面的场从 iceTop 起算，cov0 取的是其中
+    //    bandTop 往下的那一段；差半格就会让"看得见的雪"和"点得动的雪"错开 2px。
     var iceTop = Math.min(bandTop - 34, Math.round(P.y + P.potH + 10));
     if (iceTop > bandTop - 8) iceTop = Math.max(0, bandTop - 8);
+    var up = Math.ceil((bandTop - iceTop)/cell)*cell;
+    if (bandTop - up < 0) up = Math.floor(bandTop/cell)*cell;
+    iceTop = bandTop - up;
     var iceH = H - iceTop;
     if (bandH < 46 || iceH < 60){ return; }
-    // 场网格由本节持有、15.11 直接沿用：两套网格必须严格对齐，否则 cov0 和 dig 对不上号
-    var cell = 4;
     var cols = Math.ceil(W/cell) + 1, rows = Math.ceil(bandH/cell) + 1;
     if (cols < 4 || rows < 4 || cols > 900 || rows > 400) return;
     // 让开插在雪里的拐杖糖、小冷杉与礼物盒：纵向落进这条带的景物，不许被名字压到，
@@ -4644,24 +4829,27 @@ function snownameBuild(){
     if (sh1 !== null) layerX = G1.layerX + sh1;
     var GR = snownameEtch(M, q, fsCss*q);
     if (!GR) return;
-    // 层 1 + 层 3：先画冰面本体，再把蚀刻名字按 1:1 设备像素贴进冰里
+    // 层 2：连续雪面。**先**算它 —— 冰面要用它的「雪缘反光」才画得出露出来的那部分冰。
+    // 初始覆盖定 0.72：再低就露出大片冰、看不出"地上铺着一层雪"，
+    // 再高就糊成一张毯、既没有"薄处渐变透出冰"的疏密，名字也彻底不见了。
+    // 名字框（层坐标）传进去，让雪在字上方自己薄下去：盖到 0.6 上下，
+    // 既让她先看见"这儿好像有东西"，又留得住去推的动机。
+    var snb = { l: layerX, r: layerX + IB.r/q,
+                t: layerY - iceTop + IB.t/q, b: layerY - iceTop + IB.b/q };
+    var sn = snownamePatches(W, iceH, iceTop, bandTop, cell, cols, rows, zones, 0.72, snb);
+    if (!sn) return;
+    // 层 1 + 层 3：画冰面本体（含雪缘反光），再把蚀刻名字按 1:1 设备像素贴进冰里
     // （蚀刻层的 y 要按 iceTop 换算 —— 冰层是从 iceTop 起铺的，不是从 bandTop）
     var ic = offscreen(W*q, iceH*q);
     if (!ic) return;
+    snowname.rim = sn.rim; snowname.cell = cell;
     snownameIce(ic, W, iceH);
+    snowname.rim = null;
     ic.drawImage(GR.cv, layerX, layerY - iceTop, M.mw/q, M.mh/q);
     // 冰棱薄层：只含名字的高光，砸开的冰坑里按 ck 场盖回去，名字立刻更好读
     var ec = offscreen(W*q, iceH*q);
     if (ec && GR.hi) ec.drawImage(GR.hi, layerX, layerY - iceTop, M.mw/q, M.mh/q);
     else ec = null;
-    // 层 2：一片片雪（同时溅出 cov0）。初始覆盖定 0.72：
-    // 再低就"一片片的雪"变成稀稀拉拉几团、地面还是冰为主，看不出"盖着名字"；
-    // 再高就盖成连续雪毯、回到用户说的那块"感觉不对"的东西上去了。
-    // 0.72 留得住 28% 的露冰空隙，名字也还剩边缘能隐约辨出。
-    var snb = { l: layerX, r: layerX + IB.r/q,
-                t: layerY - iceTop + IB.t/q, b: layerY - iceTop + IB.b/q };
-    var sn = snownamePatches(W, iceH, iceTop, bandTop, cell, cols, rows, zones, 0.72, snb);
-    if (!sn) return;
     snowname.ice = ic.__cv;
     snowname.etch = ec ? ec.__cv : null;
     snowname.snow = sn.cv;
@@ -4685,11 +4873,12 @@ function snownameBuild(){
     snownameCommit();
   } catch (e) {
     snowname.ice = null; snowname.snow = null; snowname.etch = null; snowname.cov0 = null;
+    snowname.rim = null;
     snowname.pits = []; snowname.cv = null; snowname.cx = null; snowname.baked = false;
   }
 }
 
-// 把烘好的冰面（含蚀刻名字）与一片片雪按顺序并入已有静态场景层 bgCanvas；
+// 把烘好的冰面（含蚀刻名字）与连续雪面按顺序并入已有静态场景层 bgCanvas；
 // 并入成功后每帧不再有任何新增绘制，静止画面与改动前逐像素一致。
 function snownameCommit(){
   if (!snowname.ice || !bgCanvas) return;
@@ -5167,8 +5356,8 @@ function wishfwSoundForm(){
 }
 
 /* ---------------------------- 15.11 冰地玩法「推雪 / 砸冰 / 自愈」（snowplay） ---------------------------- */
-/* 本节全部归在 snowplay 前缀下。前景冰地上三层玩法：鼠标 / 手指划过把雪片推向两侧堆成雪垄、
- * 露出冰和刻在冰里的名字；点在**已经露出的**冰上砸出放射状裂纹；所有痕迹几秒内自己平复回原样。
+/* 本节全部归在 snowplay 前缀下。前景雪地三层玩法：鼠标 / 手指划过把**连续雪面**推向两侧堆成
+ * 柔和雪垄、露出冰和刻在冰里的名字；点在**已经露出的**冰上砸出放射状裂纹；所有痕迹几秒内自己平复回原样。
  *   1) 可变形场：网格沿用 15.9 烘 cov0 时那套（cell / cols / rows 由 snowname 持有，两套必须对齐），
  *      每格四个量 —— dig（本格雪被推走了几成）/ pile（从别处推过来堆起的量）/
  *      wet（刚扫开的水光，慢慢和一直露着的趋同）/ ck（冰面碎裂程度）。
@@ -5178,11 +5367,14 @@ function wishfwSoundForm(){
  *      完全静止时第一行就 return。
  *   2) 渲染走「低分辨率场 → putImageData → 双线性放大」，而且只放大脏矩形：
  *      dig 场当遮罩把 15.9 的冰面层（含蚀刻名字）盖回去 = 露冰；
- *      pile 场当遮罩从 15.9 的雪片层取样 = 堆出来的雪垄带"一片片"的质感，不是一条白糊；
- *      再由 pile/dig 合成高度场算一次法线，同一张小图里按坡向写暖白受光 / 冷蓝背光；
- *      wet 场把冰面再叠一遍 lighter = 刚扫开的地方更亮；ck 场把冰棱薄层盖回去 = 坑里名字更清楚。
+ *      pile 场当遮罩，先垫一层雪本色再从 15.9 的连续雪面取样 = 推出来的垄是实心软雪堆，
+ *      不会因为在雪薄处堆起来就变成半透明；
+ *      再由 pile 合成高度场算一次法线，同一张小图里按坡向写暖白受光 / 冷蓝背光
+ *      （⚠️ 幅度必须小：连续雪面底下堆出来的垄要的是"一座软雪堆"，亮侧给狠了就成了
+ *        一条硬边白带子，正是上一轮被点名的那个 bug）；
+ *      wet 折进同一层 = 刚扫开的地方亮一档；ck 场把冰棱薄层盖回去 = 坑里名字更清楚。
  *      四张遮罩共用一张临时层逐趟合成，全程零渐变新建、零对象新建。
- *   3) 点雪还是点冰，看的是 cov0：那一点剩的雪（初始覆盖 × 还没推走的比例）低于 SP_ICE_MAX
+ *   3) 点雪还是点冰，看的是 cov0：那一点剩的雪（初始厚度 × 还没推走的比例）低于 SP_ICE_MAX
  *      才算"已经露出的冰"，才允许砸；否则走推雪分支。这条区分很重要 —— 否则玩家永远打不到冰。
  *   4) 裂纹与碎冰都是定长池（8 处裂纹 / 96 粒碎冰），播放时只改数值不新建对象。
  *   5) 脏标记 snowplay.dirty：场、裂纹、碎屑全归零就置 false，
@@ -5254,6 +5446,8 @@ for (var spk = 0; spk < 12; spk++){
   snowplaySpkA[spk] = 'rgba(240,251,255,' + (spa*0.88).toFixed(3) + ')';
 }
 var snowplayWet = 'rgba(112,148,190,.20)';
+// 推出来的雪垄垫底色（一次拼好，逐帧只 fillRect，不拼字符串）
+var snowplaySnowFlat = 'rgb(231,241,251)';
 
 /* ---------- 场地与场数组 ---------- */
 // 网格沿用 15.9 烘 cov0 时那套：cell / cols / rows 一律从 snowname 取，绝不自己另算一套，
@@ -5413,10 +5607,10 @@ function snowplayStamp(x0, y0, x1, y1, power){
   var ux = 0, uy = 0;
   if (L > 0.001){ ux = dx/L; uy = dy/L; }
   var nx = -uy, ny = ux;                              // 垂直于运动方向：雪往这两侧堆
-  // 笔刷半径：4.5 格 = 18px。两侧雪垄落在 |across| ≈ 0.8R ≈ 14px 处，两条棱相隔约 29px，
+  // 笔刷半径：5.2 格 = 21px。两侧雪垄落在 |across| ≈ 0.72R ≈ 15px 处，两条棱相隔约 30px，
   // 中间约 20px 宽是露冰的路径。取小了（2.6~2.9 格）两条棱会并成一道发光的白带子，
   // 看着像划痕而不是"推到两边的雪"；f 的分母取小了则整条路径只有中心 8px 推得动。
-  var R = cell*4.5, R2 = R*R;
+  var R = cell*5.2, R2 = R*R;
   var steps = Math.ceil(L/(cell*0.7)); if (steps < 1) steps = 1; if (steps > 60) steps = 60;
   var str = power;
   for (var s = 0; s < steps; s++){
@@ -5436,9 +5630,11 @@ function snowplayStamp(x0, y0, x1, y1, power){
         // 一点点不规则：手指划过一片片雪不会留下两条笔直的棱（波长放大，免得成波浪裙边）
         var nz = 0.78 + 0.44*snownameNoise(cxp, cy, R*3.4, 3.3);
         var f = Math.exp(-d2/(R*R*0.5));               // 沟芯：约 20px 宽，一划就是一条能看的露冰带
-        // 脊：贴在 |across| ≈ 0.8R 的两条侧棱上，且偏在手指后方 → 方向感就来自这里
-        var rr = Math.abs(across) - R*0.80;
-        var g = Math.exp(-(rr*rr)/(R*R*0.13)) * f * (along < R*0.35 ? 1 : 0.32) * nz;
+        // 脊：贴在 |across| ≈ 0.72R 的两条侧棱上，且偏在手指后方 → 方向感就来自这里。
+        // ⚠️ 高斯宽度必须比旧值（0.13）宽：连续雪面底下堆出来的垄要的是"一座软雪堆"，
+        //    窄了就成了两条棱线，配上明暗层就是一道硬边白带子（上一轮出过这个 bug）。
+        var rr = Math.abs(across) - R*0.72;
+        var g = Math.exp(-(rr*rr)/(R*R*0.26)) * f * (along < R*0.35 ? 1 : 0.32) * nz;
         // 前端挤压：手指正前方堆一小坨。⚠️ 必须再乘一个"离中心线越远越大"的因子：
         // 不乘的话每一小步的 head 都落在路径正中，连成一串就成了一条盖在路径上的雪脊，
         // 于是"推开的雪"反而把刚露出的冰又糊住了（第四版实测那道发光白带子就是这么来的）。
@@ -5780,10 +5976,15 @@ function snowplayDraw(){
       // wet（刚扫开的水光）直接并进这一层，不再单独跑一趟"临时层 + lighter 再叠一次冰面"：
       // 那一趟实测把交互中的净增从 ~0.9ms 抬到 ~2.4ms，而省下来视觉上是同一件事
       // —— 刚扫开的地方亮一档、随 wet 衰减慢慢和一直露着的趋同。
-      var lit = (s > 0 ? s*1.5 : 0)*pmag + pl*0.18 + wl*0.30;
-      var shd = (s < 0 ? -s*1.5 : 0)*pmag + kv*0.10;
-      if (lit >= shd){ hi[o4] = 244; hi[o4+1] = 251; hi[o4+2] = 255; hi[o4+3] = clamp(lit, 0, 1)*214; }
-      else { hi[o4] = 96; hi[o4+1] = 136; hi[o4+2] = 182; hi[o4+3] = clamp(shd, 0, 1)*196; }
+      // ⚠️ 幅度要"看得见是一座堆起来的雪堆"，但不能成"一条带子"：
+      //    旧值 1.5/214 那档会把棱画成一道硬边白带；完全压到 1.05/168 又让推出来的雪
+      //    几乎看不见（划过只像"雪变薄了"，不像"被推到两边"）。
+      //    两头之间靠 pl*0.30 这一项：整条雪垄比周围雪面**更白一点**（新推出来的雪），
+      //    再加坡向的明暗 —— 有体积，但没有边。
+      var lit = (s > 0 ? s*1.35 : 0)*pmag + pl*0.30 + wl*0.20;
+      var shd = (s < 0 ? -s*1.45 : 0)*pmag + kv*0.10;
+      if (lit >= shd){ hi[o4] = 243; hi[o4+1] = 250; hi[o4+2] = 255; hi[o4+3] = clamp(lit, 0, 1)*196; }
+      else { hi[o4] = 112; hi[o4+1] = 148; hi[o4+2] = 190; hi[o4+3] = clamp(shd, 0, 1)*168; }
       sDig += dg; sPile += pl; sWet += wl; sCk += kv;
     }
   }
@@ -5829,10 +6030,14 @@ function snowplayDraw(){
     sc.globalCompositeOperation = 'source-over';
     ctx.drawImage(snowplay.scr, dx0, dy0, dw0, dh0, sx, sy, sw, sh);
   }
-  // 2) 雪垄：pile 场当遮罩，从 15.9 的**雪片层**取样 —— 堆起来的才是一片片雪，不是一条白糊
+  // 2) 雪垄：pile 场当遮罩，先垫一层雪的本色、再从 15.9 的**连续雪面**取样。
+  //    ⚠️ 必须先垫底色：雪面是"厚薄不均的一层雪"，本来雪薄 / 雪缺的地方 alpha 很低，
+  //    只取样不垫底的话，把雪推到那一格就堆出一坨**半透明**的东西 —— 推开的雪垄
+  //    反而比周围更透，看着像没推开。垫了底色，垄才是实心的雪，纹理仍来自雪面。
   if (sPile > 0.02 && snowname.snow){
     sc.clearRect(rx, ry, rw, rh);
     sc.globalCompositeOperation = 'source-over'; sc.globalAlpha = 1;
+    sc.fillStyle = snowplaySnowFlat; sc.fillRect(rx, ry, rw, rh);
     sc.drawImage(snowname.snow, dx0, srcY, dw0, dh0, rx, ry, rw, rh);
     sc.globalCompositeOperation = 'destination-in';
     sc.drawImage(snowplay.pileCv, mx, my, mw, mh, rx, ry, rw, rh);
@@ -6153,6 +6358,8 @@ try {
     },
     // 冰面层（含蚀刻名字）的像素：名字清晰度要在"完全露出"的状态上量，才不被雪片干扰
     iceCanvas: function(){ return snowname.ice || null; },
+    // 连续雪面层：截图自检要能单独看它，才分得清"雪没铺上"和"冰在透"
+    snowCanvas: function(){ return snowname.snow || null; },
     icePix: function(){
       try {
         if (!snowname.ice || !snowname.ice.getContext) return null;
