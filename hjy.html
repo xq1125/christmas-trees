@@ -5661,7 +5661,7 @@ var RP = (function () {
        位置走 left（同步写入），不走"先叠中间再等 rAF 挪开"——那样一旦标签页
        在后台、rAF 不触发，六张牌就会永远叠在一起。入场错落交给 CSS animation。 */
     '.rp-env{position:absolute;top:0;left:0;width:76px;height:100px;cursor:default;' +
-      'transition:left .26s cubic-bezier(.3,.8,.3,1),transform .26s cubic-bezier(.3,.8,.3,1),opacity .3s ease;' +
+      'transition:left .17s cubic-bezier(.3,.8,.3,1),transform .17s cubic-bezier(.3,.8,.3,1),opacity .3s ease;' +
       'perspective:640px;-webkit-perspective:640px}' +
     '@keyframes rpDeal{from{opacity:0;transform:translateY(46px) scale(.86)}' +
       'to{opacity:1;transform:translateY(0) scale(1)}}' +
@@ -5673,7 +5673,7 @@ var RP = (function () {
     '@media (prefers-reduced-motion:reduce){.rp-env.dealing{animation:none}' +
       '.rp-card,.rp-env{transition-duration:.01ms}}' +
     '.rp-card{position:absolute;inset:0;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;' +
-      'transition:transform .5s cubic-bezier(.35,.85,.3,1)}' +
+      'transition:transform .38s cubic-bezier(.35,.85,.3,1)}' +
     '.rp-env.down .rp-card{transform:rotateY(180deg)}' +
     '.rp-face,.rp-back{position:absolute;inset:0;border-radius:11px;backface-visibility:hidden;' +
       '-webkit-backface-visibility:hidden;overflow:hidden}' +
@@ -5808,10 +5808,10 @@ var RP = (function () {
       pickPhase = 'flip';
       pickSetSub(PICK_SUB_SHUF);
       for (var i = 0; i < pickCells.length; i++) {
-        (function (el, d) { pickLater(function () { el.classList.add('down'); }, d); })(pickCells[i], i * 70);
+        (function (el, d) { pickLater(function () { el.classList.add('down'); }, d); })(pickCells[i], i * 52);
       }
-    }, 2100);
-    pickLater(function () { startShuffle(); }, 2100 + 620 + (PICK_N - 1) * 70);
+    }, 1560);
+    pickLater(function () { startShuffle(); }, 1560 + 460 + (PICK_N - 1) * 52);
   }
 
   /* 洗牌：快、乱。一轮同时换两组（偶尔来一次三张循环），两张牌交错起飞、
@@ -5839,7 +5839,7 @@ var RP = (function () {
       pickLater(function () {
         ea.classList.remove('lift'); eb.classList.remove('lift');
         pickPlace(ea, sb, false); pickPlace(eb, sa, false);
-      }, 105);
+      }, 58);
     }, delay);
   }
 
@@ -5858,7 +5858,7 @@ var RP = (function () {
           pickLater(function () {
             cell.classList.remove('lift');
             pickPlace(cell, slot, false);
-          }, 105);
+          }, 58);
         }, d);
       })(cells[q], slots[q], q * 22);
     }
@@ -5866,7 +5866,7 @@ var RP = (function () {
 
   function startShuffle() {
     pickPhase = 'shuffle';
-    var rounds = 9, per = 150;
+    var rounds = 11, per = 86;
     for (var r = 0; r < rounds; r++) {
       pickLater((function () {
         return function () {
@@ -5896,7 +5896,7 @@ var RP = (function () {
       pickSetSub(PICK_SUB_READY);
       pickSetX('点红包即可拆开 · 按 <b>Esc</b> 先不拆');
       for (var i = 0; i < pickCells.length; i++) pickCells[i].classList.add('ready');
-    }, rounds * per + 300);
+    }, rounds * per + 200);
   }
 
   function hidePicker() {
