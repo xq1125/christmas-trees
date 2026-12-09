@@ -137,7 +137,7 @@
 /* ============================================================
  * 圣诞接礼物 —— 单文件 Canvas 小游戏
  * 玩法：控制雪橇在圣诞树下接住天上掉下来的礼物，
- *       躲开煤炭 / 坏雪球 / 冰锥 / 炸弹，攒连击冲高分。
+ *       躲开冰锥 / 炸弹，攒连击冲高分。
  * ============================================================ */
 
 /* ---------------- 基础工具 ---------------- */
@@ -649,7 +649,7 @@ function spawnItem() {
   // ---- 彩蛋掉落物：圣诞礼盒不再随机掉，也不再有"接住"这一步 —— 集满 520 分当场开奖（见 rp520Update / rp520OpenNow）----
   // ---- hjy 彩蛋掉落物：应援棒（独立类型，第 2 关起，本局最多 2 个；命中判定即替换本次生成）----
   if (penlightShouldSpawn()) { game.items.push(penlightMakeItem()); return; }
-  // ---- hjy 彩蛋：追星向掉落物（小卡 / Layla / 便当 / CD / 拨片 / 黄牛票），同样只替换本次生成 ----
+  // ---- hjy 彩蛋：追星向掉落物（小卡 / Layla / 便当 / CD / 拨片），同样只替换本次生成 ----
   const hjyFd = hjyFandomShouldSpawn();
   if (hjyFd) { game.items.push(hjyFd); return; }
   const lv = game.level;
@@ -668,15 +668,18 @@ function spawnItem() {
   };
 
   if (roll < badChance) {
-    // ---- 坏东西 ----
+    // ---- 坏东西：只剩冰锥与炸弹两种 ----
+    // 煤炭 / 坏雪球 / 黄牛票去掉之后，badChance 这条关卡曲线一行不动：原来分给
+    // 五种坏东西的概率，按冰锥与炸弹各自的旧权重等比例放大重新分配 ——
+    //   旧：bomb 0.12 · coal 0.30 · snowball 0.30 · icicle 0.28（合计 1.00）
+    //   新：bomb 0.12/(0.12+0.28)=0.30 · icicle 0.28/(0.12+0.28)=0.70
+    // 所以"这一发生成的是坏东西"的总概率和改动前完全一致，难度没有偷偷变。
+    // 炸弹仍然只在第 2 关起出现（lv>=2 那道闸原样保留）：第 1 关坏东西全是冰锥，
+    // 和改动前一样，第 1 关也一颗炸弹都不掉。
     const x = fairX();
     const r = Math.random();
-    if (r < 0.12 && lv >= 2) {
+    if (r < 0.30 && lv >= 2) {
       it = { kind: 'bomb', type: 'bomb', x, y: -30, r: 16, vy: 0, rot: 0, vrot: rand(-2, 2) };
-    } else if (r < 0.42) {
-      it = { kind: 'bad', type: 'coal', x, y: -26, r: 15, vy: 0, rot: rand(0, 6), vrot: rand(-1.5, 1.5), pts: -20 };
-    } else if (r < 0.72) {
-      it = { kind: 'bad', type: 'snowball', x, y: -22, r: 14, vy: 0, rot: 0, vrot: rand(-1, 1), pts: -15 };
     } else {
       it = { kind: 'bad', type: 'icicle', x, y: -30, r: 15, vy: 0, rot: 0, vrot: rand(-0.8, 0.8), pts: -25 };
     }
@@ -1275,14 +1278,14 @@ function deerMaplePath(r) {
 /* ============================================================
  *  hjy 专属彩蛋 C：追星向掉落物（hjyFandom）
  *  掉下来的东西应该像"她追的东西"，而不只是通用圣诞物。这里加五种加分物
- *  （小卡 / Layla / 便当 / CD《Given-Taken》/ 吉他拨片）和一种坏东西（黄牛票）。
- *  · 全部走 spawnItem 这一个入口，不新建生成计时器；加分物 kind 仍是 'good'、
- *    坏东西 kind 仍是 'bad'，所以得分、连击、护盾、扣命全部沿用现有结算分支，
- *    一个数值都没改。
- *  · 出现比例沿用 spawnItem 里那条 badChance 关卡曲线，整体难度不变。
+ *  （小卡 / Layla / 便当 / CD《Given-Taken》/ 吉他拨片）。
+ *  · 全部走 spawnItem 这一个入口，不新建生成计时器；加分物 kind 仍是 'good'，
+ *    所以得分、连击、护盾、扣命全部沿用现有结算分支，一个数值都没改。
+ *  · 出现比例沿用 spawnItem 里那条 badChance 关卡曲线：这一发里"坏"的那一档
+ *    现在直接交回冰锥 / 炸弹（见 hjyFandomMakeBad），坏东西总密度一分不变。
  *  · 小卡稀有但每局必出：第 2 关后若本局还没出现过，下一次生成强制排它。
  *  · 造型全部 Canvas 现画；小卡上只有应援色边框 + 连字符 + 成员名，
- *    没有任何真人肖像。坏东西是"票"，不是任何人。
+ *    没有任何真人肖像。
  *  · 标识符一律 hjyFandom / hjyF 前缀，不碰 nameglow / rp520 / penlight。
  * ============================================================ */
 const HJYF = {
@@ -1297,15 +1300,14 @@ const HJYF_CARD_NAMES = ['JAY', 'JAKE', 'SUNGHOON', 'SUNOO', 'JUNGWON', 'NIKI'];
 const HJYF_CARD_W = [0.12, 0.40, 0.12, 0.12, 0.14, 0.10];
 const HJYF_TINT = {
   card: '#ffd76a', layla: '#ffe3b0', bento: '#ff9ec3', cd: '#8fe9ff',
-  pick: '#ff9f43', scalper: '#ff6b6b'
+  pick: '#ff9f43'
 };
 const HJYF_TOAST = {
   card: ['抽到 ' + 'Jake' + ' 的小卡！📸', '这张小卡成色极好 📸', '卡册里又多了一张 📸', '本命小卡落地成盒 📸'],
   layla: ['Layla 叼来一份好运 🐕', '边境牧羊犬 Layla 扑进怀里 🐕', 'Layla：汪！加分！🐕', '奶油色修勾接住啦 🐕'],
   bento: ['妈妈味便当，热乎的 🍱', '连做 5 年饭的手艺 🍱', '便当里塞了煎蛋卷 🍱', '和 Jake 一起做的便当 🍱'],
   cd: ['《Given-Taken》前奏一响 🎧', '出道那张专辑收到了 💿', 'Given-Taken 循环 +1 💿', 'Border : Day One 🎧'],
-  pick: ['Jake 的吉他拨片 🎸', '拨片一响，副歌来了 🎸', '这块拨片带着 riff 🎸', '创作担当的拨片 🎸'],
-  scalper: ['黄牛票！这我不收 🎫', '抢不到正版票的痛 😤', '黄牛退散 🎫', '这票来路不正，扣钱 🎫']
+  pick: ['Jake 的吉他拨片 🎸', '拨片一响，副歌来了 🎸', '这块拨片带着 riff 🎸', '创作担当的拨片 🎸']
 };
 let hjySpawnedThisGame = 0;   // 本局已生成的追星向掉落物数
 let hjyCardSpawned = false;   // 本局是否已经出过小卡（保证每局至少一张）
@@ -1351,14 +1353,15 @@ function hjyFandomMakeGood(force) {
   return it;
 }
 
-// 坏东西：黄牛票。扣分与掉命完全走现有 'bad' 分支，数值和冰锥一档
+// 坏东西：黄牛票去掉了，但追星向这一发里"坏"的那一档名额必须留着 ——
+// 直接交回剩下的两种（冰锥 / 炸弹），权重和 spawnItem 里那条完全一致（0.30 / 0.70）。
+// 少了这一档，坏东西总密度会凭空掉 14%（HJYF.chance），那是静默改平衡。
+// 不再打 fandom 标记：它画出来、算出来都和普通冰锥 / 炸弹一模一样。
 function hjyFandomMakeBad() {
   const lv = game.level;
-  const it = {
-    kind: 'bad', type: 'scalper', fandom: 1, pts: -25,
-    x: hjyFandomX(true), y: -26, r: 17, vy: 0,
-    rot: rand(-0.3, 0.3), vrot: rand(-1.6, 1.6)
-  };
+  const it = (lv >= 2 && Math.random() < 0.30)
+    ? { kind: 'bomb', type: 'bomb', x: hjyFandomX(true), y: -30, r: 16, vy: 0, rot: 0, vrot: rand(-2, 2) }
+    : { kind: 'bad', type: 'icicle', x: hjyFandomX(true), y: -30, r: 15, vy: 0, rot: 0, vrot: rand(-0.8, 0.8), pts: -25 };
   it.vy = (140 + lv * 24) * rand(0.85, 1.15);
   return it;
 }
@@ -1587,49 +1590,6 @@ function hjyFDrawCd(it) {
   ctx.beginPath(); ctx.arc(0, 0, r * 0.10, 0, 7); ctx.fill();
 }
 
-/* 黄牛票：票根形（两侧半圆缺口 + 撕开虚线）+ 刺眼黄底 + 条形码 + 一个红色大叉。
- * 是"票"，不是任何人 —— 坏东西只能拿追星生活里的麻烦开玩笑，不碰成员和粉丝。 */
-function hjyFDrawScalper(it) {
-  const r = it.r, w = r * 2.05, h = r * 1.22;
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
-  rr(-w / 2 + 1.5, -h / 2 + 2.2, w, h, 3); ctx.fill();
-  const tg = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-  tg.addColorStop(0, '#ffe9a8'); tg.addColorStop(0.5, '#f2cf72'); tg.addColorStop(1, '#cfa244');
-  ctx.fillStyle = tg;
-  rr(-w / 2, -h / 2, w, h, 3); ctx.fill();
-  // 两侧半圆缺口
-  ctx.save();
-  ctx.globalCompositeOperation = 'destination-out';
-  for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * w / 2, 0, h * 0.24, 0, 7); ctx.fill(); }
-  ctx.restore();
-  // 条形码：主票区一排粗细不一的竖条
-  ctx.fillStyle = 'rgba(52,40,16,0.88)';
-  let bx = -w * 0.44;
-  for (let i = 0; i < 11 && bx < -w * 0.02; i++) {
-    const bw = 0.9 + (i % 3) * 0.7;
-    ctx.fillRect(bx, -h * 0.30, bw, h * 0.60);
-    bx += bw + 1.6 + (i % 2) * 0.9;
-  }
-  // 撕开虚线
-  ctx.strokeStyle = 'rgba(110,78,16,0.8)'; ctx.lineWidth = 1;
-  ctx.setLineDash([3, 3]); ctx.lineDashOffset = -game.clock * 8;
-  ctx.beginPath(); ctx.moveTo(w * 0.08, -h / 2 + 2); ctx.lineTo(w * 0.08, h / 2 - 2); ctx.stroke();
-  ctx.setLineDash([]);
-  // 副券：三行短横线，像"票价 / 座位"那类信息
-  ctx.fillStyle = 'rgba(110,78,16,0.75)';
-  for (let i = 0; i < 3; i++) {
-    ctx.fillRect(w * 0.16, -h * 0.26 + i * h * 0.24, w * (i === 2 ? 0.20 : 0.28), h * 0.09);
-  }
-  // 红色大叉
-  ctx.strokeStyle = 'rgba(198,40,40,0.9)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.40, -h * 0.34); ctx.lineTo(w * 0.40, h * 0.34);
-  ctx.moveTo(w * 0.40, -h * 0.34); ctx.lineTo(-w * 0.40, h * 0.34);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(110,78,16,0.6)'; ctx.lineWidth = 0.9;
-  rr(-w / 2, -h / 2, w, h, 3); ctx.stroke();
-}
-
 /* 吉他拨片：经典水滴三角 + 日落渐变 + 磨痕 + 一个连字符刻印（创作 / 吉他担当） */
 function hjyFDrawPick(it) {
   const r = it.r;
@@ -1669,7 +1629,6 @@ function hjyFandomDraw(it) {
   else if (it.type === 'bento') hjyFDrawBento(it);
   else if (it.type === 'cd') hjyFDrawCd(it);
   else if (it.type === 'pick') hjyFDrawPick(it);
-  else if (it.type === 'scalper') hjyFDrawScalper(it);
 }
 
 /* ---------------- 新增：夜空应援灯海拼出「韩佳韵」（nameglow） ---------------- */
@@ -2536,7 +2495,264 @@ function nameglowDraw() {
     ctx.drawImage(t.cv, t.bx, t.by, t.bw, t.bh);
   }
   ctx.restore();
+  nameglowWaveDraw();   // 新增：应援波浪只叠在静态层之上；静止时首行 return
 }
+
+/* ---------------- 新增：点「韩佳韵」→ 观众应援波浪（nameglowWave） ---------------- */
+/* 本节全部为新增，标识符一律 nameglowWave 前缀，不参与任何玩法计算。
+ * 命中优先级（写在文件后面的 hjyMenuTap 里，越靠前越优先）：
+ *   0) DOM 层：.ex-bar / 右上音效钮 / 右下胶囊与线索 —— HTML 元素，点不到画布
+ *   1) 「开始游戏」按钮 + Enter / 空格 —— 页面原有逻辑，本模块只让不抢
+ *   2) 名字包围盒 → 应援波浪
+ *   3) 左下雪人 → 挥手 + 心意飘字
+ *   4) 右下大圣诞树 → 彩灯跑马 + 掉装饰礼物
+ *   5) 底部前景雪带 → 脚印（只吃 pointermove，不抢任何点击）
+ * 波浪做法：以点击点为中心，左右两道波前同时往外推 —— 演唱会人浪就是从你鼓掌
+ * 那一块散开的，两道边界让人一眼看出"浪从这儿往两边推"，而不是整片同时亮。
+ * 每盏灯只叠加两样东西：临时位移 dy 与亮度增量 gl。烘好的静态层一个字节都不动，
+ * 所以浪过之后 dy / gl 一律归零，字形和改动前逐像素一致（残余位移恒等于 0）。
+ * 两条 sin 包络都在 q=0 与 q=1 处正好为 0：升起上限 7.2px（< 8px 硬上限，ycx ≤6、
+ * djl ≤7 是同一条纪律）；亮度包络比位移包络晚 0.16 个相位 —— 先升起来、再亮、
+ * 然后一起落回原位。扫完两道波前出界，整片用呼吸层轻轻亮一下收尾。
+ * 性能：静态层照旧一次 drawImage；波浪只在 active 时每帧两趟灯数组 + 9 次 fill +
+ * 2 次光带 drawImage，静止时 step / draw 首行 return，新增开销为 0。 */
+const nameglowWaveCFG = {
+  dur: 1.15,          // 波前从点击点跑到最远端的时间（秒）
+  tailK: 0.26,        // 浪尾空间宽度 = 最远距离 × tailK（夹在 tailMin~tailMax）
+  tailMin: 52, tailMax: 122,
+  liftMax: 7.2,       // 升起上限（px）：硬上限 8，字形任何时候都要读得出
+  glowA: 0.55,        // 亮度增量峰值（只喂给叠加层，不动静态层）
+  glowLag: 0.16,      // 亮度包络比位移包络晚的相位 —— "先升后亮"
+  crestA: 0.062,      // 浪头光带 alpha：只交代方向，绝不糊掉笔画
+  crestK: 0.40,       // 光带宽 = 浪尾 × crestK
+  endDur: 0.52, endA: 0.44,   // 扫完整片轻轻亮一下
+  xPad: 0.18,         // 灯海比名字宽出 ±18%，波前按整片灯海算
+  hitPad: 6,          // 名字包围盒外不触发（只留 6px 容差）
+  cap: nameglowCFG.maxLamp
+};
+const nameglowWave = {
+  on: 0, t: 0, cx: 0, maxD: 1, tail: 100,
+  fin: 0, finT: 0, sweepEnd: 1,
+  dy: new Float32Array(nameglowWaveCFG.cap),
+  gl: new Float32Array(nameglowWaveCFG.cap),
+  crest: null,        // 浪头光带精灵：null = 没试过，false = 造不出来，canvas = 可用
+  draws: 0            // 绘制计数器（只给自测脚本读，线上没人看）
+};
+
+/* 名字包围盒命中：盒外一律不触发 */
+function nameglowWaveHit(x, y) {
+  if (!nameglowLayer || nameglow.n <= 0) return false;
+  const p = nameglowWaveCFG.hitPad;
+  return x >= nameglow.x0 - p && x <= nameglow.x0 + nameglow.w + p &&
+         y >= nameglow.y0 - p && y <= nameglow.y0 + nameglow.h + p;
+}
+
+/* 浪头光带精灵：横向软边 + 纵向也淡出，一次烘好，每帧只 drawImage */
+function nameglowWaveCrestGet() {
+  const w = nameglowWave;
+  if (w.crest !== null) return w.crest || null;
+  try {
+    const S = 64;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext ? cv.getContext('2d') : null;
+    if (!g || !g.createLinearGradient) { w.crest = false; return null; }
+    const lg = g.createLinearGradient(0, 0, S, 0);
+    lg.addColorStop(0, 'rgba(198,224,250,0)');
+    lg.addColorStop(0.5, 'rgba(214,234,252,1)');
+    lg.addColorStop(1, 'rgba(198,224,250,0)');
+    g.fillStyle = lg; g.fillRect(0, 0, S, S);
+    const vg = g.createLinearGradient(0, 0, 0, S);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(0.26, 'rgba(0,0,0,1)');
+    vg.addColorStop(0.74, 'rgba(0,0,0,1)');
+    vg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalCompositeOperation = 'destination-in';
+    g.fillStyle = vg; g.fillRect(0, 0, S, S);
+    w.crest = cv;
+  } catch (e) { w.crest = false; }
+  return w.crest || null;
+}
+
+/* 上行音阶 + 一声人群欢呼感的噪声涌起：全部复用页面已有的 Snd，不新建 AudioContext */
+function nameglowWaveSound() {
+  const sc = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.50];
+  for (let i = 0; i < sc.length; i++) Snd.tone(sc[i], 0.13, 'triangle', 0.12, i * 0.072);
+  // 低通从窄扫到宽：像看台那一片欢呼慢慢涌起来，而不是"啪"一下
+  Snd.noise(0.92, 0.17, 300, 2600, 0.10);
+  // 收尾那一下轻亮配一颗高音（延迟交给 Web Audio 自己排，不占帧）
+  Snd.tone(1568, 0.42, 'sine', 0.09, nameglowWave.sweepEnd + 0.06);
+}
+
+function nameglowWaveStart(x, y) {
+  const cfg = nameglowWaveCFG, w = nameglowWave;
+  if (nameglow.n <= 0 || nameglow.n > cfg.cap || !nameglowLayer) return false;
+  const pad = nameglow.w * cfg.xPad;
+  const xL = nameglow.x0 - pad, xR = nameglow.x0 + nameglow.w + pad;
+  w.cx = clamp(x, xL, xR);
+  w.maxD = Math.max(48, Math.max(w.cx - xL, xR - w.cx));
+  w.tail = clamp(w.maxD * cfg.tailK, cfg.tailMin, cfg.tailMax);
+  w.sweepEnd = cfg.dur * (1 + w.tail / w.maxD);
+  w.t = 0; w.fin = 0; w.finT = 0; w.on = 1;
+  nameglowWaveCrestGet();
+  nameglowWaveSound();
+  return true;
+}
+
+function nameglowWaveStop() {
+  const w = nameglowWave, n = nameglow.n;
+  w.on = 0; w.fin = 0; w.finT = 0; w.t = 0;
+  for (let i = 0; i < n; i++) { w.dy[i] = 0; w.gl[i] = 0; }
+}
+
+function nameglowWaveStep(dt) {
+  const w = nameglowWave, cfg = nameglowWaveCFG;
+  if (!w.on) return;                       // 静止：首行返回，零开销
+  if (game.state !== 'menu' || !nameglowLayer || nameglow.n <= 0) { nameglowWaveStop(); return; }
+  w.t += dt;
+  if (w.fin) {
+    w.finT += dt;
+    if (w.finT >= cfg.endDur) { w.on = 0; w.fin = 0; w.finT = 0; }
+    return;
+  }
+  const n = nameglow.n, lamps = nameglow.lamps;
+  const front = (w.t / cfg.dur) * w.maxD;
+  const lag = cfg.glowLag, span = 1 - lag;
+  for (let i = 0; i < n; i++) {
+    const dx = lamps[i].x - w.cx;
+    const ad = dx < 0 ? -dx : dx;
+    const q = (front - ad) / w.tail;
+    if (q <= 0 || q >= 1) { w.dy[i] = 0; w.gl[i] = 0; continue; }
+    // 位移：q=0 与 q=1 处正好为 0 —— 浪过之后必然完全回到采样点
+    w.dy[i] = -cfg.liftMax * Math.sin(Math.PI * q);
+    const s = (q - lag) / span;
+    w.gl[i] = s <= 0 ? 0 : Math.sin(Math.PI * s) * cfg.glowA;
+  }
+  if (w.t >= w.sweepEnd) {
+    for (let i = 0; i < n; i++) { w.dy[i] = 0; w.gl[i] = 0; }   // 硬归零，残余恒为 0
+    w.fin = 1; w.finT = 0;
+  }
+}
+
+/* 叠加层：只画"升起来的那一份 + 多出来的亮度"，静态层本身一个像素都不改。
+ * 亮度按半径编码（越亮画得越大），于是同色的灯可以并到一条 path 里一次 fill：
+ * 8 次彩色 fill + 1 次白热核 fill，每帧零对象新建、零渐变新建。 */
+function nameglowWaveDraw() {
+  const w = nameglowWave, cfg = nameglowWaveCFG;
+  if (!w.on) return;                       // 静止：首行返回，零新增绘制
+  const n = nameglow.n, lamps = nameglow.lamps;
+  if (n <= 0) return;
+  w.draws++;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  if (w.fin) {
+    // 收尾：整片用呼吸层轻轻亮一下（这三张图本来就在显存里，只是多 drawImage 三次）
+    const a = Math.sin(Math.PI * clamp(w.finT / cfg.endDur, 0, 1)) * cfg.endA;
+    if (a > 0.004) {
+      ctx.globalAlpha = a;
+      for (let i = 0; i < nameglowTwk.length; i++) {
+        const t = nameglowTwk[i];
+        ctx.drawImage(t.cv, t.bx, t.by, t.bw, t.bh);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+  const front = (w.t / cfg.dur) * w.maxD;
+  // 1) 两道浪头光带：让人一眼看出浪正往两边推
+  const cs = w.crest || nameglowWaveCrestGet();
+  if (cs) {
+    const bw = w.tail * cfg.crestK, hh = nameglow.h * 1.7;
+    const yy = nameglow.y0 - nameglow.h * 0.35;
+    const fade = clamp(1 - front / (w.maxD * 1.25), 0, 1) * clamp(front / 30, 0, 1);
+    ctx.globalAlpha = cfg.crestA * fade;
+    if (ctx.globalAlpha > 0.004) {
+      const fL = w.cx - front, fR = w.cx + front;
+      if (fL > nameglow.x0 - bw) ctx.drawImage(cs, fL - bw / 2, yy, bw, hh);
+      if (fR < nameglow.x0 + nameglow.w + bw) ctx.drawImage(cs, fR - bw / 2, yy, bw, hh);
+    }
+  }
+  // 2) 升起来的灯：按应援色分 8 组，每组一条 path 一次 fill。
+  //    这一层只负责"那一片有颗灯跳起来了"的柔光；笔画的尖儿交给下面那颗白核。
+  //    （同一条 path 里重叠的子路径只会被合成一次，所以柔光和实核必须分两次 fill，
+  //    否则叠在一起就糊成一团 —— 上一版就是这个样子，字读不出尖。）
+  for (let c = 0; c < 8; c++) {
+    ctx.fillStyle = nameglowCOL[c];
+    ctx.beginPath();
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const g = w.gl[i];
+      if (g <= 0.02 || lamps[i].ci !== c) continue;
+      const p = lamps[i], yy = p.y + w.dy[i];
+      const r1 = p.hs * (0.26 + 0.48 * (g / cfg.glowA));
+      if (r1 > 0.3) { ctx.moveTo(p.x + r1, yy); ctx.arc(p.x, yy, r1, 0, 7); any = true; }
+    }
+    if (any) { ctx.globalAlpha = 0.30; ctx.fill(); }
+  }
+  // 3) 白热核：所有颜色并一条 path。这颗核比烘在静态层里的那颗更大更亮，
+  //    眼睛就会跟着它走 —— 读起来是"这盏灯跳起来了"，而不是"这里多了一团雾"。
+  //    上限刻意压住：整条浪带里高亮的灯有上百颗，核再大就连成一片白布，字就没了。
+  ctx.fillStyle = 'rgba(230,241,253,1)';
+  ctx.beginPath();
+  let anyW = false;
+  for (let i = 0; i < n; i++) {
+    const g = w.gl[i];
+    if (g <= 0.10) continue;
+    const p = lamps[i], yy = p.y + w.dy[i];
+    const r3 = p.r * (0.70 + 1.90 * (g / cfg.glowA));
+    if (r3 > 0.3) { ctx.moveTo(p.x + r3, yy); ctx.arc(p.x, yy, r3, 0, 7); anyW = true; }
+  }
+  if (anyW) { ctx.globalAlpha = 0.60; ctx.fill(); }
+  ctx.restore();
+}
+
+/* 只读探针（给 tools/test-hjy-menu-touch.js 回归用）：传 dt 就手动推进一帧，
+ * 页面自己从不调用它，线上行为与没有它时完全一致。 */
+window.nameglowWaveDebug = function (stepDt) {
+  if (typeof stepDt === 'number' && stepDt > 0 && stepDt < 1) nameglowWaveStep(stepDt);
+  const w = nameglowWave, n = nameglow.n, lamps = nameglow.lamps;
+  let maxDy = 0, sumAbs = 0, lit = 0, minX = 1e9, maxX = -1e9, sumAX = 0, up = 0;
+  for (let i = 0; i < n; i++) {
+    const dy = w.dy[i], g = w.gl[i];
+    if (dy < maxDy) maxDy = dy;
+    sumAbs += Math.abs(dy) + Math.abs(g);
+    if (dy < -0.4) up++;
+    if (g > 0.02) {
+      lit++;
+      const x = lamps[i].x;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      sumAX += Math.abs(x - w.cx);
+    }
+  }
+  return {
+    on: w.on, fin: w.fin, t: w.t, cx: w.cx, maxD: w.maxD, tail: w.tail,
+    sweepEnd: w.sweepEnd, finT: w.finT, draws: w.draws,
+    n: n, box: [nameglow.x0, nameglow.y0, nameglow.w, nameglow.h],
+    maxDy: maxDy, upCount: up, litCount: lit, resid: sumAbs,
+    litMinX: lit ? minX : 0, litMaxX: lit ? maxX : 0,
+    litMeanAbsD: lit ? sumAX / lit : 0,
+    front: w.fin ? w.maxD : (w.t / nameglowWaveCFG.dur) * w.maxD
+  };
+};
+/* 单盏灯的临时偏移：用来断言"先升后落"和"扫完残余位移 = 0" */
+window.nameglowWaveLamp = function (i) {
+  const w = nameglowWave, lamps = nameglow.lamps;
+  if (!(i >= 0 && i < lamps.length)) return null;
+  const p = lamps[i];
+  return { i: i, x: p.x, y: p.y, ci: p.ci, d: Math.abs(p.x - w.cx),
+           dy: w.dy[i], gl: w.gl[i], b: p.b, hero: p.hero };
+};
+/* 找最近的一盏灯（测试脚本按坐标取样本，不依赖内部索引） */
+window.nameglowWaveNearest = function (x, y) {
+  const lamps = nameglow.lamps;
+  let bi = -1, bd = 1e18;
+  for (let i = 0; i < lamps.length; i++) {
+    const dx = lamps[i].x - x, dy = lamps[i].y - y, dd = dx * dx + dy * dy;
+    if (dd < bd) { bd = dd; bi = i; }
+  }
+  return bi;
+};
 
 // 应援棒本体绘制：深色手柄 + 连字符「-」造型棒头，循环亮 7 色（含水色），身后淡色光晕拖尾
 function penlightDrawStick(it) {
@@ -3326,7 +3542,6 @@ function handleCatch(it) {
       game.score = Math.max(0, game.score + it.pts);
       game.combo = 0; game.turboArmed = false; game.turboT = 0;
       popText(it.x, it.y - 10, it.pts + ' 好疼！', '#ff6b6b', true);
-      if (it.fandom) hjyFandomToast(it);   // hjy 彩蛋：撞到黄牛票，吐槽一句
       burst(it.x, it.y, '#8a8f9c', 10, 130);
       Snd.poof();
       game.shakeT = 0.18; game.shakeMag = 5;
@@ -4022,73 +4237,6 @@ function drawCocoaItem(s) {
   ctx.restore();
 }
 
-/* --- 煤炭：哑光多面体 + 碎屑 --- */
-function drawCoalItem(r) {
-  const pts = [[-0.95, 0.13], [-0.6, -0.73], [0.13, -0.93], [0.87, -0.4], [0.93, 0.4], [0.27, 0.87], [-0.53, 0.8]];
-  ctx.fillStyle = '#25292f';
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const px = pts[i][0] * r, py = pts[i][1] * r;
-    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath(); ctx.fill();
-  // 哑光切面（无高光，只有几块灰度不同的面）
-  const facets = [
-    { p: [[-0.6, -0.73], [0.13, -0.93], [0.1, -0.2], [-0.42, -0.1]], c: '#3b4149' },
-    { p: [[0.13, -0.93], [0.87, -0.4], [0.55, 0.05], [0.1, -0.2]], c: '#2f343b' },
-    { p: [[-0.95, 0.13], [-0.42, -0.1], [-0.2, 0.55], [-0.7, 0.66]], c: '#343a42' },
-    { p: [[0.1, -0.2], [0.55, 0.05], [0.27, 0.87], [-0.2, 0.55]], c: '#1e2227' }
-  ];
-  for (const f of facets) {
-    ctx.fillStyle = f.c;
-    ctx.beginPath();
-    for (let i = 0; i < f.p.length; i++) {
-      const px = f.p[i][0] * r, py = f.p[i][1] * r;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.closePath(); ctx.fill();
-  }
-  // 棱线
-  ctx.strokeStyle = 'rgba(10,12,16,0.8)'; ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(-0.42 * r, -0.1 * r); ctx.lineTo(0.1 * r, -0.2 * r); ctx.lineTo(0.55 * r, 0.05 * r);
-  ctx.moveTo(0.1 * r, -0.2 * r); ctx.lineTo(-0.2 * r, 0.55 * r);
-  ctx.stroke();
-  // 轮廓冷光：深色背景下要能看清边界
-  ctx.strokeStyle = 'rgba(150,168,192,0.55)'; ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    const px = pts[i][0] * r, py = pts[i][1] * r;
-    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath(); ctx.stroke();
-  ctx.strokeStyle = 'rgba(200,215,235,0.5)'; ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(pts[6][0] * r, pts[6][1] * r);
-  ctx.lineTo(pts[0][0] * r, pts[0][1] * r);
-  ctx.lineTo(pts[1][0] * r, pts[1][1] * r);
-  ctx.lineTo(pts[2][0] * r, pts[2][1] * r);
-  ctx.stroke();
-  // 零星的哑光粉尘点
-  ctx.fillStyle = 'rgba(150,158,170,0.35)';
-  ctx.fillRect(-0.3 * r, -0.55 * r, 1.4, 1.4);
-  ctx.fillRect(0.4 * r, 0.3 * r, 1.2, 1.2);
-  ctx.fillRect(-0.6 * r, 0.4 * r, 1.1, 1.1);
-  // 周围碎屑
-  ctx.fillStyle = 'rgba(60,66,76,0.75)';
-  for (let i = 0; i < 4; i++) {
-    const a = i * 1.9 + r;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * r * 1.25, Math.sin(a) * r * 1.2, 0.9 + (i % 2) * 0.5, 0, 7);
-    ctx.fill();
-  }
-  // 沮丧小脸
-  ctx.strokeStyle = '#aab2bd'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.arc(-3, 4, 2.4, 0.2, Math.PI - 0.2, true); ctx.stroke();
-  ctx.fillStyle = '#c8d0dc';
-  ctx.fillRect(-6, -1, 2, 2); ctx.fillRect(2, -1, 2, 2);
-}
-
 /* --- 各类掉落物的绘制 --- */
 function drawItem(it) {
   if (it.kind === 'redpacket') { rpDrawEnvelope(it); return; }   // 礼盒独立绘制（含拖尾），其余类型逐字照旧
@@ -4107,29 +4255,6 @@ function drawItem(it) {
     drawCandyItem(it.size || 26);
   } else if (it.kind === 'good' && it.type === 'cocoa') {
     drawCocoaItem(26);
-  } else if (it.kind === 'bad' && it.type === 'coal') {
-    drawCoalItem(it.r);
-  } else if (it.kind === 'bad' && it.type === 'snowball') {
-    const g = ctx.createRadialGradient(-it.r * 0.3, -it.r * 0.35, it.r * 0.1, 0, 0, it.r);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#dfe9f4'); g.addColorStop(1, '#a8b8cc');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, it.r, 0, 7); ctx.fill();
-    // 表面凹凸
-    ctx.fillStyle = 'rgba(160,178,200,0.45)';
-    ctx.beginPath(); ctx.arc(it.r * 0.34, it.r * 0.34, it.r * 0.34, 0, 7); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath(); ctx.arc(-it.r * 0.36, -it.r * 0.4, it.r * 0.16, 0, 7); ctx.fill();
-    // 裂纹
-    ctx.strokeStyle = '#7f8c9b'; ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-6, -8); ctx.lineTo(-1, -3); ctx.lineTo(-5, 2); ctx.lineTo(0, 7);
-    ctx.moveTo(-1, -3); ctx.lineTo(5, -5);
-    ctx.stroke();
-    // 生气眉眼
-    ctx.strokeStyle = '#4a5568'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-7, -5); ctx.lineTo(-2, -2); ctx.moveTo(7, -5); ctx.lineTo(2, -2); ctx.stroke();
-    ctx.fillStyle = '#4a5568';
-    ctx.beginPath(); ctx.arc(-4, 1, 1.6, 0, 7); ctx.arc(4, 1, 1.6, 0, 7); ctx.fill();
   } else if (it.kind === 'bad' && it.type === 'icicle') {
     glowAt('143,216,255', 0, 0, 24, 0.30);
     const g = ctx.createLinearGradient(0, -16, 0, 16);
@@ -4940,8 +5065,34 @@ function menuIcon(kind, x, y, s) {
     ctx.stroke();
   } else if (kind === 'gift') {
     drawGiftBox(15, PAL.red, PAL.gold, 0);
-  } else if (kind === 'coal') {
-    drawCoalItem(9);
+  } else if (kind === 'icicle') {
+    // 冰锥小图标：和掉落物同一套造型语言（上宽下尖的冰棱 + 冷蓝渐变）
+    const g = ctx.createLinearGradient(0, -9, 0, 10);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#c8ecff'); g.addColorStop(1, '#5aa9e0');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-5, -8); ctx.lineTo(5, -8); ctx.lineTo(1.4, 10); ctx.lineTo(-1.8, 10);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(238,246,255,0.9)'; ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath(); ctx.moveTo(-2.4, -8); ctx.lineTo(0.4, -8); ctx.lineTo(-0.6, 7); ctx.lineTo(-2.2, 5.6);
+    ctx.closePath(); ctx.fill();
+  } else if (kind === 'bomb') {
+    // 炸弹小图标：黑球 + 引信火花，和冰锥并排放，一眼分得开两种坏东西
+    const bg = ctx.createRadialGradient(-2.4, -2.6, 1, 0, 1, 7.4);
+    bg.addColorStop(0, '#5b6577'); bg.addColorStop(0.55, '#2b3038'); bg.addColorStop(1, '#12151a');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(0, 1.4, 6.4, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(190,205,225,0.5)'; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath(); ctx.arc(-2.4, -0.8, 1.5, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#8a6a3a'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(2.2, -4.2); ctx.quadraticCurveTo(5.4, -7.2, 6.6, -9.4); ctx.stroke();
+    ctx.fillStyle = '#ffd76a';
+    ctx.beginPath(); ctx.arc(7.0, -10.2, 1.7, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,150,60,0.85)';
+    ctx.beginPath(); ctx.arc(7.0, -10.2, 2.9, 0, 7); ctx.fill();
   } else if (kind === 'power') {
     ctx.strokeStyle = '#7ee0c0'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.stroke();
@@ -5045,11 +5196,11 @@ function drawMenu() {
     { ic: 'keys', t: '← → / A D 或 移动鼠标、按住拖动 控制雪橇' },
     { ic: 'gift', t: '接住 礼物盒 · 星星 · 糖果 · 热可可 得分，连击倍率最高 x5' },
     { ic: 'card', t: '也能接到 小卡 · Layla · 便当 · CD《Given-Taken》· 吉他拨片' },
-    { ic: 'coal', t: '躲开 煤炭 · 坏雪球 · 冰锥 · 炸弹 · 黄牛票（3 条命，小心！）' },
+    { ic: 'icicle', t: '躲开 冰锥 · 炸弹（3 条命，小心！）' },
     { ic: 'power', t: '道具：磁铁吸礼物 · 加速 · 护盾挡刀 · 双倍分数' },
     { ic: 'bolt', t: '连击 20 触发「圣诞极速模式」，小鹿彩蛋 +300' },
     { ic: 'penlight', t: '接住应援棒 Penlight Hyphen，点亮七色应援灯海' },
-    { ic: 'gift', t: '本局集满 520 分，礼盒当场打开，直接进抽奖' },
+    { ic: 'gift', t: '本局集满 520 分，会有个小彩蛋 ✨' },
     { ic: 'pause', t: '空格 暂停 / 继续，回车 开始' }
   ];
   const rowPx0 = clamp(L.rowH * 0.52, 10, 15);
@@ -5433,6 +5584,440 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+/* =====================================================================
+ *  新增：菜单三处氛围交互（雪人 / 大圣诞树 / 前景雪地）
+ *  标识符分别用 hjySnowman / hjyTree / snowprint 前缀，与已有的
+ *  nameglow / hjyFandom / rp520 / penlight / heartPop 都不冲突。
+ *  共同纪律：
+ *   · 只在 game.state === 'menu' 时被 hjyMenuTap / hjyMenuMove 调用，
+ *     玩法状态（分数 / 连击 / 掉落 / 碰撞 / 生命）一个字节都不碰；
+ *   · 命中优先级写在 hjyMenuTap 里：先让「开始游戏」按钮，再名字、雪人、树；
+ *     雪地带只吃 pointermove，永远不抢点击；
+ *   · 飘字 / 礼物 / 脚印一律定长池，静止时 step / draw 首行 return，新增开销 0；
+ *   · 新增随机（脚印形状、礼物配色）复用页面已有的确定性哈希 nameglowRnd()，
+ *     按"第几份 / 第几步"取号，resize 不洗牌。
+ * ===================================================================== */
+
+/* ---------------- ② 左下雪人：挥挥手 + 一句心意（hjySnowman） ---------------- */
+/* 手臂原来那根树枝是烘在场景里每帧重画的，挥动时不能把它擦掉再画（背景是松树剪影，
+ * 补不回来）。这里的做法是：先用一记雪色圆头粗笔把旧枝"盖上一层雪"（袖套），
+ * 再在同一个肩点上画挥动的新枝 —— 袖套和新枝的角度包络都在 t=0 与 t=dur 处正好为 0，
+ * 所以收式时袖套化开、新枝和旧枝逐线重合，画面回到改动前那一帧，一点残余都不留。 */
+const hjySnowmanCFG = {
+  dur: 1.30,          // 挥手时长
+  swings: 2.5,        // 摆 2.5 下（阻尼收尾，正好落在 0）
+  amp: 0.46,          // 摆幅（弧度，约 26°）
+  frostW: 4.6,        // 雪袖宽度（必须宽过原来 lineWidth 2 的树枝，又别糊成一圈白边）
+  boxL: [-25, -66, 50, 74],   // 命中框（局部坐标，只圈身体和帽子，不含手臂）
+  textLife: 2.0, textPool: 3
+};
+/* 心意文案池：第一句是点名的那句，后面直接接页面已有的 HJY_CHEERS，不硬编码一句 */
+const hjySnowmanTEXTS = ['hjy，天天开心 🦌'].concat(HJY_CHEERS);
+const hjySnowman = { on: 0, t: 0, idx: -1, txtLive: 0, draws: 0 };
+const hjySnowmanFx = [];
+for (let hjySmI = 0; hjySmI < hjySnowmanCFG.textPool; hjySmI++) {
+  hjySnowmanFx.push({ live: 0, t: 0, life: 1, x: 0, y: 0, s: '' });
+}
+
+function hjySnowmanHit(x, y) {
+  const m = sceneProps && sceneProps.snowman;
+  if (!m) return false;
+  const b = hjySnowmanCFG.boxL;
+  return x >= m.x + b[0] * m.s && x <= m.x + (b[0] + b[2]) * m.s &&
+         y >= m.y + b[1] * m.s && y <= m.y + (b[1] + b[3]) * m.s;
+}
+
+function hjySnowmanTap() {
+  const w = hjySnowman, cfg = hjySnowmanCFG;
+  w.on = 1; w.t = 0;
+  w.idx = (w.idx + 1) % hjySnowmanTEXTS.length;      // 再点一次换下一句
+  const m = sceneProps.snowman;
+  let slot = -1;
+  for (let i = 0; i < hjySnowmanFx.length; i++) if (!hjySnowmanFx[i].live) { slot = i; break; }
+  if (slot < 0) { slot = 0; w.txtLive--; }            // 池满就占用最早那个
+  const f = hjySnowmanFx[slot];
+  f.live = 1; f.t = 0; f.life = cfg.textLife;
+  f.x = m.x; f.y = m.y - 76 * m.s;
+  f.s = hjySnowmanTEXTS[w.idx];
+  w.txtLive++;
+  // 两声轻叮（复用 Snd.tone，不新建 AudioContext）
+  Snd.tone(1046.5, 0.12, 'triangle', 0.13);
+  Snd.tone(1567.98, 0.14, 'sine', 0.08, 0.10);
+}
+
+function hjySnowmanStep(dt) {
+  const w = hjySnowman;
+  if (!w.on && !w.txtLive) return;                    // 静止：首行返回，零开销
+  if (w.on) {
+    w.t += dt;
+    if (w.t >= hjySnowmanCFG.dur) { w.on = 0; w.t = 0; }
+  }
+  for (let i = 0; i < hjySnowmanFx.length; i++) {
+    const f = hjySnowmanFx[i];
+    if (!f.live) continue;
+    f.t += dt;
+    if (f.t >= f.life) { f.live = 0; w.txtLive--; }
+  }
+}
+
+function hjySnowmanDraw() {
+  const w = hjySnowman, cfg = hjySnowmanCFG;
+  if (w.on) {
+    const m = sceneProps && sceneProps.snowman;
+    if (m) {
+      w.draws++;
+      const k = clamp(w.t / cfg.dur, 0, 1);
+      const th = cfg.amp * Math.sin(k * Math.PI * 2 * cfg.swings) * (1 - k);
+      const frost = Math.sin(Math.PI * clamp(k * 1.06, 0, 1)) * 0.82;
+      ctx.save();
+      ctx.translate(m.x, m.y); ctx.scale(m.s, m.s);
+      ctx.lineCap = 'round';
+      // 1) 雪袖：把烘在场景里的那两根旧枝盖住（路径和原图逐线一致）
+      if (frost > 0.02) {
+        ctx.strokeStyle = 'rgba(238,246,255,' + frost.toFixed(3) + ')';
+        ctx.lineWidth = cfg.frostW;
+        ctx.beginPath();
+        ctx.moveTo(-18, -30); ctx.lineTo(-32, -38);
+        ctx.moveTo(-27, -35); ctx.lineTo(-30, -42);
+        ctx.moveTo(19, -30); ctx.lineTo(32, -36);
+        ctx.moveTo(27, -33); ctx.lineTo(31, -40);
+        ctx.stroke();
+      }
+      // 2) 挥动的树枝手臂：绕肩点转，收式角度正好回到 0
+      ctx.strokeStyle = '#5a3a22';
+      for (let side = 0; side < 2; side++) {
+        const sx = side ? 19 : -18, sgn = side ? 1 : -1;
+        ctx.save();
+        ctx.translate(sx, -30);
+        ctx.rotate(side ? -th : th);
+        ctx.translate(-sx, 30);
+        const hx = sgn * 34, hy = -38;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(sx, -30); ctx.lineTo(hx, hy);
+        ctx.moveTo(sgn * 27, -33); ctx.lineTo(sgn * 31, -42);
+        ctx.stroke();
+        // 手掌三指：顺手盖住旧枝尖端可能露出来的那一小截
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy); ctx.lineTo(hx + sgn * 5.2, hy - 3.2);
+        ctx.moveTo(hx, hy); ctx.lineTo(hx + sgn * 6.0, hy + 0.4);
+        ctx.moveTo(hx, hy); ctx.lineTo(hx + sgn * 4.4, hy + 3.6);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+  // 3) 飘字：走页面已有跳字那套（黑描边 + 上浮淡出）
+  if (w.txtLive) {
+    w.draws++;
+    for (let i = 0; i < hjySnowmanFx.length; i++) {
+      const f = hjySnowmanFx[i];
+      if (!f.live) continue;
+      const k = clamp(f.t / f.life, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = k < 0.14 ? k / 0.14 : (1 - k) / 0.86;
+      ctx.translate(f.x, f.y - k * 42);
+      ctx.font = 'bold 17px "PingFang SC", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(0,0,0,0.52)'; ctx.lineWidth = 3;
+      ctx.strokeText(f.s, 0, 0);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillText(f.s, 0, 0);
+      ctx.restore();
+    }
+  }
+}
+
+/* ---------------- ③ 右下大圣诞树：彩灯跑一遍 + 掉两份小礼物（hjyTree） ---------------- */
+/* 跑马灯只叠在已有挂饰之上（glowAt 用的是页面已有的光晕精灵缓存，零渐变新建）。
+ * 掉下来的礼物走独立定长池 hjyTreeGifts，绝不进 game.items、不加分数、不参与碰撞，
+ * 纯菜单装饰；落地后在雪上堆一会儿，再慢慢"被雪盖住"沉下去淡掉 —— 这样静止时
+ * 新增绘制开销能回到 0，也不会有东西突然消失的突兀感。 */
+const hjyTreeCFG = {
+  dur: 1.15,          // 跑马灯从顶到底
+  band: 0.17,         // 亮带宽度（按 fy 归一化）
+  spawnAt: 0.70,      // 跑到这个进度开始掉礼物
+  giftMin: 2, giftMax: 3, giftPool: 6,
+  fall: 0.62,         // 下落时长
+  dwell: 6.4,         // 落地后堆着多久
+  sink: 1.45,         // 之后被雪盖住的淡出时长
+  hitTopPad: 30, hitBotPad: 18
+};
+const hjyTree = { on: 0, t: 0, head: 1, spawned: 0, live: 0, draws: 0, seq: 0 };
+const hjyTreeGifts = [];
+for (let hjyTrI = 0; hjyTrI < hjyTreeCFG.giftPool; hjyTrI++) {
+  hjyTreeGifts.push({ live: 0, t: 0, fx: 0, row: 0, s: 20, col: '#d8352b', rib: '#f5c456', ph: 0 });
+}
+const hjyTreePAL = [['#d8352b', '#f5c456'], ['#1f7a4d', '#ffe9a8'],
+                    ['#2471a3', '#eef6ff'], ['#8f1f1c', '#ff9ec3'],
+                    ['#f5c456', '#d8352b']];
+
+function hjyTreeHit(x, y) {
+  const S = sceneGeom(), L = menuLayout();
+  // 卡片右边缘以右才算树：「怎么玩」大卡片是压在上面那层，不能让它背后的树抢点击
+  const xL = Math.max(S.tx - S.halfW * 0.92, L.cx + L.cardW / 2 + 10);
+  return x >= xL && x <= S.tx + S.halfW * 0.98 &&
+         y >= S.top - hjyTreeCFG.hitTopPad && y <= S.base + hjyTreeCFG.hitBotPad;
+}
+
+function hjyTreeTap() {
+  const w = hjyTree, cfg = hjyTreeCFG;
+  w.on = 1; w.t = 0; w.head = 1; w.spawned = 0;
+  // 一串轻铃音
+  [1567.98, 1318.51, 1760.00, 2093.00, 2637.00].forEach(function (f, i) {
+    Snd.tone(f, 0.13, 'sine', 0.09, i * 0.068);
+  });
+}
+
+function hjyTreeSpawnGifts() {
+  const cfg = hjyTreeCFG, w = hjyTree;
+  const n = cfg.giftMin + Math.floor(nameglowRnd(w.seq * 7.31 + 1.7) * (cfg.giftMax - cfg.giftMin + 1));
+  w.seq += 1;
+  for (let i = 0; i < n; i++) {
+    const h = nameglowRnd(w.seq * 13.7 + i * 5.3);
+    const h2 = nameglowRnd(w.seq * 29.1 + i * 11.7);
+    let slot = -1;
+    for (let j = 0; j < hjyTreeGifts.length; j++) if (!hjyTreeGifts[j].live) { slot = j; break; }
+    if (slot < 0) {                            // 池满：占用最早落下的那个（seq 最小）
+      let best = 0, bt = 1e9;
+      for (let j = 0; j < hjyTreeGifts.length; j++) if (hjyTreeGifts[j].t < bt) { bt = hjyTreeGifts[j].t; best = j; }
+      slot = best; w.live--;
+    }
+    const g = hjyTreeGifts[slot];
+    g.live = 1; g.t = 0;
+    g.fx = (h * 2 - 1) * 0.92;                 // 横向：树底 ±92% 半宽
+    g.row = h2 < 0.5 ? 0 : 1;                  // 两排，堆得像个堆
+    g.s = 17 + Math.round(h2 * 12);
+    const pal = hjyTreePAL[Math.floor(nameglowRnd(w.seq * 61.3 + i * 17.9) * hjyTreePAL.length) % hjyTreePAL.length];
+    g.col = pal[0]; g.rib = pal[1];
+    g.ph = nameglowRnd(w.seq * 43.7 + i * 7.1) * 6.28;
+    w.live++;
+  }
+  // 落地的两声轻响，排在下落完成之后
+  Snd.tone(660, 0.10, 'triangle', 0.07, cfg.spawnAt * cfg.dur + cfg.fall);
+  Snd.tone(520, 0.12, 'sine', 0.06, cfg.spawnAt * cfg.dur + cfg.fall + 0.16);
+}
+
+function hjyTreeStep(dt) {
+  const w = hjyTree, cfg = hjyTreeCFG;
+  if (!w.on && !w.live) return;                 // 静止：首行返回，零开销
+  if (w.on) {
+    w.t += dt;
+    const k = clamp(w.t / cfg.dur, 0, 1);
+    w.head = 1 - k;                             // 1=树顶 → 0=树底
+    if (!w.spawned && w.t >= cfg.spawnAt * cfg.dur) { w.spawned = 1; hjyTreeSpawnGifts(); }
+    if (k >= 1) { w.on = 0; w.t = 0; w.head = 1; }
+  }
+  for (let i = 0; i < hjyTreeGifts.length; i++) {
+    const g = hjyTreeGifts[i];
+    if (!g.live) continue;
+    g.t += dt;
+    if (g.t >= cfg.fall + cfg.dwell + cfg.sink) { g.live = 0; w.live--; }
+  }
+}
+
+function hjyTreeDraw() {
+  const w = hjyTree, cfg = hjyTreeCFG;
+  const S = sceneGeom();
+  if (w.on) {                                   // 跑马灯：只叠在已有挂饰之上
+    w.draws++;
+    for (let i = 0; i < treeOrnaments.length; i++) {
+      const o = treeOrnaments[i];
+      const dd = Math.abs(o.fy - w.head);
+      if (dd > cfg.band) continue;
+      const k = 1 - dd / cfg.band;
+      const ly = S.base - 34 - o.fy * (S.th - 74);
+      const halfW = lerp(S.halfW, S.halfW * 0.10, o.fy);
+      const ox = S.tx + o.fx * halfW * 0.84;
+      glowAt(o.rgb, ox, ly, 24, 1.05 * k);
+      ctx.save();
+      ctx.globalAlpha = clamp(0.9 * k, 0, 1);
+      ctx.fillStyle = 'rgba(255,252,235,1)';
+      ctx.beginPath(); ctx.arc(ox, ly, 4.3, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+  }
+  if (w.live) {                                 // 掉下来的装饰礼物
+    w.draws++;
+    for (let i = 0; i < hjyTreeGifts.length; i++) {
+      const g = hjyTreeGifts[i];
+      if (!g.live) continue;
+      const p = clamp(g.t / cfg.fall, 0, 1);
+      const q = clamp((g.t - cfg.fall - cfg.dwell) / cfg.sink, 0, 1);
+      const x = S.tx + g.fx * (S.halfW * 0.74 + 20);
+      const landY = S.base + 22 + g.row * 13 - g.s * 0.46;
+      const y0 = S.top + 26;
+      const y = y0 + (landY - y0) * p * p + q * 7;   // 收尾那 7px：慢慢陷进雪里
+      const a = 1 - q * q;
+      ctx.save();
+      ctx.globalAlpha = 0.96 * a;
+      ctx.fillStyle = 'rgba(110,140,175,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(x, landY + g.s * 0.5, g.s * 0.6 * (0.5 + 0.5 * p), g.s * 0.15, 0, 0, 7);
+      ctx.fill();
+      ctx.translate(x, y);
+      ctx.rotate((1 - p) * Math.sin(g.ph * 3.1) * 0.5);
+      drawGiftBox(g.s, g.col, g.rib, 0);
+      ctx.restore();
+    }
+  }
+}
+
+/* ---------------- ④ 前景雪地：走过留一串脚印（snowprint） ---------------- */
+/* 只在底部那条前景雪带里生效：左边让开松丛与雪人，右边让开大圣诞树，
+ * 上边压在村庄剪影之下，所以脚印不会画到树、村庄或任何 UI 上。
+ * 按移动距离步进生成（定长 24 对），静止时零新建、零绘制；3~5 秒慢慢淡掉，
+ * 像雪被风抹平。形状抖动走页面已有的确定性哈希 nameglowRnd(步号)。 */
+const snowprintCFG = {
+  pool: 24, step: 26, life: 3.9,
+  rx: 4.4, ry: 2.4, gap: 6.2,
+  yTopPad: 20, yBotPad: 8, xLk: 0.27, xRpad: 20
+};
+const snowprint = { pool: [], head: 0, live: 0, lx: -1e9, ly: -1e9, side: 1, draws: 0, seq: 0 };
+for (let spI = 0; spI < snowprintCFG.pool; spI++) {
+  snowprint.pool.push({ live: 0, t: 0, x: 0, y: 0, a: 0, s: 1, ph: 0 });
+}
+
+function snowprintInBand(x, y) {
+  const S = sceneGeom(), cfg = snowprintCFG;
+  const yTop = groundY + cfg.yTopPad, yBot = H - cfg.yBotPad;
+  if (y < yTop || y > yBot) return false;
+  const xL = Math.max(24, W * cfg.xLk);
+  const xR = Math.min(W - 24, S.tx - S.halfW - cfg.xRpad);
+  if (xL >= xR) return false;
+  return x >= xL && x <= xR;
+}
+
+function snowprintMove(x, y) {
+  if (game.state !== 'menu') { snowprint.lx = -1e9; return; }
+  if (!snowprintInBand(x, y)) { snowprint.lx = -1e9; return; }
+  const dx = x - snowprint.lx, dy = y - snowprint.ly;
+  if (snowprint.lx < -1e8) { snowprintAdd(x, y, 1, 0); return; }
+  const st = snowprintCFG.step;
+  if (dx * dx + dy * dy >= st * st) snowprintAdd(x, y, dx, dy);
+}
+
+function snowprintAdd(x, y, dx, dy) {
+  const cfg = snowprintCFG, sp = snowprint;
+  sp.lx = x; sp.ly = y;
+  sp.seq++;
+  const len = Math.sqrt(dx * dx + dy * dy);
+  const ux = len > 0.001 ? dx / len : 1, uy = len > 0.001 ? dy / len : 0;
+  const h = nameglowRnd(sp.seq * 7.77 + 3.1);
+  const slot = sp.pool[sp.head];
+  sp.head = (sp.head + 1) % cfg.pool;
+  if (!slot.live) sp.live++;
+  slot.live = 1; slot.t = 0;
+  slot.x = x; slot.y = y;
+  slot.a = Math.atan2(uy, ux);
+  slot.s = 0.82 + 0.36 * h;                     // 深浅不一：脚印大小按哈希抖一点
+  slot.ph = nameglowRnd(sp.seq * 21.3 + 9.7) * 6.28;
+}
+
+function snowprintStep(dt) {
+  const sp = snowprint;
+  if (!sp.live) return;                         // 静止：首行返回，零开销
+  for (let i = 0; i < sp.pool.length; i++) {
+    const p = sp.pool[i];
+    if (!p.live) continue;
+    p.t += dt;
+    if (p.t >= snowprintCFG.life) { p.live = 0; sp.live--; }
+  }
+}
+
+function snowprintDraw() {
+  const sp = snowprint, cfg = snowprintCFG;
+  if (!sp.live) return;                         // 静止：首行返回，零新增绘制
+  sp.draws++;
+  ctx.save();
+  for (let i = 0; i < sp.pool.length; i++) {
+    const p = sp.pool[i];
+    if (!p.live) continue;
+    const k = p.t / cfg.life;
+    const a = (k < 0.10 ? k / 0.10 : (1 - k) / 0.90) * 0.9;   // 慢慢被风抹平
+    if (a <= 0.01) continue;
+    const ca = Math.cos(p.a), sa = Math.sin(p.a);
+    for (let s = 0; s < 2; s++) {
+      const sgn = s ? 1 : -1;
+      const jitter = nameglowRnd(p.ph * 13.7 + s * 5.1);
+      const fx = p.x - sa * sgn * cfg.gap * p.s + ca * (jitter - 0.5) * 2.2;
+      const fy = p.y + ca * sgn * cfg.gap * p.s * 0.62 + sa * (jitter - 0.5) * 1.6;
+      const rx = cfg.rx * p.s * (0.86 + 0.28 * jitter);
+      const ry = cfg.ry * p.s * (0.86 + 0.28 * jitter);
+      ctx.fillStyle = 'rgba(150,178,206,' + (a * 0.55).toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(fx, fy, rx, ry, p.a, 0, 7); ctx.fill();
+      // 雪沿高光：坑的上缘被翻起来一点
+      ctx.strokeStyle = 'rgba(255,255,255,' + (a * 0.55).toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - 0.9, rx * 0.9, ry * 0.82, p.a, Math.PI * 1.12, Math.PI * 1.92);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/* ---------------- 菜单点击路由：优先级全写在这一处 ---------------- */
+function hjyMenuTap(x, y) {
+  // 优先级 1：「开始游戏」按钮 —— 已由页面原有 pointerdown 处理过，这里只让，绝不抢
+  const b = buttonRect();
+  if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return;
+  // 优先级 2：名字包围盒 → 应援波浪（盒外一律不触发）
+  if (nameglowWaveHit(x, y) && nameglowWaveStart(x, y)) return;
+  // 优先级 3：左下雪人 → 挥手 + 心意飘字
+  if (hjySnowmanHit(x, y)) { hjySnowmanTap(); return; }
+  // 优先级 4：右下大圣诞树 → 彩灯跑马 + 掉装饰礼物
+  if (hjyTreeHit(x, y)) { hjyTreeTap(); return; }
+}
+
+/* 新增监听：注册在页面原有 pointerdown 之后，所以「开始游戏」/ 暂停退出 / 爱心
+ * 彩蛋那些分支永远先跑；这里只在 menu 状态、且上面那条链没消费时才生效。 */
+canvas.addEventListener('pointerdown', function (e) {
+  if (game.state !== 'menu') return;
+  const rect = canvas.getBoundingClientRect();
+  hjyMenuTap(e.clientX - rect.left, e.clientY - rect.top);
+});
+canvas.addEventListener('pointermove', function (e) {
+  const rect = canvas.getBoundingClientRect();
+  snowprintMove(e.clientX - rect.left, e.clientY - rect.top);
+});
+// resize 之后灯位、树形、雪带全变了：波浪直接收干净，不留半截位移
+window.addEventListener('resize', function () { nameglowWaveStop(); });
+
+/* 只读探针（回归脚本用，页面自身从不调用） */
+window.hjySnowmanDebug = function (stepDt) {
+  if (typeof stepDt === 'number' && stepDt > 0 && stepDt < 1) hjySnowmanStep(stepDt);
+  const m = sceneProps && sceneProps.snowman;
+  let txt = '';
+  for (let i = 0; i < hjySnowmanFx.length; i++) if (hjySnowmanFx[i].live) { txt = hjySnowmanFx[i].s; break; }
+  return { on: hjySnowman.on, t: hjySnowman.t, txtLive: hjySnowman.txtLive,
+           text: txt, idx: hjySnowman.idx, draws: hjySnowman.draws,
+           hit: m ? [m.x + hjySnowmanCFG.boxL[0] * m.s, m.y + hjySnowmanCFG.boxL[1] * m.s,
+                     hjySnowmanCFG.boxL[2] * m.s, hjySnowmanCFG.boxL[3] * m.s] : null };
+};
+window.hjyTreeDebug = function (stepDt) {
+  if (typeof stepDt === 'number' && stepDt > 0 && stepDt < 1) hjyTreeStep(stepDt);
+  const S = sceneGeom(), L = menuLayout();
+  let n = 0;
+  for (let i = 0; i < hjyTreeGifts.length; i++) if (hjyTreeGifts[i].live) n++;
+  return { on: hjyTree.on, t: hjyTree.t, head: hjyTree.head, spawned: hjyTree.spawned,
+           gifts: n, itemsLen: game.items.length, draws: hjyTree.draws,
+           hit: [Math.max(S.tx - S.halfW * 0.92, L.cx + L.cardW / 2 + 10), S.top - hjyTreeCFG.hitTopPad,
+                 S.tx + S.halfW * 0.98 - Math.max(S.tx - S.halfW * 0.92, L.cx + L.cardW / 2 + 10),
+                 S.base + hjyTreeCFG.hitBotPad - (S.top - hjyTreeCFG.hitTopPad)] };
+};
+window.snowprintDebug = function (stepDt) {
+  if (typeof stepDt === 'number' && stepDt > 0 && stepDt < 1) snowprintStep(stepDt);
+  const S = sceneGeom();
+  return { live: snowprint.live, pool: snowprintCFG.pool, draws: snowprint.draws,
+           seq: snowprint.seq,
+           band: [Math.max(24, W * snowprintCFG.xLk), groundY + snowprintCFG.yTopPad,
+                  Math.min(W - 24, S.tx - S.halfW - snowprintCFG.xRpad) - Math.max(24, W * snowprintCFG.xLk),
+                  H - snowprintCFG.yBotPad - (groundY + snowprintCFG.yTopPad)] };
+};
+
 /* ---------------- 主渲染 ---------------- */
 let lastTime = performance.now();
 function render(now) {
@@ -5440,6 +6025,11 @@ function render(now) {
   lastTime = now;
 
   update(dt);
+  // 新增：菜单四组交互的推进（全部带脏标记，静止时首行 return，零开销）
+  nameglowWaveStep(dt);
+  hjySnowmanStep(dt);
+  hjyTreeStep(dt);
+  snowprintStep(dt);
   if (game.comboPop > 0) game.comboPop = Math.max(0, game.comboPop - dt * 3);
 
   // 屏幕震动
@@ -5455,6 +6045,11 @@ function render(now) {
   drawSceneProps();
   drawBigTree();
   drawSparkles();
+  // 新增：雪人挥手 / 树跑马灯与装饰礼物 / 前景雪地脚印（都画在场景里、飘雪之前，
+  // 静止时三个函数首行 return，不新增任何绘制）
+  hjySnowmanDraw();
+  hjyTreeDraw();
+  snowprintDraw();
   drawSnow(game.snowBack, 0.35);
 
   if (game.turboT > 0) drawStreaks(dt);
