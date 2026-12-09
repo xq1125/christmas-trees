@@ -45,10 +45,24 @@ window.addEventListener('load', function () {
       var cs = row.querySelectorAll('.rp-env');
       for (var i = 0; i < cs.length; i++) mo.observe(cs[i], { attributes: true });
     } catch (e) { document.title = 'ERR open ' + e.message; return; }
-    setTimeout(function () {
+
+    /* 不能用固定时间等洗牌结束 —— 本机一忙（多个 headless 并发）动画就还没跑完，
+       于是读出"间距 0/88/176"这种假失败。改成轮询等终态：
+       连续 6 次读到完全相同的牌位分布，才认为已经落位。 */
+    var lastKey = '', stable = 0, tries = 0;
+    (function poll() {
+      tries++;
+      var key = readSlots().join(',');
+      if (key === lastKey) stable++; else { stable = 0; lastKey = key; }
+      if (stable >= 6 || tries >= 80) finish(stable, tries);
+      else setTimeout(poll, 60);
+    })();
+
+    function finish(stableCount, triesUsed) {
       mo.disconnect();
       var out = [];
       var last = readSlots();
+      out.push('等终态: 连续' + stableCount + '次相同 / 共' + triesUsed + '次轮询');
       var sorted = last.slice().sort(function (a, b) { return a - b; });
       var distinct = {};
       for (var k = 0; k < sorted.length; k++) distinct[sorted[k]] = 1;
@@ -61,7 +75,7 @@ window.addEventListener('load', function () {
       out.push('结束槽位数=' + Object.keys(distinct).length);
       out.push('结束间距集合=' + Object.keys(gapSet).join('/'));
       document.title = out.join(' | ');
-    }, 2600);
+    }
   }, 1500);
 });`;
 

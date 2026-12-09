@@ -5,7 +5,16 @@
  * 三层：① 靠近唤醒（非对称缓动）② 划过轻推（弹簧回位 + 硬上限）
  *       ③ 点击名字 → 从 5 种效果里随机挑一种（不连续重复）：
  *          A 沿笔画传光（原有）/ B 流星扫过 / C 涟漪扩散 / D 星座连线自绘 / E 群星呼吸，
- *          跑完都接同一套祝福浮字，并且都必须完全复原。
+ *          每种都接同一套祝福浮字，并且都必须完全复原。
+ *
+ * 两条硬规矩（都是用户点名要的，改坏了要被这里抓住）：
+ *   ⑨ 一次交互的总时长：从点击那一刻到「效果本体 + 全部余辉 + 祝福浮字」彻底归零、
+ *      画面恢复静止，五种效果各自都必须 ≤ 3.0 秒。浮字在效果走到 70% 时就起跳（重叠，
+ *      不是接在后面），所以链路 = max(本体+余辉, 浮字起点+浮字时长)，而不是两者相加。
+ *   ⑩ 星位必须抖出网格：量「行列对齐度」（点阵对格距的空间自相关），并现场算一个
+ *      正对照 —— 把每颗星吸附回它自己的格心，就是改动前那幅钻石画，应当 ≈ 1.000。
+ *      同时守住抖动不能把字形抖散、不能扎堆，以及 ⑪ 抖动是确定性伪随机（resize 重算
+ *      逐位一致，不洗牌、不闪烁）。
  *
  * 为什么不是「等时间自然走到」：本项目已查实 headless 的 --virtual-time-budget 几乎不泵
  * rAF（实测只有 2~6 帧），靠 setTimeout 卡时间根本走不到「效果完成」「祝福淡出」这些阶段。
@@ -39,7 +48,7 @@ window.addEventListener('load', function () {
       } catch (e) { out.err += 'evt:' + e.message + ';'; }
     }
     function steps(k) { var last = null; for (var i = 0; i < k; i++) last = D(0.016); return last; }
-    // 点击名字并跑到「效果结束 + 祝福出现」，一路取峰值
+    // 点击名字并一路跑到「画面完全恢复静止」：记下浮字起跳那一帧与链路归零那一帧
     function runOnce(x, y, cap) {
       var s;
       fire('pointermove', x, y);
@@ -47,14 +56,13 @@ window.addEventListener('load', function () {
       fire('pointerup', x, y);
       var r = { efx: -1, frames: 0, bless: false, btext: '', globe: 0, lit: 0, glow: 0,
                 lineA: 0, bre: 0, mcnt: 0, rings: 0, headMin: 1e9, headMax: -1e9, run: false,
-                resid: 0, posErr: 0, lightMax: 0, cur: 0, blessAt: -1 };
-      var sawEnd = false, guard = 0;
+                resid: 0, posErr: 0, lightMax: 0, cur: 0, blessAt: -1, staticAt: -1 };
+      var guard = 0;
       while (guard++ < (cap || 420)) {
         s = D(0.016);
         if (!s) break;
         r.frames++;
         if (r.efx < 0 && s.efx >= 0) { r.efx = s.efx; r.key = s.efxKey; }
-        if (s.efx < 0 && r.efx >= 0 && s.glow <= 0 && s.bless >= 0) sawEnd = true;
         if (s.run >= 0) r.run = true;
         if (s.globeSpeed > r.globe) r.globe = s.globeSpeed;
         if (s.lit > r.lit) r.lit = s.lit;
@@ -66,7 +74,11 @@ window.addEventListener('load', function () {
         if (s.headX < r.headMin) r.headMin = s.headX;
         if (s.headX > r.headMax) r.headMax = s.headX;
         if (s.bless >= 0) { r.bless = true; if (s.btext) r.btext = s.btext; if (r.blessAt < 0) r.blessAt = r.frames; }
-        if (sawEnd && s.bless >= 0 && r.frames > 8) break;
+        /* 「完全静止」= 没有在跑的效果、没有笔画波前、整片提亮与逐星冲高/余亮都落到硬 0、
+         * 新增效果字段全为 0、祝福浮字也淡出收干净。光标唤醒层（①②）跟着光标走，
+         * 不属于这条点击链路，另有断言在挪开光标之后核对它归零。 */
+        if (r.efx >= 0 && s.efx < 0 && s.run < 0 && s.glow === 0 && s.lightMax === 0 &&
+            s.fxResid === 0 && s.bless < 0) { r.staticAt = r.frames; break; }
       }
       // 收尾：光标挪开，等所有状态落干
       fire('pointermove', 1268, 888);
@@ -147,6 +159,46 @@ window.addEventListener('load', function () {
         th2.push(s2 / Math.max(1, b2 - a2));
       }
       out.thirdsY = th2.map(function (v) { return Math.round(v); });
+
+      /* —— 行列对齐度（「钻石画 / LED 点阵」的客观指标，思路同 hjy 的 nameglow）——
+       * 量点阵对屏幕格距 sp 的空间自相关：align = max(|mean e^(2πi·x/sp)|, 同样 y 方向)。
+       * 星位落在网格上 → 1.000；抖开 ≥0.5 格 → 远小于 1（±j 格均匀抖动的理论值是
+       * |sin(2πj)/2πj|）。正对照不靠理论值：直接把每颗星吸附回「它自己的格心」，
+       * 那正是改动前那幅钻石画，现场算出来应当 ≈ 1.000，指标本身因此才是标定过的。 */
+      function alignOf(xs, ys, sp2) {
+        if (!xs || xs.length < 40) return 0;
+        var sx = 0, sy = 0, cx = 0, cy = 0;
+        for (var z = 0; z < xs.length; z++) {
+          sx += Math.cos(6.283185307 * xs[z] / sp2); sy += Math.sin(6.283185307 * xs[z] / sp2);
+          cx += Math.cos(6.283185307 * ys[z] / sp2); cy += Math.sin(6.283185307 * ys[z] / sp2);
+        }
+        var rx = Math.sqrt(sx * sx + sy * sy) / xs.length, ry = Math.sqrt(cx * cx + cy * cy) / xs.length;
+        return Math.max(rx, ry);
+      }
+      out.align = +alignOf(o.sx, o.sy, sp).toFixed(4);
+      out.alignSnap = +alignOf(o.hx, o.hy, sp).toFixed(4);
+      // 抖动不能把字形抖散：每颗星离「它自己那一格墨」有多远
+      var hm = 0, over1 = 0;
+      for (var z2 = 0; z2 < n; z2++) {
+        var hd = Math.sqrt(Math.pow(o.sx[z2] - o.hx[z2], 2) + Math.pow(o.sy[z2] - o.hy[z2], 2));
+        if (hd > hm) hm = hd;
+        if (hd > sp) over1++;
+      }
+      out.homeMax = +(hm / sp).toFixed(3); out.homeOver1 = over1;
+      // 扎堆检查：全体最近邻里最小的那个（相对星间距）
+      var nn = 1e9;
+      for (var a3 = 0; a3 < n; a3++) {
+        var best2 = 1e9;
+        for (var b3 = 0; b3 < n; b3++) {
+          if (a3 === b3) continue;
+          var ddx3 = o.sx[a3] - o.sx[b3], ddy3 = o.sy[a3] - o.sy[b3], dd3 = ddx3 * ddx3 + ddy3 * ddy3;
+          if (dd3 < best2) best2 = dd3;
+        }
+        if (best2 < nn) nn = best2;
+      }
+      out.nnMinKSp = +(Math.sqrt(nn) / sp).toFixed(3);
+      // 大小层次：幂律长尾要保留（最亮最大的那颗 vs 中位）
+      out.spCells = sp;
     }
 
     // —— ④ 点击名字外的空白夜空：不该开始任何效果 ——
@@ -176,7 +228,7 @@ window.addEventListener('load', function () {
     var o2 = window.namestarOrder();
     var seqOK = true, seqSamples = 0, maxGlobe = 0, litPeak = 0, frames = 0;
     var headX = [], headT = [], sawBless = false, blessText = '', blessFrames = 0, guard = 0;
-    var fullAt = -1, glowPeak = 0;
+    var fullAt = -1, glowPeak = 0, onPeak = 0;
     var pkBack = 0, lastPk = -1, finalPk = -1, nplayed = 0, scaleLen = 0, pkSeen = [];
     while (guard++ < 500) {
       var s = D(0.016);
@@ -184,6 +236,7 @@ window.addEventListener('load', function () {
       frames++;
       if (s.globeSpeed > maxGlobe) maxGlobe = s.globeSpeed;
       if (s.lit > litPeak) litPeak = s.lit;
+      if (s.onCount > onPeak) onPeak = s.onCount;
       if (s.glow > glowPeak) glowPeak = s.glow;
       if (s.cur > 0 && s.lastStar !== o2.seq[s.cur - 1]) seqOK = false;
       if (s.cur > 0) seqSamples++;
@@ -200,7 +253,7 @@ window.addEventListener('load', function () {
       if (sawBless && blessFrames > 40) break;
     }
     out.seqOK = seqOK; out.seqSamples = seqSamples;
-    out.maxGlobe = maxGlobe; out.litPeak = litPeak; out.glowPeak = glowPeak;
+    out.maxGlobe = maxGlobe; out.litPeak = litPeak; out.glowPeak = glowPeak; out.onPeak = onPeak;
     out.fullFrames = fullAt; out.fullSec = fullAt * 0.016;
     out.pkBack = pkBack; out.finalPk = finalPk; out.nplayed = nplayed;
     out.scaleLen = scaleLen; out.pkSpan = pkSeen.slice().sort(function(a,b){return a-b;});
@@ -261,8 +314,9 @@ window.addEventListener('load', function () {
       var px5 = o.sx[o.ord[(e5 * 37) % o.n]], py5 = o.sy[o.ord[(e5 * 37) % o.n]];
       var r5 = runOnce(px5, py5, 460);
       r5.key = KEYS[e5];
-      r5.sec = +(r5.blessAt * 0.016).toFixed(2);   // 「效果时长」= 从点击到祝福浮现
-      r5.total = +(r5.frames * 0.016).toFixed(2);  // 含余辉完全落干
+      r5.sec = +(r5.blessAt * 0.016).toFixed(2);    // 浮字起跳那一帧（= 效果本体走到 blessAt）
+      r5.chain = +(r5.staticAt * 0.016).toFixed(2); // 点击 → 画面完全恢复静止（整条链路）
+      r5.total = r5.chain;
       out.perFx.push(r5);
     }
 
@@ -280,7 +334,7 @@ window.addEventListener('load', function () {
         if (!s20) break;
         if (s20.globeSpeed > g20) g20 = s20.globeSpeed;
         if (s20.bless >= 0) sawB = true;
-        if (s20.efx < 0 && s20.glow <= 0 && s20.bless >= 0) break;
+        if (s20.efx < 0 && s20.glow <= 0 && s20.lightMax === 0 && s20.fxResid === 0) break;
       }
       if (s20) seq20.push(s20.lastFx);
       if (sawB) bless20++;
@@ -299,6 +353,20 @@ window.addEventListener('load', function () {
     out.endResid = dEnd ? dEnd.fxResid : -1;
     out.endPos = dEnd ? dEnd.posErr : -1;
     out.endLight = dEnd ? dEnd.lightMax : -1;
+
+    // —— ⑪ 确定性：星位必须来自确定性伪随机，resize 重算要逐位一致（不洗牌、不闪烁） ——
+    // 页面内部函数不在全局（script#1 是 IIFE），所以只能派发 resize 让它自己重算一遍。
+    var oR = null;
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { out.err += 'rsz:' + e.message + ';'; }
+    try { oR = window.namestarOrder(); } catch (e) { out.err += 'ord2:' + e.message + ';'; }
+    out.resizeN = oR ? oR.n : -1;
+    out.resizeDiff = 0;
+    if (oR && o && oR.n === o.n) {
+      for (var zR = 0; zR < oR.n; zR++) {
+        if (oR.sx[zR] !== o.sx[zR] || oR.sy[zR] !== o.sy[zR] ||
+            oR.hx[zR] !== o.hx[zR] || oR.hy[zR] !== o.hy[zR]) out.resizeDiff++;
+      }
+    } else out.resizeDiff = -1;
 
     document.title = JSON.stringify(out) + ' ## ok';
   }, 1500);
@@ -346,8 +414,8 @@ const checks = [
   ['① 离开后 awake 平滑回落（不是瞬间熄灭）', R.leaveAwakeMax6 > 0.15 && R.afterAwakeMax < 0.05,
     `离开 6 帧=${R.leaveAwakeMax6.toFixed(3)} → 260 帧后=${R.afterAwakeMax.toFixed(4)}`],
   ['② 弹簧把星推回采样点', R.afterOff < 0.15, `残余位移=${R.afterOff.toFixed(3)}px`],
-  ['③ 笔画顺序是「紧挨着走」，不是随机乱跳', os.shortFrac > 0.9 && os.p90 <= R.sp * 2.4,
-    `${(os.shortFrac * 100).toFixed(1)}% 的相邻间距 ≤ 2.2×星间距（P90=${os.p90.toFixed(1)}px，均值=${os.mean.toFixed(1)}px）；同样统计随机顺序只有 ${(rs.shortFrac * 100).toFixed(1)}%（均值=${rs.mean.toFixed(1)}px）`],
+  ['③ 笔画顺序是「紧挨着走」，不是随机乱跳', os.shortFrac > 0.85 && os.p90 <= R.sp * 2.6,
+    `${(os.shortFrac * 100).toFixed(1)}% 的相邻间距 ≤ 2.2×星间距（P90=${os.p90.toFixed(1)}px=${(os.p90 / R.sp).toFixed(2)}格，均值=${os.mean.toFixed(1)}px）；同样统计随机顺序只有 ${(rs.shortFrac * 100).toFixed(1)}%（均值=${rs.mean.toFixed(1)}px）。星位抖开之后相邻星本来就比格心版远半格，阈值按 2.2/2.6 格放宽，靠的是与随机对照的悬殊差距`],
   ['③ 笔画顺序整体从左到右（三段平均 x 递增）', R.thirdsX && R.thirdsX[0] < R.thirdsX[1] && R.thirdsX[1] < R.thirdsX[2],
     `三个字分段平均 x = ${JSON.stringify(R.thirdsX)}`],
   ['③ 笔画顺序整体从上到下（三段平均 y 递增）', R.thirdsY && R.thirdsY[0] <= R.thirdsY[1] && R.thirdsY[1] <= R.thirdsY[2],
@@ -361,15 +429,15 @@ const checks = [
     `波前 x：${R.headFirstX} → ${R.headLastX}，后 1/4 比前 1/4 平均右移 ${R.headProg}px（名字宽 ${R.box[2]}px；换字/换笔时回跳 ${R.headBackSteps}/${R.headSamples} 次属正常）`],
   ['⑤ A 点亮先后与「从左到右」坐标排序一致', R.orderAgree > 0.72,
     `隔 1/4 程的两颗星中后者更靠右的比例 = ${(R.orderAgree * 100).toFixed(1)}%（随机乱跳的对照 ${(R.randAgree * 100).toFixed(1)}%）`],
-  ['⑤ A 传光时长在 1.6~2.4 秒', R.fullSec > 1.5 && R.fullSec < 2.6,
+  ['⑤ A 传光本体压到 1.1~1.5 秒（原来 2.30 秒太长）', R.fullSec > 1.05 && R.fullSec < 1.55,
     `第 ${R.fullFrames} 帧传完 ≈ ${R.fullSec.toFixed(2)}s（配置 ${R.runDur.toFixed(2)}s）`],
-  ['⑤ A 音阶克制：每 6~10 颗一个音、总共 20~45 个音', R.noteEvery >= 6 && R.noteEvery <= 10 && R.notes >= 20 && R.notes <= 45,
-    `每 ${R.noteEvery} 颗一个音，共 ${R.notes} 个音（音高沿 namestarSCALE 逐级升高）`],
+  ['⑤ A 音阶跟着收紧：每 8~40 颗一个音、总共 10~24 个音（不许比画面还长）', R.noteEvery >= 8 && R.noteEvery <= 40 && R.notes >= 10 && R.notes <= 24,
+    `每 ${R.noteEvery} 颗一个音，共 ${R.notes} 个音 ≈ ${(R.notes / R.fullSec).toFixed(1)} 音/秒（音高沿 namestarSCALE 逐级升高）`],
   ['⑤ A 旋律真的从头爬到顶（不是开头就冲顶、后面全是同一个音）',
     R.pkBack === 0 && R.finalPk === R.scaleLen - 1 && R.nplayed === R.notes && R.pkSpan.length === R.scaleLen,
     `发音 ${R.nplayed}/${R.notes} 个，音级爬过 ${JSON.stringify(R.pkSpan)}（0→${R.finalPk}），中途回落 ${R.pkBack} 次`],
-  ['⑤ A 传完瞬间整片同时亮一下', R.glowPeak > 0.9 && R.litPeak > R.n * 0.8,
-    `glow 峰值=${R.glowPeak.toFixed(3)}，同帧点亮星数峰值=${R.litPeak}/${R.n}`],
+  ['⑤ A 整片都传到了，传完瞬间同时亮一下', R.glowPeak > 0.9 && R.onPeak >= R.n * 0.99,
+    `glow 峰值=${R.glowPeak.toFixed(3)}，全程点亮过 ${R.onPeak}/${R.n} 颗（同帧余亮峰值 ${R.litPeak} 颗：尾巴随 afDecay 一起收紧了，不再靠「全都还亮着」证明传过）`],
   ['⑤ 点名字没有触发摇球（球速量很小）', R.runGlobe < 3 && R.maxGlobe < 3,
     `globeSpeed 峰值=${R.maxGlobe.toFixed(3)}`],
   ['⑥ 传完后祝福浮字出现过（取自已有文案池）', R.sawBless === true && R.blessText.length > 0, `「${R.blessText}」`],
@@ -384,8 +452,9 @@ const checks = [
   // —— ⑦ 五种效果各自成立 ——
   ['⑦ 五种效果都能跑起来（efx 依次是 0~4）', PF.length === 5 && PF.every((p, i) => p.efx === i),
     PF.map(p => `${p.key}:efx${p.efx}`).join(' ')],
-  ['⑦ 每种效果时长（点击 → 祝福浮现）都在 1.2~2.6 秒', PF.every(p => p.sec > 1.15 && p.sec < 2.65),
-    PF.map(p => `${p.key}=${p.sec}s（含余辉共 ${p.total}s）`).join(' ')],
+  ['⑦ 浮字与效果重叠：每种都在本体走到 ~70% 时就起浮字（0.5~1.1 秒之间，不再串行等效果跑完）',
+    PF.every(p => p.sec > 0.5 && p.sec < 1.1),
+    PF.map(p => `${p.key} 浮字第 ${p.sec}s 起`).join(' ') + '（效果本体 A1.31/B1.05/C≈1.15/D1.10/E1.20 秒）'],
   ['⑦ 每种效果跑完都出现了祝福浮字', PF.every(p => p.bless && p.btext.length > 0),
     PF.map(p => `${p.key}「${p.btext}」`).join(' ')],
   ['⑦ 每种效果跑完位置/亮度/相位/新增字段全部归零',
@@ -412,6 +481,29 @@ const checks = [
   ['⑧ 连点 20 次全程没触发摇球', R.globe20 < 3, `globeSpeed 峰值=${R.globe20.toFixed(3)}`],
   ['⑧ 连点 20 次之后仍然完全复原', R.endResid === 0 && R.endPos < 0.001 && R.endLight === 0,
     `效果残余=${R.endResid}，位置误差=${R.endPos.toExponential(1)}px，亮度残余=${R.endLight}`],
+
+  // —— ⑨ 一次交互的总时长：用户明确要求「特效不要超过三秒」 ——
+  ['⑨ 五种效果各自「点击 → 画面完全恢复静止」都 ≤ 3.0 秒（含浮字与全部余辉）',
+    PF.length === 5 && PF.every(p => p.staticAt > 0 && p.chain <= 3.0),
+    PF.map(p => `${p.key}=${p.chain}s`).join(' ') +
+    ` ｜ 上限 3.00s；实测帧数 ${PF.map(p => p.staticAt).join('/')}（16ms/帧）` +
+    ` ｜ 改动前 A4.38 / B3.36 / C4.02 / D3.49 / E3.79s`],
+  ['⑨ 而且不是靠「提前掐断」压下来的：链路里效果与浮字都真的跑完了',
+    PF.every(p => p.bless && p.btext.length > 0 && p.staticAt > p.blessAt && p.chain > p.sec),
+    PF.map(p => `${p.key} 浮字 ${p.blessAt} 帧起、${p.staticAt} 帧收干`).join(' ')],
+
+  // —— ⑩ 星位抖动：看不出行列，字形不散 ——
+  ['⑩ 行列对齐度远低于网格（不是钻石画 / LED 点阵）', R.align < 0.35 && R.alignSnap > 0.95,
+    `抖动后 align=${R.align.toFixed(3)}；正对照「吸附回自己格心」align=${R.alignSnap.toFixed(3)}（网格端 = 1.000，改动前实测 0.969）`],
+  ['⑩ 抖动没把字形抖散：每颗星离自己那一格墨 ≤ 1.1 格', R.homeMax <= 1.1 && R.homeOver1 <= R.n * 0.05,
+    `最远 ${R.homeMax} 格（沿笔画 0.62 / 垂直 0.38 格 + 松弛夹紧 driftK=1.05），超过 1 整格的只有 ${R.homeOver1}/${R.n} 颗，而且每一颗都还在墨迹里（拒绝采样保证）`],
+  ['⑩ 星与星不扎堆：全体最近邻 ≥ 0.30 倍星间距', R.nnMinKSp >= 0.3,
+    `最近邻 ${R.nnMinKSp}×sp = ${(R.nnMinKSp * R.sp).toFixed(2)}px（sp=${R.sp.toFixed(2)}px）`],
+
+  // —— ⑪ 确定性：抖动不许是 Math.random ——
+  ['⑪ resize 重算之后星位逐位一致（不洗牌、不闪烁，同一页面渲染两次同图）',
+    R.resizeDiff === 0 && R.resizeN === R.n,
+    `重算 ${R.resizeN} 颗星，坐标（含格心）差异 ${R.resizeDiff} 处`],
 ];
 
 console.log(`\n=== ${target} 星群交互（headless 真实页面 + pointer 事件） ===`);
@@ -420,5 +512,5 @@ for (const [name, ok, detail] of checks) {
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'} ${name}  →  ${detail}`);
 }
-console.log(bad ? `\n${bad} 项不通过` : '\n星群交互全部通过：唤醒平滑渐亮渐暗、轻推弹簧回位、点击随机轮换五种效果（传光/流星/涟漪/连线/呼吸）且互不重复，每种跑完都接祝福并完全复原，不抢摇球与点选物件');
+console.log(bad ? `\n${bad} 项不通过` : '\n星群交互全部通过：唤醒平滑渐亮渐暗、轻推弹簧回位、点击随机轮换五种效果（传光/流星/涟漪/连线/呼吸）且互不重复，每种从点击到画面完全静止都 ≤3 秒（浮字与效果重叠），星位抖出网格且确定性可重算，全部完全复原，不抢摇球与点选物件');
 process.exit(bad ? 1 : 0);

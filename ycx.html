@@ -1797,11 +1797,24 @@ var namestarCFG = {
   spK: 0.021, spMin: 4.8, spMax: 6.8,   // 目标星间距 = 名字宽 × spK（并夹在 spMin~spMax）
   cellMin: 6, cellMax: 13,               // 采样网格允许范围（像素）
   wMax: 0.40, wMin: 0.22, wStep: 0.01,
-  aspectGuess: 3.05
+  aspectGuess: 3.05,
+  /* —— 打散晶格（星位抖动）：格心摆星就是钻石画 / LED 点阵，必须让相邻格的可放区重叠 —— */
+  /* 抖动是「顺着笔画」的：沿笔画方向抖 0.62 格 > 0.5，相邻格的可放区互相重叠，等距感
+     从原理上就不存在了；垂直笔画方向只抖 0.38 格 —— 既压住晶格（对齐度 |sin(2πj)/2πj|
+     在 0.5 附近过零，0.38 已经很小），又不至于把笔画边缘抖糊、把隔壁笔画粘过来。 */
+  jitAlong: 0.62,   // 沿笔画方向的抖动幅度（单位：格）
+  jitAcross: 0.38,  // 垂直笔画方向的抖动幅度（单位：格）
+  jitTries: 6,      // 每格撒点尝试次数（墨迹 alpha 拒绝采样）
+  mdK: 0.88,        // 最小间距 = 格 × mdK（挤掉扎堆）
+  driftK: 1.05,     // 松弛后一颗星离自己格心最多这么远（再远就甩到隔壁笔画上去了）
+  relaxPasses: 4    // 最小间距松弛轮数（再多也挤不开：笔画边缘的墨迹本身就窄）
 };
 var namestar = { stars: [], links: [], n: 0 };
+/* 每颗星「没抖之前」的格心（屏幕坐标）：渲染一个字节都不读它，只给回归脚本量
+ * 行列对齐度用 —— 把这堆点吸附到格心，就是改动前那幅钻石画，正好当正对照标定。 */
+var namestarHome = { x: [], y: [] };
 
-/* 稳定伪随机：同一格每次采样得到同样的抖动，resize 不会让星群重新洗牌 */
+/* 稳定伪随机：同一格每次采样得到同样的落点，resize 重算不会让星群重新洗牌 */
 function namestarRnd(x){
   var s = Math.sin(x * 12.9898 + 4.1) * 43758.5453;
   return s - Math.floor(s);
@@ -1833,6 +1846,10 @@ function namestarSample(fs, cell){
   var idOf = new Int32Array(gw * gh);
   var i;
   for(i = 0; i < idOf.length; i++) idOf[i] = -1;
+  /* 顺手留一份单像素 alpha 图：抖动出来的候选点要「真的落在笔画墨迹里」就靠它做拒绝采样。
+   * 只有采样这一趟用得到，namestarBuild 结束就随 smp 一起回收，不常驻。 */
+  var am = new Uint8Array(SW * SH);
+  for(i = 0; i < SW * SH; i++) am[i] = d[i * 4 + 3];
   var cells = [], minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
   for(var gy = 0; gy < gh; gy++){
     for(var gx = 0; gx < gw; gx++){
@@ -1860,6 +1877,7 @@ function namestarSample(fs, cell){
   }
   if(cells.length < 24 || maxX <= minX || maxY <= minY) return null;
   return { cells: cells, mark: mark, idOf: idOf, gw: gw, gh: gh, cell: cell,
+           SW: SW, SH: SH, am: am,
            minX: minX, minY: minY, inkW: maxX - minX, inkH: maxY - minY };
 }
 
@@ -1889,10 +1907,119 @@ function namestarKind(smp, gx, gy){
   return 1;                                              // 直角转折
 }
 
+/* 落点还算不算「在笔画里」：所在格必须是采样时选中过的实心格（墨迹覆盖率达标），
+ * 且这一点自己的 alpha 也达标。只查单像素 alpha 是不够的 —— 笔画之间常常只隔一两格
+ * 空白，抗锯齿的边缘一沾就把星抖到隔壁笔画上去，字立刻糊成一团。 */
+function namestarInkAt(smp, x, y){
+  var cfg = namestarCFG, cell = smp.cell;
+  var gx = (x / cell) | 0, gy = (y / cell) | 0;
+  if(gx < 0 || gy < 0 || gx >= smp.gw || gy >= smp.gh) return false;
+  if(smp.mark[gy * smp.gw + gx] !== 1) return false;
+  var ix = x | 0, iy = y | 0;
+  if(ix < 0 || iy < 0 || ix >= smp.SW || iy >= smp.SH) return false;
+  return smp.am[iy * smp.SW + ix] > cfg.alpha;
+}
+
+/* 这一格的笔画走向：0=横着走，1=竖着走，2=说不清（路口 / 十字 / 撇捺这类斜笔）。
+ * 只看墨迹格在横竖两个方向上各延伸多远（±2 格），够稳也够便宜；整幅名字只在启动与
+ * resize 时算一次。斜笔归到 2，走下面的各向同性抖动。 */
+function namestarOrient(smp, gx, gy){
+  var mark = smp.mark, gw = smp.gw, gh = smp.gh, h = 0, v = 0;
+  function at(x, y){ return (x >= 0 && y >= 0 && x < gw && y < gh) ? mark[y * gw + x] : 0; }
+  for(var d = 1; d <= 2; d++){
+    h += at(gx - d, gy) + at(gx + d, gy);
+    v += at(gx, gy - d) + at(gx, gy + d);
+  }
+  if(h > v) return 0;
+  if(v > h) return 1;
+  return 2;
+}
+
+/* 把一颗星从格心里「抖」出去（离屏采样坐标）。沿笔画方向抖 0.62 格 > 0.5，相邻格的
+ * 可放区域互相重叠，于是「第几行第几列」这两个概念在这堆星里根本不存在 —— 不是事后
+ * 加噪糊过去的，是原理上散架；垂直笔画方向只抖 0.38 格，笔画边缘才不糊、隔壁笔画才
+ * 粘不过来。抖出去的点还要过墨迹拒绝采样：必须真的还落在笔画里，否则换个抖动再试；
+ * 试满 jitTries 次都落不进墨迹（这种格子本来就贴在笔画边上）才退回格心 ——
+ * 宁可这一颗不抖，也不能让笔画断掉。
+ * 随机源是 namestarRnd(格号 + 尝试序号)：同一格每次重算结果完全一致，
+ * 所以 resize 重算不洗牌、不闪烁，同一页面连续渲染两次逐像素相同。 */
+function namestarJitter(smp, cl){
+  var cfg = namestarCFG, cell = smp.cell, cx = cl.x, cy = cl.y;
+  var ja = cfg.jitAlong * cell, jc = cfg.jitAcross * cell, jm = (ja + jc) * 0.5;
+  var o = namestarOrient(smp, cl.gx, cl.gy);
+  var ax = o === 0 ? ja : (o === 1 ? jc : jm);           // 横笔：x 是「沿笔画」
+  var ay = o === 0 ? jc : (o === 1 ? ja : jm);           // 竖笔：y 是「沿笔画」
+  for(var a = 0; a < cfg.jitTries; a++){
+    var s = cl.gx * 57.31 + cl.gy * 113.17 + a * 29.13;
+    var qx = cx + (namestarRnd(s + 3.7) - 0.5) * 2 * ax;
+    var qy = cy + (namestarRnd(s + 71.9) - 0.5) * 2 * ay;
+    if(!namestarInkAt(smp, qx, qy)) continue;              // 这点不在笔画里：换个抖动再来
+    return { x: qx, y: qy, hx: cx, hy: cy };
+  }
+  return { x: cx, y: cy, hx: cx, hy: cy };                 // 兜底：格心（一定在墨迹里）
+}
+
+/* 最小间距松弛：把还挤在一起的星沿两者连线互相推开。三条底线：
+ *   · 推开后的位置仍要在笔画里（namestarInkAt），推不动的那一颗就不动；
+ *   · 离自己格心的距离夹在 driftK 格以内 —— 松弛不许把星甩到隔壁笔画上去，
+ *     否则「这颗星本来代表哪一格墨」就乱了，字形会散；
+ *   · 只处理「挤在一起的」，抖动幅度本身一点不缩 —— 行列不会因此重新长回来。
+ * 空间哈希按当前格号 ±1 取邻域（最小间距 < 1 格，够用）。 */
+function namestarRelax(smp, pts, md){
+  var cfg = namestarCFG, gw = smp.gw, gh = smp.gh, cell = smp.cell;
+  var md2 = md * md, n = pts.length, i, j;
+  var lim = cell * cfg.driftK, lim2 = lim * lim;
+  var buckets = new Array(gw * gh);
+  function clampOff(pt, nx, ny){                 // 夹紧到离格心 ≤ driftK 格
+    var dx = nx - pt.hx, dy = ny - pt.hy, o2 = dx * dx + dy * dy;
+    if(o2 > lim2){ var s = lim / Math.sqrt(o2); return [pt.hx + dx * s, pt.hy + dy * s]; }
+    return [nx, ny];
+  }
+  for(var pass = 0; pass < cfg.relaxPasses; pass++){
+    for(i = 0; i < buckets.length; i++) buckets[i] = null;
+    for(i = 0; i < n; i++){
+      var bx0 = (pts[i].x / cell) | 0, by0 = (pts[i].y / cell) | 0;
+      if(bx0 < 0) bx0 = 0; else if(bx0 >= gw) bx0 = gw - 1;
+      if(by0 < 0) by0 = 0; else if(by0 >= gh) by0 = gh - 1;
+      var b = by0 * gw + bx0;
+      if(!buckets[b]) buckets[b] = [];
+      buckets[b].push(i);
+    }
+    for(i = 0; i < n; i++){
+      var p = pts[i];
+      var bx = (p.x / cell) | 0, by = (p.y / cell) | 0;
+      for(var dy = -1; dy <= 1; dy++){
+        var yy = by + dy;
+        if(yy < 0 || yy >= gh) continue;
+        for(var dx = -1; dx <= 1; dx++){
+          var xx = bx + dx;
+          if(xx < 0 || xx >= gw) continue;
+          var arr = buckets[yy * gw + xx];
+          if(!arr) continue;
+          for(j = 0; j < arr.length; j++){
+            var q = arr[j];
+            if(q <= i) continue;                            // 一对只处理一次
+            var r = pts[q];
+            var ex = r.x - p.x, ey = r.y - p.y, d2 = ex * ex + ey * ey;
+            if(d2 >= md2 || d2 <= 1e-9) continue;
+            var d = Math.sqrt(d2), push = (md - d) * 0.5, ux = ex / d, uy = ey / d;
+            var ca = clampOff(p, p.x - ux * push, p.y - uy * push);
+            var cb = clampOff(r, r.x + ux * push, r.y + uy * push);
+            var ia = namestarInkAt(smp, ca[0], ca[1]), ib = namestarInkAt(smp, cb[0], cb[1]);
+            if(ia){ p.x = ca[0]; p.y = ca[1]; }              // 只推得动的动，另一颗不动也行
+            if(ib){ r.x = cb[0]; r.y = cb[1]; }
+          }
+        }
+      }
+    }
+  }
+}
+
 /* 只在启动与 resize 时算一次：采样 → 找空位 → 生成星位与连线 */
 function namestarBuild(){
   try {
     namestar.stars = []; namestar.links = []; namestar.n = 0;
+    namestarHome.x = []; namestarHome.y = [];
     if(W < 300 || H < 300) return;
     var smp = namestarSample(namestarCFG.fs, namestarCFG.cell0);
     if(!smp) return;
@@ -1920,17 +2047,27 @@ function namestarBuild(){
     var sp = smp.cell * k;
     var rBase = clamp(sp * 0.26, 1.2, 2.2);
     var cells = smp.cells, list = [], i;
+    /* 打散晶格：星位不钉在格心（那出来就是钻石画 / LED 点阵屏），而是每颗顺着自己的
+     * 笔画抖出去，再把挤在一起的松弛开。两步都只依赖「格号伪随机 + 墨迹」，完全确定。 */
+    var pts = [], homeX = [], homeY = [];
+    for(i = 0; i < cells.length; i++) pts.push(namestarJitter(smp, cells[i]));
+    namestarRelax(smp, pts, smp.cell * namestarCFG.mdK);
     for(i = 0; i < cells.length; i++){
       var cl = cells[i];
       var t = cl.gx * 31.71 + cl.gy * 17.37;
       var kind = namestarKind(smp, cl.gx, cl.gy);
       var kg = kind === 2 ? 1.34 : (kind === 1 ? 1.08 : 0.74);   // 末端最大、中间段最小
+      var jx = pts[i].x, jy = pts[i].y;
+      homeX.push(best.x0 + (cl.x - smp.minX) * k);               // 这颗的格心（正对照用）
+      homeY.push(best.y0 + (cl.y - smp.minY) * k);
       list.push({
-        x: best.x0 + (cl.x - smp.minX) * k + (namestarRnd(t) - 0.5) * sp * 0.14,
-        y: best.y0 + (cl.y - smp.minY) * k + (namestarRnd(t + 91.3) - 0.5) * sp * 0.14,
-        r: rBase * kg * (0.86 + 0.28 * namestarRnd(t + 7.11)),
-        ray: sp * (kind === 2 ? 0.62 : (kind === 1 ? 0.44 : 0.30)),
-        lit: kind === 2 ? 1 : (kind === 1 ? 0.72 : 0.46),        // 亮暗节奏
+        x: best.x0 + (jx - smp.minX) * k,
+        y: best.y0 + (jy - smp.minY) * k,
+        // 大小：幂律长尾 —— 多数比平均更小更暗，极少数特别大（原来每颗差不多大，像贴瓷砖）
+        r: rBase * kg * (0.78 + 0.62 * Math.pow(namestarRnd(t + 7.11), 2.2)),
+        ray: sp * (kind === 2 ? 0.62 : (kind === 1 ? 0.44 : 0.30)) * (0.88 + 0.26 * namestarRnd(t + 17.07)),
+        lit: kind === 2 ? 1 : (kind === 1 ? 0.72                                // 亮暗节奏：骨架与末端照旧
+                              : 0.36 + 0.24 * Math.pow(namestarRnd(t + 41.83), 1.7)),   // 中间段拉开层次
         ph: namestarRnd(t + 3.31) * TAU,
         sp: 0.55 + 1.45 * namestarRnd(t + 5.53),
         ice: namestarRnd(t + 12.91) < 0.10,
@@ -1953,9 +2090,11 @@ function namestarBuild(){
     namestar.stars = list;
     namestar.links = links;
     namestar.n = list.length;
+    namestarHome.x = homeX; namestarHome.y = homeY;
     namestarAllocFx(list, sp, namestarStrokeOrder(smp, list.length));  // 新增：交互状态数组 + 笔画传播顺序 + 名字包围盒
   } catch(e){
     namestar.stars = []; namestar.links = []; namestar.n = 0;
+    namestarHome.x = []; namestarHome.y = [];
   }
 }
 
@@ -2094,7 +2233,7 @@ function namestarDraw(){
  *          弹回采样点；位移上限锁死在 ~1.2 倍星间距（≤7px），字形绝不散；
  *       ③ 点击名字 → 被点到的那颗星先「接住」光（更亮、星芒更长），然后光顺着笔画
  *          一颗一颗传下去：传到时冲高一下（亮度、星芒、尺寸同时起落），传过留淡淡
- *          余亮（看得出跑到哪了），波前之间还拖一小段光迹；整片传完（约 2 秒）三个字
+ *          余亮（看得出跑到哪了），波前之间还拖一小段光迹；整片传完（约 1.3 秒）三个字
  *          同时亮一下，再缓缓回落。全程一颗星都不挪位置 —— 名字是主角，不是被弄乱的对象。
  * 点击：只在名字包围盒（外扩一点）内生效，命中就复用既有 tapGuardUntil 守卫期，
  *       让同一次 pointerup 在 endPointer 里跳过「甩出摇球」与「点选物件」；
@@ -2106,25 +2245,27 @@ var namestarFXCFG = {
   springK: 120, springD: 15,             // 回位弹簧：ω≈11rad/s、阻尼比≈0.64，轻微过冲
   rise: 11, fall: 3.4,                   // awake 缓动速率（靠近快亮、离开慢暗）
   flickerBoost: 7.5,                     // 醒着时闪烁相位累加速率
-  durPer: 0.0056, durMin: 1.62, durMax: 2.30,   // 传光总时长 = 星数 × durPer（夹在 1.62~2.30 秒）
-  pDur: 0.34, pInv: 2.941, pAmp: 1.30,   // 单颗星「冲高」时长 / 它的倒数 / 幅度
-  af0: 0.85, afDecay: 2.1, afAmp: 0.55,  // 余亮初值 / 衰减率（τ≈0.48s，尾巴约 85 颗星）/ 系数
+  durPer: 0.0032, durMin: 0.95, durMax: 1.40,   // 传光总时长 = 星数 × durPer（夹在 0.95~1.40 秒）
+  pDur: 0.28, pInv: 3.5714, pAmp: 1.30,  // 单颗星「冲高」时长 / 它的倒数 / 幅度
+  af0: 0.85, afDecay: 5.4, afAmp: 0.55,  // 余亮初值 / 衰减率（τ≈0.19s，尾巴约 60 颗星）/ 系数
   flAmp: 0.80, srcAmp: 1.10,             // 传完瞬间整片提亮 / 起点星额外亮度 的系数
   dark: 0.55, darkIn: 6.67,              // 还没传到的星先压暗多少 / 0.15 秒内压到位（传完自动取消）
   trail: 6,                              // 波前后面拖几段光迹（沿笔画连线，换笔就断开）
-  noteWant: 30, noteMin: 6, noteMax: 10,// 每 noteEvery 颗星发一个音（目标 ~30 音，夹在 6~10）
-  blessIn: 0.36, blessHold: 2.0, blessOut: 0.6,
+  noteWant: 15, noteMin: 8, noteMax: 40,// 每 noteEvery 颗星发一个音（目标 ~15 音，夹在 8~40）
+  blessIn: 0.22, blessHold: 0.85, blessOut: 0.45,   // 祝福浮字：淡入 / 停留 / 淡出（合计 1.52 秒）
+  blessAt: 0.70,                         // 效果走到这个比例就先起浮字（与效果重叠，不再串行相加）
+  glowDecay: 5.6,                        // 整片提亮的回落速率（τ≈0.18s：尾巴必须收得下，否则链路超 3 秒）
   chimeBless: [1046.50, 1318.51, 1567.98],
   /* —— 以下都是「多种点击效果」新增参数：B 流星 / C 涟漪 / D 连线 / E 呼吸 —— */
-  metDur: 0.94, metHold: 0.34,          // B：流星横扫时长 / 飞出后尾迹收掉的停顿
+  metDur: 0.78, metHold: 0.27,          // B：流星横扫时长 / 飞出后尾迹收掉的停顿（合计 1.05 秒）
   metSpan: 1.66, metDrop: 0.62,         // B：横向扫过 1.66 倍名字宽、竖向落下 0.62 倍名字高（斜着划）
-  metLit: 3.4, metDark: 0.44, metNote: 13,   // B：离流星多近算被扫到（×星间距）/ 未扫到压暗 / 每几颗一点高音
-  ripSpeed: 205, ripK: 1.40,            // C：波前半径 px/s / 要扫到 1.40 倍「名字包围盒对角线的一半」
-  ripGap: 24, ripRingLife: 0.50, ripDark: 0.46, ripNote: 12,  // C：每隔多少 px 发一圈 / 每圈活多久 / 还没扫到的压暗
-  lineDur: 1.40, lineFade: 0.70,        // D：连线自绘时长 / 画完之后线与亮度一起缓缓退去
-  lineDark: 0.60, lineAf: 1.70,         // D：非主角星压暗（骨架才读得出）/ 主角星余亮初值（比传光更黏）
+  metLit: 3.4, metDark: 0.44, metNote: 22,   // B：离流星多近算被扫到（×星间距）/ 未扫到压暗 / 每几颗一点高音
+  ripSpeed: 300, ripK: 1.20,            // C：波前半径 px/s / 要扫到 1.20 倍「名字包围盒对角线的一半」
+  ripGap: 20, ripRingLife: 0.42, ripDark: 0.46, ripNote: 12,  // C：每隔多少 px 发一圈 / 每圈活多久 / 还没扫到的压暗
+  lineDur: 1.10, lineFade: 0.40,        // D：连线自绘时长 / 画完之后线与亮度一起缓缓退去
+  lineDark: 0.60, lineAf: 1.30,         // D：非主角星压暗（骨架才读得出）/ 主角星余亮初值（比传光更黏）
   lineMax: 34, lineJump: 6.0, lineNote: 8,     // D：主角星最多取几颗（越少线越长越像星座）/ 超过几倍星间距算抬笔 / 大约几声「叮」
-  breDur: 1.88, breAmp: 1.05            // E：一次深呼吸时长 / 呼吸的提亮系数
+  breDur: 1.20, breAmp: 1.05            // E：一次深呼吸时长 / 呼吸的提亮系数
 };
 /* 上行音阶：五声音阶 C-D-E-G-A 跨两个八度多一点。光每传一段就顺着它往上爬一级，
  * 整片传完正好爬完一遍，收尾接 chimeBless 那三个音 —— 是一段上行旋律，不是糊成一片的噪音。 */
@@ -2314,7 +2455,7 @@ function namestarStepFx(dt){
    * 表驱动，不在这里散落 if。原来的「沿笔画传光」就是其中的 A。 */
   if(fx.efx >= 0) namestarEFFECTS[fx.efx].step(dt);
   if(fx.glow > 0){
-    fx.glow -= fx.glow * dt * 2.6;              // 整片提亮缓缓回落（指数，绝不硬切）
+    fx.glow -= fx.glow * dt * C.glowDecay;      // 整片提亮缓缓回落（指数，绝不硬切；速率随总链路一起收紧）
     if(fx.glow < 0.004) fx.glow = 0;            // 落到硬 0：保证最后与改动前完全同构
   }
   if(fx.bless >= 0){
@@ -2415,7 +2556,11 @@ function namestarFireRun(x, y){
  * 流星尾迹与涟漪波环是定长池，不播放时连一次遍历都不做；
  * 收尾统一走 namestarFxEnd() → namestarFxZero()，把新增字段全部归成硬 0，
  * 于是「静止且无偏移时渲染与没有这套交互时逐像素同构」这条不变量继续成立。
- * 时长：A ≈1.6~2.3s（原有）、B ≈1.3s、C ≈1.4~1.8s、D ≈2.1s、E ≈1.9s，跑完都接祝福。 */
+ * 时长：整条链路（点击 → 画面完全静止）必须 ≤3 秒。效果本体 A ≈1.31s、B ≈1.05s、
+ * C ≈1.15s（随点击点远近）、D ≈1.10s+0.40s 收线、E ≈1.20s；祝福浮字淡入 0.22 /
+ * 停留 0.85 / 淡出 0.45 共 1.52s，且在效果走到 blessAt=70% 时就起，与效果重叠而不是
+ * 接在后面 —— 于是总时长 = max(效果本体 + 余辉尾巴, 浮字起点 + 1.52)，不是两者相加。
+ * 余辉尾巴（整片提亮 glow、单星余亮 af）的衰减率也一起收紧，否则尾巴自己就超 3 秒。 */
 
 /* 静止归零：没有在跑的效果时，这些字段必须全是 0 / -1 */
 function namestarFxZero(){
@@ -2452,6 +2597,9 @@ function namestarStrokeStep(dt){
   var fx = namestarFx, n = namestar.n, C = namestarFXCFG;
   if(fx.run < 0){ if(fx.glow <= 0) namestarFxEnd(); return; }
   fx.run += dt;
+  /* 祝福浮字与传光重叠：传到 70% 就先起浮字，不等整段传完 —— 总时长取 max 而不是相加，
+   * 这是把「效果 + 浮字」压进 3 秒的关键。浮字已经在跑就不重复起（bless<0 即没起过/已收干）。 */
+  if(fx.bless < 0 && fx.run >= fx.runDur * C.blessAt) namestarStartBless();
   var w = fx.run * fx.wfRate;
   if(w > n) w = n;
   fx.wf = w;
@@ -2461,10 +2609,10 @@ function namestarStrokeStep(dt){
     fx.pt[si] = 0.0001;                       // 冲高计时开始走（下一帧起形状就是它自己）
     fx.af[si] = C.af0;                        // 余亮：跑过的星留一点亮，随后慢慢褪掉
     fx.on[si] = 1;                            // 已经传到了：不再被「还没点亮」压暗
-    if(fx.cur % fx.noteEvery === 0){          // 每 6~10 颗一个音，音高随进度逐级升高
+    if(fx.cur % fx.noteEvery === 0){          // 每 noteEvery 颗一个音，音高随进度逐级升高（时长缩短后音也少发）
       var pk = ((fx.cur / fx.noteEvery) * fx.noteStep) | 0;
       if(pk >= namestarSCALE.length) pk = namestarSCALE.length - 1;
-      playNote(namestarSCALE[pk], 0, 0.44, 0.042);
+      playNote(namestarSCALE[pk], 0, 0.30, 0.042);
       fx.npk = pk; fx.nplayed++;              // 探针：这段旋律已经爬到第几级、共发了几个音
     }
     fx.lastStar = si;
@@ -2483,7 +2631,7 @@ function namestarStrokeStep(dt){
     fx.run = -1; fx.wf = -1; fx.cur = 0;      // 传完：光迹收掉，起点交还给整片
     fx.srcGlow = 0; fx.startStar = -1;
     fx.glow = 1;                              // 三个字同时亮一下
-    namestarStartBless();
+    if(fx.bless < 0) namestarStartBless();    // 70% 处没起来（文案池空等）才在这里补一次
   }
 }
 
@@ -2498,11 +2646,12 @@ function namestarStartMeteor(x, y){
   fx.mvy = fx.bh * (1 + C.metDrop) / C.metDur; // 斜着划：横向扫 1.66 倍宽、竖向落 1.62 倍高
   fx.mFade = 1; fx.dk = 0;
   for(var i = 0; i < namestarSFX.metGlide.length; i++)
-    playNote(namestarSFX.metGlide[i], i * 0.055, 0.20, 0.040);   // 一声由亮到暗的「咻」
+    playNote(namestarSFX.metGlide[i], i * 0.045, 0.17, 0.040);   // 一声由亮到暗的「咻」（跟着时长一起收紧）
 }
 function namestarMeteorStep(dt){
   var fx = namestarFx, n = namestar.n, C = namestarFXCFG, list = namestar.stars;
   fx.et += dt;
+  if(fx.bless < 0 && fx.et >= (C.metDur + C.metHold) * C.blessAt) namestarStartBless();   // 浮字与流星重叠
   if(fx.et < C.metDur){
     fx.hx += fx.mvx * dt; fx.hy += fx.mvy * dt;
     var o3 = fx.mhead * 3;
@@ -2517,7 +2666,7 @@ function namestarMeteorStep(dt){
       fx.on[i] = 1; fx.pt[i] = 0.0001; fx.af[i] = C.af0;   // 扫到：冲高一下再落回
       fx.cur++;
       if(fx.cur % C.metNote === 0)
-        playNote(namestarSFX.metPing[((fx.cur / C.metNote) | 0) % 2], 0, 0.24, 0.026);
+        playNote(namestarSFX.metPing[((fx.cur / C.metNote) | 0) % 2], 0, 0.18, 0.026);
     }
     fx.dk = C.metDark * Math.min(1, fx.et * 5);
     return;
@@ -2528,7 +2677,7 @@ function namestarMeteorStep(dt){
     return;
   }
   fx.mFade = 0; fx.mcnt = 0; fx.dk = 0;
-  if(!fx.wait){ fx.wait = 1; fx.glow = 1; namestarStartBless(); }   // 名字整体亮一下
+  if(!fx.wait){ fx.wait = 1; fx.glow = 1; if(fx.bless < 0) namestarStartBless(); }   // 名字整体亮一下
   if(fx.glow <= 0) namestarFxEnd();
 }
 function namestarMeteorDraw(dim){
@@ -2576,16 +2725,17 @@ function namestarStartRipple(x, y){
   var half = Math.sqrt(fx.bw * fx.bw + fx.bh * fx.bh) * 0.5;
   fx.ripMax = Math.sqrt(dx0 * dx0 + dy0 * dy0) + half * C.ripK + fx.sp;
   fx.ripNext = C.ripGap; fx.rhead = 0; fx.dk = 0;
-  fx.noteEvery = clamp(Math.round(n / C.ripNote), 4, 16);
+  fx.noteEvery = clamp(Math.round(n / C.ripNote), 4, 40);
   var cnt = Math.ceil(n / fx.noteEvery);
   fx.notes = cnt;
   fx.noteStep = (namestarSCALE.length - 1) / (cnt > 1 ? cnt - 1 : 1);
-  playNote(namestarSFX.ripRoot, 0, 1.15, 0.055);              // 起波那一声低响
-  playNote(namestarSFX.ripRoot * 2, 0.10, 0.95, 0.030);
+  playNote(namestarSFX.ripRoot, 0, 0.85, 0.055);              // 起波那一声低响
+  playNote(namestarSFX.ripRoot * 2, 0.07, 0.70, 0.030);
 }
 function namestarRippleStep(dt){
   var fx = namestarFx, n = namestar.n, C = namestarFXCFG, list = namestar.stars, k;
   fx.et += dt;
+  if(fx.bless < 0 && fx.et >= fx.ripMax / C.ripSpeed * C.blessAt) namestarStartBless();   // 浮字与涟漪重叠
   for(k = 0; k < namestarRINGN; k++){          // 波环各自往外扩、各自淡出
     var al = fx.ring[k * 2 + 1];
     if(al > 0){
@@ -2612,7 +2762,7 @@ function namestarRippleStep(dt){
       if(fx.cur % fx.noteEvery === 0){         // 音高随半径递增的琶音
         var pk = ((fx.cur / fx.noteEvery) * fx.noteStep) | 0;
         if(pk >= namestarSCALE.length) pk = namestarSCALE.length - 1;
-        playNote(namestarSCALE[pk], 0, 0.72, 0.048);
+        playNote(namestarSCALE[pk], 0, 0.42, 0.048);
         fx.npk = pk; fx.nplayed++;
       }
     }
@@ -2620,7 +2770,7 @@ function namestarRippleStep(dt){
     return;
   }
   fx.dk = 0;
-  if(!fx.wait){ fx.wait = 1; fx.glow = 1; namestarStartBless(); }
+  if(!fx.wait){ fx.wait = 1; fx.glow = 1; if(fx.bless < 0) namestarStartBless(); }
   var alive = 0;
   for(k = 0; k < namestarRINGN; k++) if(fx.ring[k * 2 + 1] > 0) alive = 1;
   if(!alive && fx.glow <= 0) namestarFxEnd();
@@ -2658,6 +2808,7 @@ function namestarLinesStep(dt){
   var fx = namestarFx, C = namestarFXCFG, pc = fx.pcnt;
   fx.et += dt;
   if(!fx.lineFade){
+    if(fx.bless < 0 && fx.et >= C.lineDur * C.blessAt) namestarStartBless();   // 浮字与连线重叠
     fx.wf += dt * (pc - 1) / C.lineDur;
     var upto = fx.wf | 0; if(upto > pc - 1) upto = pc - 1;
     while(fx.cur <= upto && fx.cur < pc){
@@ -2665,7 +2816,7 @@ function namestarLinesStep(dt){
       fx.pt[si] = 0.0001; fx.af[si] = C.lineAf; fx.on[si] = 1;
       if(fx.cur % fx.noteEvery === 0)                          // 每连上一颗「叮」一声
         playNote(namestarSFX.lineDing[((fx.cur / fx.noteEvery) | 0) % namestarSFX.lineDing.length],
-                 0, 0.30, 0.034);
+                 0, 0.26, 0.034);
       fx.cur++;
     }
     var gi = fx.wf | 0; if(gi > pc - 2) gi = pc - 2; if(gi < 0) gi = 0;
@@ -2676,7 +2827,7 @@ function namestarLinesStep(dt){
     fx.dk = C.lineDark * Math.min(1, fx.et * 3.2);
     if(fx.wf >= pc - 1){
       fx.wf = pc - 1; fx.lineFade = 1; fx.glow = 1; fx.wait = 1;
-      namestarStartBless();                                    // 连完闪一下，线与亮度一起退
+      if(fx.bless < 0) namestarStartBless();                    // 连完闪一下，线与亮度一起退
     }
     return;
   }
@@ -2723,21 +2874,22 @@ function namestarLinesDraw(dim){
 /* —— E 群星呼吸：整片名字缓慢一起亮起来再暗下去，相位略微散开再收回，结束时轻闪 —— */
 function namestarStartBreath(x, y){
   for(var i = 0; i < namestarSFX.breath.length; i++)
-    playNote(namestarSFX.breath[i], i * 0.42, 2.05, 0.036);    // 错开起音，叠成一个长音的渐强渐弱
+    playNote(namestarSFX.breath[i], i * 0.22, 1.25, 0.036);    // 错开起音，叠成一个长音的渐强渐弱（跟着呼吸一起缩短）
 }
 function namestarBreathStep(dt){
   var fx = namestarFx, C = namestarFXCFG;
   fx.et += dt;
+  if(fx.bless < 0 && fx.et >= C.breDur * C.blessAt) namestarStartBless();   // 浮字与呼吸重叠
   var p = fx.et / C.breDur;
   if(p < 1){
-    var tri = p < 0.42 ? p / 0.42 : (1 - p) / 0.58;            // 吸 0.79s、呼 1.09s
+    var tri = p < 0.42 ? p / 0.42 : (1 - p) / 0.58;            // 吸 0.50s、呼 0.70s
     if(tri > 1) tri = 1;
     fx.bre = tri * tri * (3 - 2 * tri);
     fx.brs = fx.bre;                                           // 相位散开的幅度跟着呼吸走
     return;
   }
   fx.bre = 0; fx.brs = 0;
-  if(!fx.wait){ fx.wait = 1; fx.glow = 0.62; namestarStartBless(); }   // 结束时轻轻一闪
+  if(!fx.wait){ fx.wait = 1; fx.glow = 0.62; if(fx.bless < 0) namestarStartBless(); }   // 结束时轻轻一闪
   if(fx.glow <= 0) namestarFxEnd();
 }
 
@@ -2777,7 +2929,8 @@ function namestarFireFx(x, y){
   return k;
 }
 
-/* 传光跑完在名字下方浮现一句祝福：文案取自页面已有的 ENGENE / 上岸 愿望池 */
+/* 在名字下方浮现一句祝福：文案取自页面已有的 ENGENE / 上岸 愿望池。
+ * 不是「效果跑完再接上」，而是效果走到 blessAt（70%）就先起 —— 两者重叠，链路才压得进 3 秒。 */
 function namestarStartBless(){
   var fx = namestarFx;
   if(!namestar.n || typeof enhWISH_POOL === 'undefined' || !enhWISH_POOL.length) return;
@@ -2913,16 +3066,18 @@ window.namestarDebug = function(stepDt){
 window.namestarForceFx = function(k){ namestarForceNext = (typeof k === 'number') ? (k | 0) : -1; };
 
 /* 只读探针：把缓存下来的笔画传播顺序交给测试脚本，用来验证「沿笔画跑」而不是随机乱亮。
- * 返回星位坐标 + ord（笔画顺序）+ seq（本次点击旋转后的实际传播顺序）。 */
+ * 返回星位坐标 + ord（笔画顺序）+ seq（本次点击旋转后的实际传播顺序）
+ *              + hx/hy（每颗星没抖之前的格心：量行列对齐度时的正对照）。 */
 window.namestarOrder = function(){
   var fx = namestarFx, n = namestar.n, list = namestar.stars;
-  var ord = [], seq = [], sx = [], sy = [];
+  var ord = [], seq = [], sx = [], sy = [], hx = [], hy = [];
   for(var i = 0; i < n; i++){
     ord.push(fx.ord ? fx.ord[i] : i);
     seq.push(fx.seq ? fx.seq[i] : i);
     sx.push(list[i].x); sy.push(list[i].y);
+    hx.push(namestarHome.x[i]); hy.push(namestarHome.y[i]);
   }
-  return { n: n, sp: fx.sp, ord: ord, seq: seq, sx: sx, sy: sy };
+  return { n: n, sp: fx.sp, ord: ord, seq: seq, sx: sx, sy: sy, hx: hx, hy: hy };
 };
 
 /* 已有 resize 监听先跑（更新 W/H/cx/cy/R），这里再补一个重算星位 */
