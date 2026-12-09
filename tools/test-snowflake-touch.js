@@ -243,14 +243,18 @@ window.addEventListener('load', function () {
     fire('pointerup', 300 + 240, 620, 11);
     out.yawDelta = cam.yaw - yaw0; out.dragEnd = cam.dragging;
 
-    // —— ⑦ 双击切主题照旧（哪怕就双击在名字上）——
+    // —— ⑦ 双击不再换配色（用户要求"双击不要改变树的颜色"），但仍不抢名字交互 ——
     steps(160);
     var th0 = S.theme;
     fire('pointermove', cxm, cym); D(0);
     fire('pointerdown', cxm, cym, 12); fire('pointerup', cxm, cym, 12);
     fire('pointerdown', cxm, cym, 12); fire('pointerup', cxm, cym, 12);
-    out.theme0 = th0; out.theme1 = S.theme; out.themeSwitch = S.theme !== th0;
+    out.theme0 = th0; out.theme1 = S.theme; out.themeKept = S.theme === th0;
     out.dblFrostOnce = (function () { var s = D(0); return s.frostT; })();
+    // 换配色仍然要可用：按 T 键
+    var thA = S.theme;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+    out.themeT0 = thA; out.themeT1 = S.theme; out.themeViaT = S.theme !== thA;
 
     // —— ⑧ 点树身仍然能引爆（tryBoom 的静音只吃名字那一发）——
     steps(200);
@@ -363,8 +367,10 @@ const checks = [
   ['⑤ 拖拽旋转照常（没被名字交互抢走）',
     Math.abs(R.yawDelta) > 1.0 && R.dragEnd === false,
     `拖 240px → cam.yaw 变化 ${R.yawDelta.toFixed(3)} rad，抬起后 dragging=${R.dragEnd}`],
-  ['⑤ 双击切主题照常（双击在名字上也照样切）',
-    R.themeSwitch === true, `S.theme ${R.theme0} → ${R.theme1}`],
+  ['⑤ 双击不切换配色主题（树的颜色保持不变）',
+    R.themeKept === true, `S.theme ${R.theme0} → ${R.theme1}`],
+  ['⑤ 按 T 键仍能换配色（功能没丢）',
+    R.themeViaT === true, `S.theme ${R.themeT0} → ${R.themeT1}`],
   ['⑤ 点树身仍然能引爆（静音只吃名字那一发）', R.boomAfter === true, `tryBoom(树身) → S.rebuild=${R.boomAfter}`],
   ['⑥ 触屏同样生效：按住唤醒、抬起平息',
     R.touchWake > 0.8 && R.touchLeave8 > 0.1 && R.touchAfter === 0,
@@ -380,5 +386,5 @@ for (const [name, ok, detail] of checks) {
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'} ${name}  →  ${detail}`);
 }
-console.log(bad ? `\n${bad} 项不通过` : '\n霜与风三层交互全部通过：靠近逐渐唤醒、划过吹偏 ≤7px 弹簧回位、点击沿笔画结霜 1.5s 后完全复原，且不抢礼盒小雪人 / 拖拽 / 双击切主题');
+console.log(bad ? `\n${bad} 项不通过` : '\n霜与风三层交互全部通过：靠近逐渐唤醒、划过吹偏 ≤7px 弹簧回位、点击沿笔画结霜 1.5s 后完全复原，且不抢礼盒小雪人 / 拖拽，双击只放涟漪与印章、不再换配色');
 process.exit(bad ? 1 : 0);

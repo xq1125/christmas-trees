@@ -428,12 +428,12 @@
     拖拽 = 360° 旋转（松手有惯性）<br>
     滚轮 / 双指 = 推拉镜头<br>
     点击树身 = 炸散后缓动重组<br>
-    双击画面 = 切换配色主题 + 色彩涟漪（不引爆）<br>
+    双击画面 = 色彩涟漪 + 护照印章（不引爆、<b>不换配色</b>）<br>
     按住 <kbd>Shift</kbd> = 指针引力拖尾<br>
     <kbd>空格</kbd> 自转 · <kbd>1-5</kbd> 模式 · <kbd>T</kbd> 主题 · <kbd>M</kbd> 静音 · <kbd>E</kbd> 引爆
     <div class="rp-tip">引爆重组有概率聚出一份小礼物 🎁</div>
     <div class="rp-tip">重组还可能聚出纸飞机 ✈️ 或地球 🌍 —— 点它是「值机」，不开奖。<br>
-      双击画面除了换主题，还会盖下一个护照印章 🛂<br>
+      想换配色用上面四个按钮，或按 <kbd>T</kbd>；双击只放涟漪和印章 🛂<br>
       行李牌写哪儿，飞机就飞哪儿：签证秒过 · 行李不超重 · 转机不赶 · 落地记得报平安。</div>
   </div>
 </div>
@@ -3007,7 +3007,7 @@ function rpChimeSoft() {
       飞机折小、雪人从雪雾里长出来（帽子就是那只飞机折的）；
    —— 小雪人待机：轻微摇晃、围巾飘动、偶尔眨眼、呼出一团白气、胸口挂礼物吊牌；
    —— 点小雪人 → 鞠躬递礼物 → 走原有 RP.open() 开奖流程；命中优先于点击引爆，
-      并沿用 rpTapGuard 吞掉双击第二下，不会误切主题 / 误引爆。
+      并沿用 rpTapGuard 吞掉双击第二下，不会误放涟漪 / 误引爆。
    性能：飞机 / 雪人 sprite 各只构建一次；雪雾是定长 Float32Array 池；
    每帧零对象新建、零渐变新建；没有礼物时 rpDraw 一次布尔比较就返回。
    ========================================================================== */
@@ -3675,7 +3675,7 @@ function djlTapShape() {
   toast('🛫 已值机 · 目的地：' + djlDest);
 }
 
-/* ---------------- 6) 护照印章彩蛋：双击换主题后，涟漪之后盖一个章 ---------------- */
+/* ---------------- 6) 护照印章彩蛋：双击放完涟漪之后盖一个章 ---------------- */
 const PP_TEXTS = ['VISA ✓', 'APPROVED', '落地报平安'];
 const PP_IN = 0.7, PP_HOLD = 0.5, PP_OUT = 0.7;
 let ppLive = 0, ppAge = 0, ppDelay = 0;
@@ -3839,7 +3839,7 @@ function endPointer(e) {
     const dt = performance.now() - downT;
     if (dt < 380 && moved < 12) {
       /* 礼盒命中优先于引爆：点在礼盒上就是拆礼盒，同时取消排队的引爆；
-         紧随其后的第二下（双击礼盒的第二下）一并吞掉，避免连切两次主题 / 误引爆。
+         紧随其后的第二下（双击礼盒的第二下）一并吞掉，避免误放涟漪 / 误引爆。
          djl 版新增：点在纸飞机 / 地球上 = 值机，同样优先于引爆并吞掉第二下 */
       if (rpHitPacket(e.clientX, e.clientY)) {
         if (boomTimer) { clearTimeout(boomTimer); boomTimer = 0; }
@@ -3850,7 +3850,7 @@ function endPointer(e) {
         djlTapShape();
       } else if (snowflakeHit(e.clientX, e.clientY)) {
         /* 新增：点在「董杰琳」上 = 霜花绽放。优先级排在礼盒小雪人、纸飞机/地球彩蛋
-           之后（小雪人 > 名字），并且照旧调用 queueBoom —— 双击切主题那条路完全没被
+           之后（小雪人 > 名字），并且照旧调用 queueBoom —— 双击放涟漪那条路完全没被
            抢走；点名字这一发由 tryBoom 开头的 snowflakeBoomMute 静音，不炸树也不误 toast */
         snowflakeBloom(e.clientX, e.clientY);
         queueBoom(e.clientX, e.clientY);
@@ -3885,7 +3885,9 @@ function tryBoom(mx, my) {
   }
 }
 
-/* 双击判定：轻点抬起后 260ms 内再次按下 = 双击 —— 取消引爆，改为切主题 + 涟漪。
+/* 双击判定：轻点抬起后 260ms 内再次按下 = 双击 —— 取消引爆，改为色彩涟漪 + 护照印章。
+   注意：双击**不再切换配色主题**（用户反馈"双击不要改变树的颜色"）。
+   换配色仍然可以用右侧 LIGHT CONSOLE 的四个主题按钮，或按 T 键。
    普通单击引爆逻辑原样，只是延后 260ms 执行，用于和双击区分。 */
 let tapT = 0, boomTimer = 0, skipBoom = 0;
 function queueBoom(mx, my) {
@@ -3902,10 +3904,9 @@ canvas.addEventListener('pointerdown', function (e) {
     clearTimeout(boomTimer); boomTimer = 0;
     if (dbl) {
       skipBoom = 1;
-      const t = (S.theme + 1) % THEMES.length;
-      setTheme(t);                                  // 已有函数：切主题并 toast 主题名
-      spawnRipple(e.clientX, e.clientY, THEMES[t]); // 新主题主色的色彩涟漪
-      passportStamp(THEMES[t]);                     // djl 彩蛋：涟漪散去之后盖一个护照印章
+      /* 用当前主题的主色，不调 setTheme —— 树的颜色保持不变 */
+      spawnRipple(e.clientX, e.clientY, THEMES[S.theme]);
+      passportStamp(THEMES[S.theme]);              // djl 彩蛋：涟漪散去之后盖一个护照印章
       return;
     }
   }
